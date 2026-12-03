@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.4.4
+
+- **feat(ui)：插件市场入口从右下角的「移动访问」旁，移到左上「插件 / 灵枢 / 更多」那一组（按官方放置规则）。**
+
+  用户要求：「将右下角的入口放置在我圈的地方 要求 符合官方放置规则」。
+
+  **官方规则是什么（从 app.asar 里读出来的，不是猜）**：
+  官方 `@deepseek-ai/dsh-client-ui-plugin-manager` 自己就是这么注册的——
+
+  ```js
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
+    { name: 'sidebar.panellist', id: PANEL_ID, order: 0, label: () => t('panel'), locale: NS },
+    PluginsPanelIcon))
+  ```
+
+  「插件」「灵枢」「更多」全在 `sidebar.panellist` 这一组里；而市场原先挂在
+  `sidebar.footer.action`（底部那一排，和「移动访问」并列）。所以搬过去只有这一个正确位置。
+
+  **不是改个名字就完事**，两处 slot 的契约不同：
+
+  | | `sidebar.footer.action`（原） | `sidebar.panellist`（现） |
+  |---|---|---|
+  | 渲染 | 自由渲染按钮 | 官方包成 `[panelGlyph 图标][panelTitle 文字]` |
+  | 点击 | 我们自己的回调 | 官方调 `selectPanel(id)`，市场本来就用这套（`RUNTIME.selectPanel`） |
+  | 选中态 | 自己判 | 官方传 `active`，我们已有 `useActivePanel` |
+  | 次序 | `order: 15` | `order: 10`（官方插件页是 0，市场排在它后面，不抢第一） |
+
+  为了与官方面板行**像素级一致**（用户之前反馈过「你的选中框和别人的不一样」），
+  入口的图标尺寸改成遵循官方的 `size` 契约：`PanelIcon` 收 `{size: wide ? 16 : 18}`，
+  市场同样接受传入的 `props.size`，缺省按同一规则推导。
+
+  行样式本来就是按官方行写的（36px 高、圆角、flex、icon+label、active 描边），
+  这次沿用，没有另起一套。
+
+  回归：crash-boundary 的「两个 slot 都被 withCrashBoundary 包装」那条改成
+  **不绑死 slot 名与行格式**（注册体现在跨行、且名字变了），但断言强度不降：
+  仍要求「main 注册存在且包 MarketPage」+「某个 sidebar.* 注册存在、包 MarketEntry、
+  且注册 name 与注入 name 一致」+ 明确钉住注入的是 `sidebar.panellist`。
+  该断言一开始被注释里的示例代码误命中（假绿），已改为先剥注释再匹配。
+
 ## 1.4.3
 
 - **fix(batch)：一键更新只装第一个 —— 面板一重挂，批量推进链就静默断了。**

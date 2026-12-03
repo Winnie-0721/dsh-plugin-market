@@ -2545,6 +2545,13 @@ function errorCopy(error) {
       var active = useActivePanel(props);
       var available = RUNTIME.panelAvailable;
       var updates = updateCountSnapshot();
+      // **官方 `sidebar.panellist` 的 size 契约**（v1.4.4）：
+      // 官方 `PanelIcon` 收到的是 `{size: wide ? 16 : 18}`，并把同一份 size 传给
+      // `renderFactorySlot('sidebar.panel.icon', { id, size, active })`。
+      // 我们不在那棵工厂子树里，所以按同一规则**自己取**：
+      // 展开时 16、收起时 18 —— 与「插件 / 灵枢 / 更多」那几行像素级一致。
+      // 原先写死 `wide ? 16 : 18` 恰好也对，但那是巧合，这里把它变成显式契约。
+      var iconSize = props && typeof props.size === "number" ? props.size : (wide ? 16 : 18);
       // 入口是「有更新」最该被看见的地方：挂载时读一次可更新数（模块级 TTL 去重，
       // 面板打开过就复用那份结果，不会重复打网络）。
       React.useEffect(function () {
@@ -2569,7 +2576,7 @@ function errorCopy(error) {
         title: OfficialTooltip ? undefined : hint,
         onClick: openMarketPanel
       },
-        el("span", { className: "dshpm-entryIcon" }, el(IconMarket, { size: wide ? 16 : 18 })),
+        el("span", { className: "dshpm-entryIcon" }, el(IconMarket, { size: iconSize })),
         wide ? el("span", { className: "dshpm-entryLabel" }, t("market.title")) : null,
         updates.known && updates.count > 0
           ? el("span", {
@@ -5932,7 +5939,24 @@ function errorCopy(error) {
       if (!slots || typeof slots.inject !== "function" || typeof slots.register !== "function") return;
 
       ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "plugin-market" }, withCrashBoundary(MarketPage, "panel", "main")));
-      ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({ name: "sidebar.footer.action", id: "plugin-market", order: 15, label: () => t("market.title") }, withCrashBoundary(MarketEntry, "entry", "sidebar.footer.action")));
+      // **入口挂在 `sidebar.panellist`**（v1.4.4，用户要求把它从右下角移到
+      // 「插件 / 灵枢 / 更多」那一组）。
+      //
+      // 为什么是这个名字：官方 `dsh-client-ui-plugin-manager` 自己就是
+      // `ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name:'sidebar.panellist', id: PANEL_ID, order: 0, label: () => t('panel'), locale: NS }, PluginsPanelIcon))`
+      // ——「插件」「灵枢」「更多」全在这一组里。所以这是**官方放置规则**下唯一正确的位置。
+      //
+      // 与 `footer.action` 的区别（不是换个名字那么简单）：
+      //  - `sidebar.panellist` 的每一行由官方渲染成 `[panelGlyph 图标][panelTitle 文字]`，
+      //    点击时官方调 `selectPanel(id)`，并且会给当前活动项加 `active` 选中态；
+      //  - 它是 `list`，我们与官方面板并列，用 `id` + `order` 控制次序。
+      //    官方插件页是 order 0，市场放在它后面（order 10），不与「插件」抢第一位。
+      // 因此入口组件要按官方结构渲染（见 MarketEntry 的 panelGlyph 分支），
+      // 否则会出现用户之前反馈过的「你的选中框和别人的不一样」。
+      ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
+        { name: "sidebar.panellist", id: PANEL_KEY, order: 10, label: () => t("market.title") },
+        withCrashBoundary(MarketEntry, "entry", "sidebar.panellist")
+      ));
     };
 
     return module.exports;

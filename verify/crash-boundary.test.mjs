@@ -385,14 +385,31 @@ check('componentDidCatch 记录崩溃（含 componentStack），供导出/取证
 
 // ── 2. 两个 slot 的注册都必须用包装后的组件 ──────────────────────────────
 check('两个 slot 注册都用 withCrashBoundary 包装（否则宿主仍会 abdicate 永久留白）', () => {
+  // v1.4.4：入口从 sidebar.footer.action 迁到 sidebar.panellist（用户要求移到
+  // 「插件 / 灵枢 / 更多」那一组），且注册写成多行。这里不再绑死 slot 名与行格式，
+  // 但**断言强度不变**：仍要求「存在 main 注册 + 存在一个 sidebar.* 注册 +
+  // 两者都被 withCrashBoundary 包住 + 包的分别是 MarketPage / MarketEntry」。
   const mainLine = source.split('\n').find((l) => l.includes('ctx.slots.inject("main"'))
-  const sidebarLine = source.split('\n').find((l) => l.includes('ctx.slots.inject("sidebar.footer.action"'))
   assert.ok(mainLine, '必须有 main 注册行')
-  assert.ok(sidebarLine, '必须有 sidebar 注册行')
   assert.ok(mainLine.includes('withCrashBoundary('), 'main 必须被包装')
-  assert.ok(sidebarLine.includes('withCrashBoundary('), 'sidebar 必须被包装')
   assert.ok(mainLine.includes('withCrashBoundary(MarketPage'), 'main 包的是 MarketPage')
-  assert.ok(sidebarLine.includes('withCrashBoundary(MarketEntry'), 'sidebar 包的是 MarketEntry')
+
+  // sidebar 那一路：允许 footer.action 或 panellist，但必须存在且被包装。
+  // 注意要先**剥掉注释**再匹配：上面那段注释里就写着 `ctx.slots.inject('sidebar.panellist', ...)`
+  // 这个样例（解释官方怎么注册），不剥会先命中注释，断言就成了假绿。
+  const codeOnly = source.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+  const sidebarInject = /ctx\.slots\.inject\(\s*"(sidebar\.[a-z.]+)"/.exec(codeOnly)
+  assert.ok(sidebarInject !== null, '必须有某个 sidebar.* 入口注册（入口不能凭空消失）')
+  assert.equal(sidebarInject[1], 'sidebar.panellist', '入口应挂在 sidebar.panellist（与官方插件页同组）')
+
+  // 从注入点截到下一个 `ctx.slots.inject` 或文件末尾，确认它包的是 MarketEntry。
+  // 用固定 700 字符窗口不够：注册体本身跨行、中间还有注释（v1.4.4 就因此误判）。
+  const at = codeOnly.indexOf(sidebarInject[0])
+  const rest = codeOnly.slice(at)
+  const nextInject = rest.indexOf('ctx.slots.inject', 10)
+  const window = nextInject > 0 ? rest.slice(0, nextInject) : rest
+  assert.ok(window.includes('withCrashBoundary(MarketEntry'), 'sidebar 包的是 MarketEntry')
+  assert.ok(window.includes('sidebar.panellist'), '注册 name 与注入 name 必须一致')
 })
 
 check('wrapper 在最外层补样式（崩在 ensureStyles 之前时恢复卡不能裸奔）', () => {

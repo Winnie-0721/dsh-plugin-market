@@ -4951,7 +4951,14 @@ function errorCopy(error) {
         // /install-jobs 追。校验类错误（not-in-catalog / bad-request / manager-unavailable）
         // 仍然当场返回 4xx —— 那一段没进队列，见 index.js 的 install。
         api.installAsync(body).then(function (accepted) {
-          if (!mountedRef.current) return;
+          // **这里原本是 `if (!mountedRef.current) return;`**——最致命的一处（v1.4.3）：
+          // 提交请求发出后如果面板正好重挂（宿主热挂载、或用户切页签），
+          // 响应回来时组件已卸载 → 直接 return → `awaitJob` 根本不启动 →
+          // `report` 永不触发 → 批量的 `step()` 断在第一个包上。
+          // 用户看到的就是「一键更新只装一个」。
+          //
+          // 作业在宿主那边已经受理并在跑，跟这个页面是否还挂着无关；
+          // 所以只有 UI 写入要判 mounted，流程必须走完。
           // 服务端去重命中：同一个包已经在队列里，或刚刚已经装好。两种都**不重新发起**，
           // 但要说清是哪一种（「正在装」和「已经是这个版本了」不是一件事）。
           var acceptedJob = accepted && accepted.job ? accepted.job : null;
@@ -4959,7 +4966,7 @@ function errorCopy(error) {
             clearJob(jobKey);
             if (accepted.alreadyDone === true) {
               var doneText = t("notice.installAlreadyDone", { name: label });
-              setNotice({ kind: "info", text: doneText });
+              if (mountedRef.current) setNotice({ kind: "info", text: doneText });
               report({ ok: true, text: doneText });
             } else {
               // 已经在队列里：不弹错误，也不 claim 成功——把这一条挂到队列显示上。
@@ -4971,7 +4978,7 @@ function errorCopy(error) {
           if (!acceptedJob) {
             clearJob(jobKey);
             var oddText = t("notice.installNotQueued", { name: label });
-            setNotice({ kind: "warn", text: oddText });
+            if (mountedRef.current) setNotice({ kind: "warn", text: oddText });
             report({ ok: false, text: oddText });
             return;
           }
@@ -4980,9 +4987,10 @@ function errorCopy(error) {
           awaitJob(acceptedJob.id, target, label, requestName, key, approvedBuilds, silent, report, onDone);
           trackJobs();
         }).catch(function (error) {
-          if (!mountedRef.current) return;
           clearJob(jobKey);
-          if (!silent) setNotice({ kind: "error", error: error });
+          if (mountedRef.current) {
+            if (!silent) setNotice({ kind: "error", error: error });
+          }
           // 被占用的失败给一句能照做的短话（行内放不下三段式），而不是宿主的通用句。
           report({ ok: false, text: shortFailureText(error) || t("updates.failed", { name: label }) });
         });
@@ -5006,9 +5014,23 @@ function errorCopy(error) {
           if (timer !== null) { clearTimeout(timer); timer = null; }
         }
         function poll() {
-          if (stopped || !mountedRef.current) return;
+          // **不再因组件卸载而放弃轮询**（v1.4.3 修「一键更新只装一个」）。
+          //
+          // 原先是 `if (stopped || !mountedRef.current) return;`——组件一卸载就
+          // 既不轮询也不回调 `report`，而批量的串行推进**完全依赖**那个回调：
+          // `updateAll` 的 `step()` 只在 `onDone` 里被再次调用。
+          //
+          // 后果：宿主每次成功安装后都会热挂载/重载插件树（见 hot-mount.js），
+          // 面板随之卸载重挂，`mountedRef.current` 变 false → 第一个包的回调永远不来
+          // → `step()` 断在那里、batch 永远 running。用户看到的就是「一键更新只装了第一个」。
+          //
+          // 正确做法：**回调与 UI 更新分开**。作业在宿主那边是自己跑完的
+          // （不依赖页面），所以这里照旧轮询、照旧 report；只有 setNotice / setUpdateResults
+          // 这类 UI 写入才在卸载后跳过（handleInstallResult 与各分支里已经各自判了
+          // `mountedRef.current`，所以不用在这里拦）。
+          if (stopped) return;
           api.installJobs().then(function (payload) {
-            if (stopped || !mountedRef.current) return;
+            if (stopped) return;
             var all = []
               .concat(payload && payload.active ? payload.active : [])
               .concat(payload && payload.finished ? payload.finished : []);
@@ -5039,28 +5061,30 @@ function errorCopy(error) {
               stop();
               clearJob("install:" + key);
               var failText = (found.error && String(found.error)) || t("updates.failed", { name: label });
-              if (!silent) setNotice({ kind: "error", text: failText });
+              // 同上一条：**report 必须送达**（批量的 step() 靠它推进），UI 才看 mounted。
+              if (mountedRef.current && !silent) setNotice({ kind: "error", text: failText });
               report({ ok: false, text: failText });
               // **失败也要重读列表**（v1.4.1）：失败前 pnpm 可能已经改过 package.json /
               // node_modules（EPERM 那种就是在写盘中途失败的），界面上的「更新到 x.y.z」
               // 与「已安装」角标可能已经和磁盘不一致。不刷新的话用户会看着一个
               // 既装不上、又永远显示「有更新」的条目反复点。
-              bumpTick();
+              if (mountedRef.current) bumpTick();
               return;
             }
             if (found.state === "cancelled") {
               stop();
               clearJob("install:" + key);
               var cancelText = t("notice.installCancelled", { name: label });
-              if (!silent) setNotice({ kind: "info", text: cancelText });
+              if (mountedRef.current && !silent) setNotice({ kind: "info", text: cancelText });
               report({ ok: true, text: cancelText, cancelled: true });
               return;
             }
             timer = setTimeout(poll, installPollDelay());
           }).catch(function () {
             // 轮询失败不立刻判死：宿主可能在忙（安装期间事件循环被 pnpm 占着）。
-            // 退避重试，直到作业出现终态或组件卸载。
-            if (stopped || !mountedRef.current) return;
+            // 退避重试，直到作业出现终态或被显式 stop()——**不因组件卸载而放弃**，
+            // 否则批量的推进链会在这里静默断掉（见 poll 顶部的长注释）。
+            if (stopped) return;
             timer = setTimeout(poll, installPollDelay(true));
           });
         }
@@ -5082,16 +5106,18 @@ function errorCopy(error) {
        */
       function confirmAfterJobGone(label, report) {
         var settle = function (landed) {
-          if (!mountedRef.current) return;
+          // 同 awaitJob：**report 必须送达**（批量靠它推进），UI 才看 mounted。
           if (landed) {
             var okText = t("notice.installJobGoneButInstalled", { name: label });
-            setNotice({ kind: "success", text: okText });
+            if (mountedRef.current) {
+              setNotice({ kind: "success", text: okText });
+              bumpTick();
+            }
             report({ ok: true, text: okText });
-            bumpTick();
             return;
           }
           var goneText = t("notice.installJobGone", { name: label });
-          setNotice({ kind: "warn", text: goneText });
+          if (mountedRef.current) setNotice({ kind: "warn", text: goneText });
           report({ ok: false, text: goneText });
         };
         api.installed().then(function (payload) {
@@ -5121,8 +5147,16 @@ function errorCopy(error) {
        *  - 批量计成功看 `applied`，不看气泡级别（否则「装好待重启」会被汇成失败）。
        */
       function handleInstallResult(payload, target, label, requestName, key, approvedBuilds, silent, report, onDone) {
-        if (!mountedRef.current) return;
+        // **先上报结果，再谈 UI**（v1.4.3）。原先这里是 `if (!mountedRef.current) return;`
+        // 挡在最前面，于是组件一卸载就连 `report` 都不发——批量串行靠它推进，
+        // 面板重挂（宿主热挂载会触发）之后「一键更新」就只装了第一个。
+        // 现在：上报永远送达；UI 写入各自判 mountedRef。
+        var mounted = mountedRef.current;
         var result = payload || {};
+        var finish = function (outcome) {
+          report(outcome);
+          if (mounted) bumpTick();
+        };
         if (result.pendingBuilds && result.pendingBuilds.length) {
           if (approvedBuilds && approvedBuilds.length) {
             // 已经带着批准重提了一次、宿主仍说待批准（常见于 `stale-approval`：
@@ -5133,27 +5167,32 @@ function errorCopy(error) {
             // 正确做法是**保留确认条**（换上这一轮真实的包名），让用户再点一次：
             // 第二次往往会命中 pnpm 写出的占位、真的批准成功。
             var stillText = t("notice.buildsStillPending", { builds: result.pendingBuilds.join(", ") });
-            setPending({ name: requestName, label: label, spec: target.spec, kind: target.kind || "install", key: key, builds: result.pendingBuilds });
-            setNotice({ kind: "warn", text: stillText });
-            report({ ok: false, text: stillText, pending: true });
+            if (mounted) {
+              setPending({ name: requestName, label: label, spec: target.spec, kind: target.kind || "install", key: key, builds: result.pendingBuilds });
+              setNotice({ kind: "warn", text: stillText });
+            }
+            finish({ ok: false, text: stillText, pending: true });
           } else {
             var pendingText = t("notice.buildsPending", { name: label });
-            setPending({ name: requestName, label: label, spec: target.spec, kind: target.kind || "install", key: key, builds: result.pendingBuilds });
-            setNotice({ kind: "warn", text: pendingText });
-            report({ ok: false, text: pendingText, pending: true });
+            if (mounted) {
+              setPending({ name: requestName, label: label, spec: target.spec, kind: target.kind || "install", key: key, builds: result.pendingBuilds });
+              setNotice({ kind: "warn", text: pendingText });
+            }
+            finish({ ok: false, text: pendingText, pending: true });
           }
           return;
         }
-        setPending(null);
         var outcome = noticeFromResult(result, "install", label);
-        // 批量（silent）里的每一步只记账、不弹窗——否则「一键更新（N）」会弹 N 次，
-        // 由批量的 finish 统一问一次。
-        noteRestartFrom(result, { label: label, defer: silent === true });
-        if (!silent) setNotice(outcome);
+        if (mounted) {
+          setPending(null);
+          // 批量（silent）里的每一步只记账、不弹窗——否则「一键更新（N）」会弹 N 次，
+          // 由批量的 finish 统一问一次。
+          noteRestartFrom(result, { label: label, defer: silent === true });
+          if (!silent) setNotice(outcome);
+        }
         // 计成功看 applied（restart-required 也算装上了），不看气泡级别——
         // 否则「装好待重启」的更新会被批量汇成失败（用户截图里的「成功 0、失败 2」）。
-        report({ ok: outcome.applied === true, text: outcome.text });
-        bumpTick();
+        finish({ ok: outcome.applied === true, text: outcome.text });
       }
 
 
@@ -5222,8 +5261,10 @@ function errorCopy(error) {
         setNotice({ kind: "info", text: t("notice.updateAllStart", { count: targets.length }) });
 
         function finish(stoppedText) {
-          if (!mountedRef.current) return;
+          // 同上：批量跑到最后时面板若已重挂，至少要把 batch 状态清掉，
+          // 否则下一次点「一键更新」会被 `if (batch && batch.running) return;` 挡住。
           setBatch(null);
+          if (!mountedRef.current) return;
           // 跑完批量 = 已经「检查过一轮」：按钮按重读后的结果给「一键更新」或「重新检查」。
           setCheckPhase("checked");
           if (stoppedText) setNotice({ kind: "warn", text: stoppedText });
@@ -5234,11 +5275,15 @@ function errorCopy(error) {
           bumpTick();
         }
         function step() {
-          if (!mountedRef.current) return;
+          // **这里也不能因卸载而停**（v1.4.3）：批量的下一步必须自己发起，
+          // 宿主不会替我们继续。原先 `if (!mountedRef.current) return;` 会让
+          // 面板一重挂（宿主热挂载会触发）就永久停在「进行中 1/N」。
+          // UI 写入（setBatch / setNotice）都在 setBatch 之外各自判了 mounted 吗？
+          // 没有——React 18 对已卸载组件 setState 是安全 no-op，所以这里保持调用；
+          // 真正要保证的是「下一个包必须被提交」。
           if (done >= targets.length) { finish(null); return; }
           var bundle = targets[done];
           updateBundle(bundle, true, function (outcome) {
-            if (!mountedRef.current) return;
             done++;
             // skipped = 那个包本来就在装/更新（守卫挡住），既不是成功也不是失败：
             // 不计数，但要继续推进——否则 step() 断在那一刻，batch 永远 running。

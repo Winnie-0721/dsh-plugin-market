@@ -211,7 +211,10 @@ check('restart-required 计为成功：装好了待重启不是失败（用户�
   assert.match(source, /function noticeFromResult/, '结果映射函数')
   assert.match(source, /kind: "warn", applied: true/, 'restart-required：警示气泡但 applied=true')
   assert.match(source, /kind: "info", applied: false/, 'cancelled / 无变更不计成功')
-  assert.match(source, /report\(\{ ok: outcome\.applied === true/, '行内结果按 applied 计，不按气泡级别')
+  // v1.4.3：安装收尾改走 finish()（它是 report 的包装，先上报再决定是否写 UI）。
+  // 断言强度不变：仍然要求「行内结果按 applied 计，不按气泡级别」。
+  assert.match(source, /finish\(\{ ok: outcome\.applied === true/, '行内结果按 applied 计，不按气泡级别')
+  assert.match(source, /var finish = function \(outcome\) \{\s*report\(outcome\)/, 'finish 必须转发 report（批量的推进靠它）')
   assert.match(source, /if \(outcome && outcome\.ok\) ok\+\+; else fail\+\+;/, '批量汇总按 outcome.ok（即 applied）计数')
 })
 check('重启助手：横幅点亮 → POST /restart → 先见过死才自动刷新（不假装重启完成）', () => {
@@ -639,3 +642,40 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log(`客户端文案与动效不变量：${passed}/${passed} 全通过`)
+
+// ── v1.4.3：一键更新只装一个（面板重挂后批量就停了）────────────────────────
+console.log('\n[V1.4.3] 批量推进不得因组件卸载而中断')
+check('作业回调（report）不得被 mountedRef 早退挡住', () => {
+  // 真机机制：宿主每次成功安装都会热挂载/重载插件树 → 面板卸载重挂 →
+  // mountedRef=false。原先 awaitJob 的 poll() 开头就是 `if (stopped || !mountedRef.current) return;`
+  // 于是一不轮询、二不 report，而一键更新的 step() 完全靠 report 推进
+  // ⇒ 「只装第一个就停住」。下面逐条钉住这几处**不许**再拿 mountedRef 当流程闸门。
+  const grab = (startMarker, endMarker) => {
+    const a = source.indexOf(startMarker)
+    if (a < 0) return ''
+    const b = source.indexOf(endMarker, a + startMarker.length)
+    return b < 0 ? source.slice(a) : source.slice(a, b)
+  }
+  const awaitJobSrc = grab('function awaitJob(', 'function confirmAfterJobGone(').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+  assert.ok(awaitJobSrc !== '', '找不到 awaitJob')
+  assert.doesNotMatch(awaitJobSrc, /if \(stopped \|\| !mountedRef\.current\) return;/,
+    'awaitJob 不得因卸载而停止轮询/回调')
+
+  const submitSrc = grab('function submitInstall(', 'function awaitJob(')
+  assert.ok(submitSrc !== '', '找不到 submitInstall')
+  assert.doesNotMatch(submitSrc, /\.then\(function \(accepted\) \{\s*if \(!mountedRef\.current\) return;/,
+    '提交响应回来时不得因卸载而放弃启动 awaitJob')
+
+  const handleSrc = grab('function handleInstallResult(', 'function installItem(')
+  assert.ok(handleSrc !== '', '找不到 handleInstallResult')
+  assert.doesNotMatch(handleSrc, /^\s*if \(!mountedRef\.current\) return;/m,
+    'handleInstallResult 不得在开头就因卸载而 return（那会吞掉 report）')
+  assert.match(handleSrc, /var finish = function \(outcome\) \{\s*report\(outcome\)/,
+    'handleInstallResult 必须先上报再谈 UI')
+
+  const updateAllSrc = grab('function updateAll(', 'function approvePending(')
+  assert.ok(updateAllSrc !== '', '找不到 updateAll')
+  assert.doesNotMatch(updateAllSrc, /function step\(\) \{\s*if \(!mountedRef\.current\) return;/,
+    'step() 不得因卸载而停止推进（宿主不会替我们继续下一个包）')
+  assert.match(updateAllSrc, /step\(\);\s*\}/, 'step 必须自我递归推进')
+})

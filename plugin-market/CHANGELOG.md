@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.4.3
+
+- **fix(batch)：一键更新只装第一个 —— 面板一重挂，批量推进链就静默断了。**
+
+  用户报「一键更新点击后只能更新一个插件包」。
+
+  **根因**：批量的串行推进**完全依赖**安装回调 report()——updateAll 的 step()
+  只在那个回调里被再次调用。而异步安装路径上有**五处**
+  `if (!mountedRef.current) return;` 把回调掐掉了：
+
+  | 位置 | 后果 |
+  |---|---|
+  | submitInstall 的 .then(accepted) 开头 | 请求回来时若已卸载 → awaitJob 根本不启动 |
+  | awaitJob 的 poll() 开头 | 不再轮询、也不再 report |
+  | awaitJob 的 .catch 退避分支 | 同上 |
+  | handleInstallResult 开头 | 收尾整个跳过 |
+  | updateAll 的 step() / 回调开头 | 直接停止推进 |
+
+  而宿主**每次安装成功都会热挂载/重载插件树**（见 hot-mount.js），面板随之卸载重挂，
+  mountedRef.current 变 false —— 第一个包装完的那一刻，推进链正好断了。
+  用户看到的就是「只装了第一个，然后什么都不发生」。
+
+  **修法**：把「上报结果」与「更新 UI」彻底分开——
+  回调**永远送达**（作业在宿主那边是自己跑完的，跟页面是否还挂着无关），
+  只有 setNotice / setPending / bumpTick 这类 UI 写入才看 mountedRef。
+  handleInstallResult 改为先 report 再写 UI（包一层 finish()）；
+  updateAll.finish 的 setBatch(null) 提到 early-return 之前，否则面板重挂后
+  batch.running 永远为 true，下一次「一键更新」会被守卫直接挡住。
+
+  回归（client-copy 新增 [V1.4.3] 节）：逐条断言上述五处**不许**再拿 mountedRef
+  当流程闸门，且 finish 必须转发 report。
+  变异验证：把 awaitJob 的早退加回去 → 该断言失败。
+
 ## 1.4.2
 
 - **chore(ui)：删掉「可更新」抽屉顶部那行说明文字。**

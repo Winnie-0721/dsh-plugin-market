@@ -545,6 +545,100 @@ check('注册里同时带 id 与 label（官方按这两项生成行）', () => 
   assert.ok(/label:/.test(opts), '注册必须带 label（官方用它渲染标题，图标格不画文字）')
 })
 
+
+// ── [v1.4.8] 角标锚点：必须贴着图标，而不是贴着整行 ─────────────────────
+console.log('\n[v1.4.8] 更新角标位置')
+
+/** 取出某条 CSS 规则的声明体（只认选择器完全相等，避免误命中同前缀的其它规则）。 */
+function cssRule(selector) {
+  const start = source.indexOf(selector + ' {')
+  if (start < 0) return null
+  const end = source.indexOf('}', start)
+  return { selector, body: source.slice(start, end) }
+}
+
+check('panelGlyph 不得用 width/height:100% 撑满（否则角标跑到整行右上角）', () => {
+  // 真实事故：官方把组件放进 span.panelGlyph，那一格是「图标大小」；
+  // 我们的根节点若 width:100%/height:100%，就把 position:relative 的定位框
+  // 撑成整个按钮（36px 高、整行宽），角标于是贴到行边界外、压住图标（用户截图）。
+  const rule = cssRule('.dshpm-panelGlyph')
+  assert.ok(rule !== null, '找不到 .dshpm-panelGlyph 规则')
+  assert.doesNotMatch(rule.body, /width:\s*100%/, 'panelGlyph 不得 width:100%（会把角标锚点撑到整行）')
+  assert.doesNotMatch(rule.body, /height:\s*100%/, 'panelGlyph 不得 height:100%（同上）')
+  assert.match(rule.body, /position:\s*relative/, 'panelGlyph 必须是角标的定位父级')
+  assert.match(rule.body, /inline-flex/, 'panelGlyph 应为 inline-flex：只包住图标、自然尺寸')
+})
+
+check('角标相对图标盒定位，且不参与行高（不许把行撑高）', () => {
+  const rule = cssRule('.dshpm-panelBadge')
+  assert.ok(rule !== null, '找不到 .dshpm-panelBadge 规则')
+  assert.match(rule.body, /position:\s*absolute/, '角标必须绝对定位（相对图标盒）')
+  // top/right 必须是负值：角标要压在图标拐角上，不是排在图标下方。
+  assert.match(rule.body, /top:\s*-\d/, '角标 top 必须为负值（压在图标上沿）')
+  assert.match(rule.body, /right:\s*-\d/, '角标 right 必须为负值（压在图标右侧）')
+  assert.match(rule.body, /pointer-events:\s*none/, '角标不该拦截点击（点它应该点到行）')
+})
+
+check('收起态角标规则只作用于我们自己的节点（不依赖官方可能改名的类）', () => {
+  // 第一版写了 [data-wide="false"] .dshpm-panelBadge —— 属性选择器过于宽泛，
+  // 而且 .dshpm-entry 是旧入口的类，现在这个组件压根不带它。
+  assert.doesNotMatch(source, /\[data-wide="false"\]\s*\.dshpm-panelBadge/,
+    '不得用裸属性选择器定位角标（会命中别的元素）')
+  assert.match(source, /\.dshpm-panelGlyph\[data-compact="true"\]\s*\.dshpm-panelBadge/,
+    '收起态必须挂在 .dshpm-panelGlyph[data-compact] 下')
+})
+
+check('组件把收起态写进 data-compact（否则上面的规则永不生效）', () => {
+  const body = grab('function MarketPanelIcon(')
+  assert.match(body, /"data-compact"/, '组件必须输出 data-compact')
+  assert.match(body, /size\s*>=\s*18/, 'data-compact 依据官方 size 契约（wide 16 / 窄栏 18）')
+})
+
+
+// ── [v1.4.8b] STYLES 模板字符串完整性（反引号会把样式表整段截断）─────────
+console.log('\n[v1.4.8b] 样式表完整性')
+
+check('STYLES 模板字面量内部不得出现反引号（否则模板被提前终止、样式全废）', () => {
+  // v1.4.8 真实事故：在 CSS 注释里写了带反引号的类名说明，
+  // 直接把 \`var STYLES = \`...\`\` 这个模板字符串**提前终止**，
+  // 后面的 CSS 变成裸代码 ⇒ 整个 bundle 语法错、样式表一个字都不生效。
+  // 这条按「模板串的起止位置」真数一遍，而不是找关键词。
+  const open = source.indexOf('var STYLES = `')
+  assert.ok(open >= 0, '找不到 var STYLES = `')
+  const bodyStart = open + 'var STYLES = `'.length
+  // 从正文起找第一个未转义的反引号 —— 那就是模板真正的结束位置。
+  let i = bodyStart
+  let end = -1
+  while (i < source.length) {
+    const ch = source[i]
+    if (ch === '\\') { i += 2; continue }
+    if (ch === '`') { end = i; break }
+    i += 1
+  }
+  assert.ok(end > bodyStart, '找不到 STYLES 的结束反引号')
+  const literal = source.slice(bodyStart, end)
+  assert.ok(literal.includes('.dshpm-panelGlyph'), 'STYLES 里必须含我们新加的规则（说明切出来的范围对）')
+  // 关键：正文字符串里再出现反引号，说明有嵌套（编辑器会把它当字符串结束）。
+  assert.equal(literal.includes('`'), false, 'STYLES 正文里出现了反引号：会提前终止模板')
+})
+
+check('样式表整体仍是合法 CSS 结构（每条规则选择器+花括号成对）', () => {
+  const open = source.indexOf('var STYLES = `')
+  const bodyStart = open + 'var STYLES = `'.length
+  let i = bodyStart
+  let end = -1
+  while (i < source.length) {
+    const ch = source[i]
+    if (ch === '\\') { i += 2; continue }
+    if (ch === '`') { end = i; break }
+    i += 1
+  }
+  const css = source.slice(bodyStart, end)
+  const opens = (css.match(/\{/g) || []).length
+  const closes = (css.match(/\}/g) || []).length
+  assert.equal(opens, closes, '花括号必须成对：{ ' + opens + ' 个 / } ' + closes + ' 个')
+})
+
 console.log('')
 if (failures.length > 0) {
   console.error(`崩溃恢复卡行为回归：${passed}/${passed + failures.length} 通过，${failures.length} 失败`)

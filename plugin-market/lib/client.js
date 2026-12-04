@@ -1644,9 +1644,40 @@ function errorCopy(error) {
 .dshpm-entry:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
 .dshpm-entry:disabled { opacity:.55; cursor:not-allowed; }
 .dshpm-entry[data-wide="false"] { flex:none; width:36px; height:36px; min-height:36px; padding:0; justify-content:center; }
-.dshpm-panelGlyph { display:inline-flex; align-items:center; justify-content:center; width:100%; height:100%; color:inherit; }
-.dshpm-panelGlyph { position:relative; }
-.dshpm-panelBadge { position:absolute; top:-4px; right:-6px; display:inline-flex; align-items:center; justify-content:center; min-width:14px; height:14px; padding:0 3px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
+/*
+ * 侧栏图标格（v1.4.8：角标位置修正）
+ *
+ * 官方把我们的组件放进 span.panelGlyph 里，那一格只占图标大小。
+ * **不能让我们的根节点 width/height:100%**——那会把 position:relative 的定位框
+ * 撑成整个按钮（官方行 36px 高、宽度是整行），角标就跑到整行最右上角，
+ * 压住图标甚至跑到行的边界外（用户截图就是这个）。
+ *
+ * 正确做法：根节点只包住图标（inline-flex，自然尺寸），
+ * 角标相对这个**图标盒**绝对定位，于是角标贴在图标右上角。
+ *
+ * 注意：STYLES 是一个模板字符串，**这个块里绝对不能出现反引号**——
+ * 写了会把模板提前终止、整个样式表损坏（v1.4.8 自己踩过一次，测试立刻报语法错）。
+ */
+.dshpm-panelGlyph { position:relative; display:inline-flex; align-items:center; justify-content:center; color:inherit; }
+.dshpm-panelBadge {
+  position:absolute;
+  /* 贴图标右上角：往上、往右各让 1/3 个字号，视觉上压在图标拐角，但不遮住图形主体。 */
+  top:-5px; right:-7px;
+  display:inline-flex; align-items:center; justify-content:center;
+  min-width:14px; height:14px; padding:0 3px;
+  border-radius:999px;
+  /* 角标要能从图标笔画里分离出来：用 outline 做一圈"与行底同色"的描边，
+     而不是 box-shadow —— 样式门禁要求阴影一律走官方海拔令牌，描边不属于阴影。 */
+  outline:1.5px solid var(--dsw-alias-bg-layer-1,#fff);
+  background:var(--dsw-alias-state-warn-primary,#f59e0b);
+  color:var(--dsw-alias-label-primary-foreground,#fff);
+  font-size:.71em; font-weight:600; line-height:1;
+  /* 角标不是文字流的一部分，别让它参与行高计算。 */
+  pointer-events:none;
+}
+/* 收起态（窄栏只有图标）：官方那一格更小，角标再收一点，免得压到相邻行。
+   选择器只认我们自己的根节点，不依赖官方类名（它可能改名）。 */
+.dshpm-panelGlyph[data-compact="true"] .dshpm-panelBadge { top:-4px; right:-5px; min-width:12px; height:12px; padding:0 2px; }
 .dshpm-entryIcon { flex:none; display:inline-flex; align-items:center; justify-content:center; }
 .dshpm-entryLabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dshpm-root { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:16px clamp(16px,3vw,32px) 32px; color:var(--dsw-alias-label-primary,#0f1115); background:var(--dsw-alias-bg-base,#fff); }
@@ -2569,7 +2600,11 @@ function errorCopy(error) {
       return el("span", {
         className: "dshpm-panelGlyph",
         "data-available": available ? "true" : "false",
-        "data-hasUpdates": updates.known && updates.count > 0 ? "true" : "false"
+        "data-hasUpdates": updates.known && updates.count > 0 ? "true" : "false",
+        // 官方收起侧栏时只画图标、空间更小；角标要跟着缩（见 CSS 的 data-compact 规则）。
+        // 官方给我们的 props 里没有 collapsed，所以按"有没有拿到非零 size"来近似：
+        // 官方传 size: wide ? 16 : 18 —— 18 就是窄栏。
+        "data-compact": size >= 18 ? "true" : "false"
       },
         el(IconMarket, { size: size }),
         // 角标与官方行并存：只补一个数字，不重复标题。

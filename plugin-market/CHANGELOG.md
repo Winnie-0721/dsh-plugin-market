@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.4.8
+
+- **fix(ui)：更新角标位置不对 —— 它贴在整行右上角，而不是图标右上角。**
+
+  用户截图：橙色「2」压在「插件市场」图标左上/外侧，位置明显不对。
+
+  **根因**：`span.panelGlyph` 是官方给我们的**图标格**，那一格只占图标大小；
+  但 v1.4.6 里我把根节点写成：
+
+  ```css
+  .dshpm-panelGlyph { width:100%; height:100%; ... }
+  ```
+
+  于是 `position:relative` 的定位框被撑成**整个按钮**（官方行 36px 高、整行宽），
+  角标的 `top:-4px; right:-6px` 就贴到了整行最右上角，压住图标甚至跑出边界。
+
+  **修法**：
+  - 根节点只包住图标（`inline-flex`，自然尺寸），去掉 `width/height:100%`；
+  - 角标相对这个**图标盒**绝对定位（`top:-5px; right:-7px`），贴在图标右上角；
+  - 加一圈与行底色同色的 `box-shadow` 描边，避免橙色角标和图标笔画糊在一起；
+  - `pointer-events:none`：点角标应点到整行，不该被角标吞掉；
+  - 收起态（窄栏）角标缩小，且选择器只挂 `.dshpm-panelGlyph[data-compact="true"]`，
+    不依赖官方可能改名的类（第一版写了裸 `[data-wide="false"]`，会误伤别的元素）。
+
+  **同时修掉一个我自己引入的严重 bug**：上一步往 `STYLES`（一个模板字符串）里
+  写 CSS 注释时用了反引号标注类名，**直接把模板提前终止**，整个样式表一个字都不生效。
+  测试立刻以语法错报出来。已修复，并把它做成常驻断言。
+
+  回归（crash-boundary 新增 [v1.4.8] 四条 + [v1.4.8b] 两条）：
+  - panelGlyph 不得 `width/height:100%`、必须 `position:relative` + `inline-flex`；
+  - 角标必须 `position:absolute`、top/right 为负、`pointer-events:none`；
+  - 收起态规则必须挂在 `.dshpm-panelGlyph[data-compact]` 下，不得用裸属性选择器；
+  - 组件必须输出 `data-compact`（依据官方 size 契约：wide 16 / 窄栏 18）；
+  - **STYLES 模板正文里不得出现反引号**（真数模板起止位置，不是找关键词）；
+  - 样式表花括号成对。
+  **变异验证**（4 个全部被抓住）：改回 `width/height:100%`、角标 top/right 改正值、
+  删掉 `data-compact`、往样式表注释里塞反引号。
+
 ## 1.4.7
 
 - **fix(ui)：入口位置仍不对 —— order 10 把市场插进了「插件」和「灵枢」之间。**

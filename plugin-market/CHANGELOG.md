@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.4.6
+
+- **fix(ui)：入口迁到导航组后丢了三件事 —— 更新角标、CSS 换行、可用性判定。**
+
+  v1.4.5 把入口换成只画图标的 `MarketPanelIcon`（修「标题显示两次」）时，
+  连带丢了三样东西。用户要求「检查代码逻辑性」后逐条确认，都是真的：
+
+  1. **更新角标消失**。`updateCountSnapshot()` 与角标渲染原先在 `MarketEntry` 里，
+     换成纯图标组件后没跟过来 ⇒ 侧栏再也看不出「有 N 个可更新」。
+  2. **CSS 被粘成一行**。加样式时把 `\n` 当两个字符写进了模板字符串
+     （`STYLES` 是一个模板字符串，`\n` 不会变成换行），于是
+     `.dshpm-panelGlyph {…} \n.dshpm-entryIcon {…}` 拼在同一行，
+     后面那条规则跟着失效。
+  3. **可用性判定失效**。`MarketEntry` 里的 `disabled: !available`（`RUNTIME.panelAvailable`）
+     随组件一起没了；宿主 layout 服务没起来时，图标仍装作可点。
+
+  修法：
+  - `MarketPanelIcon` 读 `updateCountSnapshot()` 并渲染 `.dshpm-panelBadge` 角标，
+    同时保留 `data-available` / `data-hasUpdates`（可被 e2e 与样式读取）；
+  - 字面量 `\n` 换成真换行，补 `.dshpm-panelBadge` 规则（绝对定位 + 胶囊形，与其它角标一致）；
+  - 组件里恢复 `RUNTIME.panelAvailable` 判定与挂载时读一次更新数。
+
+  回归（crash-boundary 新增 [v1.4.6] 四条）：CSS 不得含字面量反斜杠-n、
+  图标组件必须读更新数并渲染角标且**不得**再渲染标题、必须保留可用性判定与
+  `data-available`、角标样式必须存在。
+  **变异验证**：把三处分别改回坏状态（字面量 \n / 删角标 / 删可用性判定），
+  三条断言逐条失败 —— 证明断言不是只看关键词。
+
 ## 1.4.5
 
 - **fix(ui)：入口移到导航组后标题显示两遍 —— 图标格只该放图标。**

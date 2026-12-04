@@ -480,6 +480,46 @@ check('带 slots 的 ctx 上两个 slot 都注册，且注册的是函数组件'
   assert.deepEqual(keys, ['plugin-market', 'plugin-market'])
 })
 
+
+// ── [v1.4.6] 入口迁到 panellist 后丢的三件事（行为断言，不是源码关键词）─────
+console.log('\n[v1.4.6] 侧栏图标格：角标 / CSS 换行 / 可用性')
+
+check('CSS 里不能出现字面量反斜杠-n（会把两个选择器粘成一行）', () => {
+  // 真实事故：STYLES 是一个模板字符串，上一版把 `\n` 当两个字符写进去了，
+  // 结果 `.dshpm-panelGlyph {...} \n.dshpm-entryIcon {...}` 粘在同一行，
+  // 后面那条规则跟着坏。这里直接查 STYLES 字面量里有没有反斜杠+n 的组合。
+  const start = source.indexOf('var STYLES = ')
+  assert.ok(start >= 0, '找不到 STYLES')
+  const end = source.indexOf('`', source.indexOf('`', start) + 1)
+  const stylesLiteral = source.slice(start, end)
+  // 模板字符串里真正的换行是字符 0x0A；反斜杠 + n 是源码里的两个字符。
+  const literalBackslashN = stylesLiteral.includes('\\n')
+  assert.equal(literalBackslashN, false,
+    'STYLES 里出现了字面量反斜杠-n（不是真换行）：它会把相邻两个选择器拼成一行，样式规则整条失效')
+})
+
+check('MarketPanelIcon 读更新数并渲染角标（v1.4.4 把它丢了）', () => {
+  const body = grab('function MarketPanelIcon(')
+  assert.ok(body.includes('updateCountSnapshot()'), '必须读更新数')
+  assert.ok(body.includes('dshpm-panelBadge'), '必须渲染角标')
+  assert.ok(/updates\.count > 0/.test(body), '角标只在有更新时出现')
+  // 不能又把标题画进来（那是 v1.4.4 修过的重复问题）
+  assert.equal(body.includes('market.title'), false, '图标格里不得再渲染标题文字')
+})
+
+check('MarketPanelIcon 保留宿主可用性判定（layout 服务缺失时不该装作可点）', () => {
+  const body = grab('function MarketPanelIcon(')
+  assert.ok(body.includes('RUNTIME.panelAvailable'), '必须读可用性')
+  assert.ok(body.includes('data-available'), '可用性要体现在渲染结果上（可被 e2e / 样式读取）')
+})
+
+check('角标样式有定义（否则角标不可见）', () => {
+  assert.ok(source.includes('.dshpm-panelBadge'), '必须有 .dshpm-panelBadge 规则')
+  const rule = source.slice(source.indexOf('.dshpm-panelBadge'))
+  assert.ok(rule.includes('position:absolute'), '角标要绝对定位在图标角上')
+  assert.ok(rule.includes('border-radius:999px'), '角标是胶囊形（与市场其它角标一致）')
+})
+
 console.log('')
 if (failures.length > 0) {
   console.error(`崩溃恢复卡行为回归：${passed}/${passed + failures.length} 通过，${failures.length} 失败`)

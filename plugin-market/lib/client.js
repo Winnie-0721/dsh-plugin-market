@@ -1644,7 +1644,10 @@ function errorCopy(error) {
 .dshpm-entry:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
 .dshpm-entry:disabled { opacity:.55; cursor:not-allowed; }
 .dshpm-entry[data-wide="false"] { flex:none; width:36px; height:36px; min-height:36px; padding:0; justify-content:center; }
-.dshpm-panelGlyph { display:inline-flex; align-items:center; justify-content:center; width:100%; height:100%; color:inherit; }\n.dshpm-entryIcon { flex:none; display:inline-flex; align-items:center; justify-content:center; }
+.dshpm-panelGlyph { display:inline-flex; align-items:center; justify-content:center; width:100%; height:100%; color:inherit; }
+.dshpm-panelGlyph { position:relative; }
+.dshpm-panelBadge { position:absolute; top:-4px; right:-6px; display:inline-flex; align-items:center; justify-content:center; min-width:14px; height:14px; padding:0 3px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
+.dshpm-entryIcon { flex:none; display:inline-flex; align-items:center; justify-content:center; }
 .dshpm-entryLabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dshpm-root { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:16px clamp(16px,3vw,32px) 32px; color:var(--dsw-alias-label-primary,#0f1115); background:var(--dsw-alias-bg-base,#fff); }
 /* 面板根是「定高 + 可滚动」的 flex 列，直接子项默认 flex-shrink:1；而 flex 项一旦带非 visible 的
@@ -2550,9 +2553,33 @@ function errorCopy(error) {
      * 于是文字出现两遍：我们画一遍、官方旁边又画一遍（用户截图就是这个）。
      */
     function MarketPanelIcon(props) {
+      useChangeTick();
       ensureStyles();
       var size = props && typeof props.size === "number" ? props.size : 16;
-      return el("span", { className: "dshpm-panelGlyph" }, el(IconMarket, { size: size }));
+      var available = RUNTIME.panelAvailable;
+      var updates = updateCountSnapshot();
+      // 入口是「有更新」最该被看见的地方：挂载时读一次可更新数（模块级 TTL 去重）。
+      // 原先这段在 MarketEntry 里；v1.4.4 把入口换成只画图标的组件后它丢了，
+      // 于是角标再也不出现（v1.4.6 修）。
+      React.useEffect(function () {
+        if (!available) return undefined;
+        ensureUpdateCount(false);
+        return undefined;
+      }, [available]);
+      return el("span", {
+        className: "dshpm-panelGlyph",
+        "data-available": available ? "true" : "false",
+        "data-hasUpdates": updates.known && updates.count > 0 ? "true" : "false"
+      },
+        el(IconMarket, { size: size }),
+        // 角标与官方行并存：只补一个数字，不重复标题。
+        updates.known && updates.count > 0
+          ? el("span", {
+            className: "dshpm-panelBadge",
+            "aria-label": t("updates.entryBadge", { count: updates.count })
+          }, String(updates.count))
+          : null
+      );
     }
 
     function MarketEntry(props) {

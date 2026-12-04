@@ -1644,7 +1644,7 @@ function errorCopy(error) {
 .dshpm-entry:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
 .dshpm-entry:disabled { opacity:.55; cursor:not-allowed; }
 .dshpm-entry[data-wide="false"] { flex:none; width:36px; height:36px; min-height:36px; padding:0; justify-content:center; }
-.dshpm-entryIcon { flex:none; display:inline-flex; align-items:center; justify-content:center; }
+.dshpm-panelGlyph { display:inline-flex; align-items:center; justify-content:center; width:100%; height:100%; color:inherit; }\n.dshpm-entryIcon { flex:none; display:inline-flex; align-items:center; justify-content:center; }
 .dshpm-entryLabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dshpm-root { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:16px clamp(16px,3vw,32px) 32px; color:var(--dsw-alias-label-primary,#0f1115); background:var(--dsw-alias-bg-base,#fff); }
 /* 面板根是「定高 + 可滚动」的 flex 列，直接子项默认 flex-shrink:1；而 flex 项一旦带非 visible 的
@@ -2536,6 +2536,23 @@ function errorCopy(error) {
         ensureStyles();
         return el(CrashBoundary, { variant: variant, slot: slot }, el(Component, props));
       };
+    }
+
+    /**
+     * **只画图标**的面板行组件（v1.4.5，修「插件市场」显示两次）。
+     *
+     * 官方 sidebar 把 `sidebar.panellist` 的每一项渲染成：
+     *   div.panelEntry > button.panelRow > [ span.panelGlyph(我们的组件) , span.panelTitle(官方用 label 渲染) ]
+     * 文字由官方渲染，我们这一格**只该给一个图标**。官方自己就是这么写的：
+     *   function PluginsPanelIcon({size}) { return jsx(IconPluginPinwheelOutlineRegular, {size}) }
+     *
+     * v1.4.4 第一版把整个 MarketEntry（自绘的图标+文字+角标按钮）塞进去，
+     * 于是文字出现两遍：我们画一遍、官方旁边又画一遍（用户截图就是这个）。
+     */
+    function MarketPanelIcon(props) {
+      ensureStyles();
+      var size = props && typeof props.size === "number" ? props.size : 16;
+      return el("span", { className: "dshpm-panelGlyph" }, el(IconMarket, { size: size }));
     }
 
     function MarketEntry(props) {
@@ -5955,7 +5972,9 @@ function errorCopy(error) {
       // 否则会出现用户之前反馈过的「你的选中框和别人的不一样」。
       ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
         { name: "sidebar.panellist", id: PANEL_KEY, order: 10, label: () => t("market.title") },
-        withCrashBoundary(MarketEntry, "entry", "sidebar.panellist")
+        // **必须是只画图标的组件**：这一格是官方 `span.panelGlyph` 的内容，
+        // 文字由官方用上面的 `label` 渲染（见 MarketPanelIcon 的注释）。
+        withCrashBoundary(MarketPanelIcon, "entry", "sidebar.panellist")
       ));
     };
 

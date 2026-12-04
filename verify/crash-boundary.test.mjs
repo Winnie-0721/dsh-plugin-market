@@ -408,7 +408,12 @@ check('两个 slot 注册都用 withCrashBoundary 包装（否则宿主仍会 ab
   const rest = codeOnly.slice(at)
   const nextInject = rest.indexOf('ctx.slots.inject', 10)
   const window = nextInject > 0 ? rest.slice(0, nextInject) : rest
-  assert.ok(window.includes('withCrashBoundary(MarketEntry'), 'sidebar 包的是 MarketEntry')
+  // v1.4.5：这一格是官方 `span.panelGlyph` 的内容，必须注册**只画图标**的组件；
+  // 塞整个自绘按钮会让文字出现两遍（v1.4.4 的实际症状）。
+  assert.ok(/withCrashBoundary\(\s*MarketPanelIcon/.test(window),
+    'panellist 必须注册只画图标的 MarketPanelIcon（文字由官方渲染）')
+  assert.ok(!/withCrashBoundary\(\s*MarketEntry/.test(window),
+    '不得把整个 MarketEntry 塞进图标格（会导致标题显示两次）')
   assert.ok(window.includes('sidebar.panellist'), '注册 name 与注入 name 必须一致')
 })
 

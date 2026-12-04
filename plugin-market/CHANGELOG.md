@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.4.5
+
+- **fix(ui)：入口移到导航组后标题显示两遍 —— 图标格只该放图标。**
+
+  v1.4.4 把入口从 `sidebar.footer.action` 挪到 `sidebar.panellist`（用户要求的
+  「插件 / 灵枢 / 更多」那一组），结果那一行显示成「插件市场 插件市场」。
+  用户截图确认后，从 asar 里读官方源码定位到确切结构：
+
+  ```js
+  // 官方 sidebar：每一行由它自己拼装
+  div.panelEntry > button.panelRow > [
+    span.panelGlyph( renderFactorySlot('sidebar.panel.icon', {id, size: wide?16:18, active}) ),
+    wide && span.panelTitle( label )        // ← 文字是官方渲染的
+  ]
+
+  // 官方插件页给的组件：**只返回一个图标**
+  function PluginsPanelIcon({size}) { return jsx(IconPluginPinwheelOutlineRegular, {size}) }
+  ```
+
+  而 v1.4.4 注册的是整个 `MarketEntry`（自绘的「图标 + 文字 + 角标」按钮），
+  被整个塞进 `span.panelGlyph`；官方又在旁边画了一遍 `panelTitle` ⇒ 标题出现两次。
+
+  修法：新增 `MarketPanelIcon`，只返回图标（沿用官方的 `props.size` 契约），
+  panellist 注册它；文字完全交给官方的 `label`。
+
+  回归：crash-boundary 那条改为**双向**断言——
+  必须注册 `MarketPanelIcon`，并且**不得**注册 `MarketEntry`
+  （后半句正是这次 bug 的形状）。变异验证：把注册改回 MarketEntry → 断言失败。
+
 ## 1.4.4
 
 - **feat(ui)：插件市场入口从右下角的「移动访问」旁，移到左上「插件 / 灵枢 / 更多」那一组（按官方放置规则）。**

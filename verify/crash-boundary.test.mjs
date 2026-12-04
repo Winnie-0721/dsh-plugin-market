@@ -520,6 +520,31 @@ check('角标样式有定义（否则角标不可见）', () => {
   assert.ok(rule.includes('border-radius:999px'), '角标是胶囊形（与市场其它角标一致）')
 })
 
+
+// ── [v1.4.7] 行序：市场必须排在已有面板之后 ──────────────────────────────
+console.log('\n[v1.4.7] 侧栏行序')
+
+check('order 必须大于已知面板（否则会插进「插件」和「灵枢」之间）', () => {
+  // 官方 sidebar 用 entriesOfSlot('sidebar.panellist').sort((a,b)=>a.order-b.order) 排行。
+  // 已注册的：官方插件页 order 0、灵枢 order 20（实测 dsh-memory 的注册）。
+  // v1.4.4 用了 10 ⇒ 市场插在两者之间（用户截图）。
+  const codeOnly = source.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+  const m = /ctx\.slots\.register\(\s*\{[^}]*order:\s*(\d+)/.exec(codeOnly)
+  assert.ok(m !== null, '找不到 panellist 注册的 order')
+  const order = Number(m[1])
+  assert.ok(order > 20, `order 必须 > 20（灵枢的值），实际 ${order}：用 10 会插到「插件」和「灵枢」之间`)
+  assert.ok(order < 1000, `order 应当是常规数值，实际 ${order}`)
+})
+
+check('注册里同时带 id 与 label（官方按这两项生成行）', () => {
+  const codeOnly = source.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+  const m = /ctx\.slots\.register\(\s*\{(\s*name:[^}]*order:\s*\d+[^}]*)\}/.exec(codeOnly)
+  assert.ok(m !== null, '找不到 panellist 注册块')
+  const opts = m[1]
+  assert.ok(/id:/.test(opts), '注册必须带 id（官方用它作为行身份）')
+  assert.ok(/label:/.test(opts), '注册必须带 label（官方用它渲染标题，图标格不画文字）')
+})
+
 console.log('')
 if (failures.length > 0) {
   console.error(`崩溃恢复卡行为回归：${passed}/${passed + failures.length} 通过，${failures.length} 失败`)

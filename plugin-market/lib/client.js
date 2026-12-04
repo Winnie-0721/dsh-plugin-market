@@ -5997,8 +5997,19 @@ function errorCopy(error) {
       //    官方插件页是 order 0，市场放在它后面（order 10），不与「插件」抢第一位。
       // 因此入口组件要按官方结构渲染（见 MarketEntry 的 panelGlyph 分支），
       // 否则会出现用户之前反馈过的「你的选中框和别人的不一样」。
+      // **order 必须是 30**（v1.4.7）：官方 sidebar 用
+      //   `entriesOfSlot('sidebar.panellist').sort((a,b) => a.order - b.order)`
+      // 决定行的先后，已注册的几个是：
+      //   官方插件页 `plugins`  order 0
+      //   灵枢 `lingshu`       order 20（@furongjun1999/dsh-memory 注册）
+      // 之前市场用了 10，于是插在「插件」和「灵枢」之间（用户截图看到的就是这个）。
+      // 用 30 = 排在现有面板之后、紧邻「更多」之上。
+      //
+      // 说明「更多」为什么排在最后且排不进去：它是官方 `PanelMoreMenu`，
+      // **固定渲染在面板列表末尾**、不是可注册的面板（注册不到它后面）。
+      // 所以「最后一行面板」是能到达的最靠下位置。
       ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
-        { name: "sidebar.panellist", id: PANEL_KEY, order: 10, label: () => t("market.title") },
+        { name: "sidebar.panellist", id: PANEL_KEY, order: 30, label: () => t("market.title") },
         // **必须是只画图标的组件**：这一格是官方 `span.panelGlyph` 的内容，
         // 文字由官方用上面的 `label` 渲染（见 MarketPanelIcon 的注释）。
         withCrashBoundary(MarketPanelIcon, "entry", "sidebar.panellist")

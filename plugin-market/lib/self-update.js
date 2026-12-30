@@ -68,19 +68,34 @@ export function defaultDownloadDir() {
   return join(homedir(), '.dsh', 'plugin-market', 'downloads')
 }
 
-// ── 版本比较（严格 MAJOR.MINOR.PATCH，与发布规则一致） ──────────────────────
+// ── 版本比较（MAJOR.MINOR.PATCH 及 X.Y.Z-(beta|rc|dev).N 预发布号） ──────────────
+
+export const SELF_UPDATE_CHANNELS = Object.freeze(['stable', 'beta', 'dev'])
+
+// 同一基础版本下：正式版 > rc > beta > dev（数值越大优先级越高）。
+const PRERELEASE_RANK = { dev: 1, beta: 2, rc: 3 }
 
 /**
- * 解析版本号；`v1.2.3` 也接受（Git 标签形如 v1.2.3）。
- * 不是严格三段数字就返回 null——预发布号不参与本通道的比较，宁可拒绝也不猜。
+ * 解析版本号；`v1.2.3` 与 `X.Y.Z-(beta|rc|dev).N`（如 `1.2.0-rc.1`）都接受。
+ * 其它乱字符串（缺段、多段、`alpha`、build metadata 等）一律返回 null。
  */
 export function parseVersion(value) {
   if (typeof value !== 'string') return null
-  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(value.trim())
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-(beta|rc|dev)\.(\d+))?$/.exec(value.trim())
   if (match === null) return null
   const parts = [Number(match[1]), Number(match[2]), Number(match[3])]
+  const preNum = match[5] === undefined ? null : Number(match[5])
   if (parts.some((part) => !Number.isSafeInteger(part))) return null
-  return { major: parts[0], minor: parts[1], patch: parts[2] }
+  if (preNum !== null && !Number.isSafeInteger(preNum)) return null
+  return { major: parts[0], minor: parts[1], patch: parts[2], pre: match[4] ?? null, preNum }
+}
+
+/** 按当前已装版本推导默认通道：含 -beta/-rc → beta，含 -dev → dev，否则 stable。 */
+export function inferSelfUpdateChannel(current) {
+  if (typeof current !== 'string') return 'stable'
+  if (/-(beta|rc)(?:\.|$)/i.test(current)) return 'beta'
+  if (/-dev(?:\.|$)/i.test(current)) return 'dev'
+  return 'stable'
 }
 
 /** 比较两个版本串：a>b 返回 1，相等 0，a<b 返回 -1；任一不可解析返回 null。 */
@@ -90,6 +105,12 @@ export function compareVersions(a, b) {
   if (left === null || right === null) return null
   for (const key of ['major', 'minor', 'patch']) {
     if (left[key] !== right[key]) return left[key] > right[key] ? 1 : -1
+  }
+  if (left.pre === null && right.pre !== null) return 1
+  if (left.pre !== null && right.pre === null) return -1
+  if (left.pre !== null && right.pre !== null) {
+    if (left.pre !== right.pre) return PRERELEASE_RANK[left.pre] > PRERELEASE_RANK[right.pre] ? 1 : -1
+    if (left.preNum !== right.preNum) return left.preNum > right.preNum ? 1 : -1
   }
   return 0
 }
@@ -269,8 +290,88 @@ async function getJson(fetchImpl, url, timeoutMs, service = null) {
   }
 }
 
-/** 三个候选源，按「新鲜度」排序；每个都如实记录自己为什么失败。 */
-function buildSources() {
+function prereleaseVersionCode(parsed) {
+  return parsed.major * 10000 + parsed.minor * 100 + parsed.patch
+}
+
+function normalizeNpmVersionEntry(rawVersion) {
+  const version = parseVersion(typeof rawVersion === 'string' ? rawVersion : '')
+  if (version === null) return null
+  const raw = typeof rawVersion === 'string' ? rawVersion.trim().replace(/^v/, '') : ''
+  const entry = normalizeEntry({
+    version: raw,
+    tag: `v${raw}`,
+    versionCode: prereleaseVersionCode(version),
+    build: null,
+    tarball: null,
+    sha256: null,
+    bytes: null,
+    releasedAt: null
+  })
+  return entry === null ? null : { version: raw, tag: `v${raw}`, entry }
+}
+
+/** 从 npm registry 查指定 dist-tag（latest / beta / dev）的版本号。 */
+function makeNpmDistTagSource(tagName, sourceId, label) {
+  return {
+    id: sourceId,
+    label,
+    isNpm: true,
+    async read(fetchImpl) {
+      const reasons = []
+      for (const base of DEFAULT_NPM_REGISTRIES) {
+        const root = String(base).replace(/\/+$/, '')
+        // 优先读 dist-tags 专用端点；部分镜像未开放时退回 /latest 或 packument 的 dist-tags。
+        const tagEndpoints = tagName === 'latest'
+          ? [`${root}/${MARKET_PACKAGE}/latest`]
+          : [`${root}/-/package/${MARKET_PACKAGE}/dist-tags`, `${root}/${MARKET_PACKAGE}`]
+        let resolved = null
+        for (const url of tagEndpoints) {
+          const res = await getJson(fetchImpl, url, METADATA_TIMEOUT_MS, null)
+          if (res.ok !== true) {
+            reasons.push(`${base}：${res.reason}`)
+            continue
+          }
+          const body = res.raw ?? {}
+          const candidate = tagName === 'latest' ? body.version : (body[tagName] ?? body['dist-tags']?.[tagName])
+          if (typeof candidate === 'string' && candidate.trim() !== '') {
+            const normalized = normalizeNpmVersionEntry(candidate)
+            if (normalized !== null) { resolved = normalized; break }
+            reasons.push(`${base}：dist-tag ${tagName} 的版本「${candidate}」不可解析`)
+            continue
+          }
+          reasons.push(`${base}：没有 dist-tag ${tagName}`)
+        }
+        if (resolved !== null) {
+          return { ok: true, version: resolved.version, tag: resolved.tag, entry: resolved.entry, entryFromTag: false }
+        }
+      }
+      return { ok: false, reason: reasons.length > 0 ? reasons.join('；') : `npm registry 没有可用的 ${tagName} 标签` }
+    }
+  }
+}
+
+/**
+ * 按通道构建源列表（导出供测试与调用方核对源顺序）。
+ * - stable：npm dist-tag latest 权威 + 现有 GitHub/jsDelivr 回退源；
+ * - beta：npm dist-tag beta 优先，npm 无 beta 更新时再走 GitHub/jsDelivr 回退源；
+ * - dev：只查 npm dist-tag dev，不瞎装 GitHub 任意分支。
+ */
+export function buildSources(options = {}) {
+  const channel = typeof options === 'string' ? options : options?.channel
+  if (channel === 'dev') {
+    return [makeNpmDistTagSource('dev', 'npm-dev', 'npm registry（dist-tag dev）')]
+  }
+  if (channel === 'beta') {
+    return [
+      makeNpmDistTagSource('beta', 'npm-beta', 'npm registry（dist-tag beta）'),
+      ...buildStableFallbackSources()
+    ]
+  }
+  return buildStableFallbackSources()
+}
+
+function buildStableFallbackSources() {
   return [
     {
       // N5.1：自更新走官方 updateBundle，它从 npm registry 取包；版本检测也必须以
@@ -279,6 +380,7 @@ function buildSources() {
       // 亮出更新按钮，点了必然失败。npm 源成功时它是权威答案，不再被更高 tag 覆盖。
       id: 'npm-registry',
       label: 'npm registry（公开版本）',
+      isNpm: true,
       async read(fetchImpl) {
         const reasons = []
         for (const base of DEFAULT_NPM_REGISTRIES) {
@@ -297,7 +399,7 @@ function buildSources() {
           const entry = normalizeEntry({
             version: rawVersion,
             tag: `v${rawVersion}`,
-            versionCode: version.major * 10000 + version.minor * 100 + version.patch,
+            versionCode: prereleaseVersionCode(version),
             build: null,
             tarball: null,
             sha256: null,
@@ -388,7 +490,8 @@ export function createSelfUpdater(options = {}) {
   const downloadDir = typeof options.downloadDir === 'string' && options.downloadDir !== '' ? options.downloadDir : defaultDownloadDir()
   const logger = options.logger ?? console
   const cacheMs = Number.isFinite(options.cacheMs) ? options.cacheMs : CHECK_CACHE_MS
-  let cache = null
+  // 按 `${channel}:${current}` 分键缓存：不同通道/当前版本互不串结果。
+  const caches = new Map()
 
   /** 该标签下这一版的条目：标签内容不可变，所以取回后可以放心缓存。 */
   async function entryForTag(fetchImplTag, tag, expectedVersion, fallback) {
@@ -408,25 +511,36 @@ export function createSelfUpdater(options = {}) {
 
   async function check(checkOptions = {}) {
     const force = checkOptions.force === true
-    const now = Date.now()
-    if (!force && cache !== null && now - cache.at < cacheMs) return cache.value
-
     // 当前版本：调用方没给就用创建时注入的（宿主侧是 package.json 里的版本）。
     const current = typeof checkOptions.current === 'string'
       ? checkOptions.current
       : typeof options.current === 'string' ? options.current : null
+    const requestedChannel = checkOptions.channel
+      ?? (options.channel !== undefined ? options.channel : undefined)
+    if (requestedChannel !== undefined && requestedChannel !== null && !SELF_UPDATE_CHANNELS.includes(requestedChannel)) {
+      return {
+        ok: false,
+        code: 'self-update-unavailable',
+        message: `未知更新通道「${String(requestedChannel)}」（只能是 stable / beta / dev）。`,
+        attempts: []
+      }
+    }
+    // 未显式指定 channel 时保持历史 stable 行为（不自动把 beta 版用户切到 beta 源，除非显式传入）。
+    const channel = requestedChannel ?? 'stable'
+    const now = Date.now()
+    const cacheKey = `${channel}:${current ?? ''}`
+    const cached = caches.get(cacheKey) ?? null
+    if (!force && cached !== null && now - cached.at < cacheMs) return cached.value
+    const remember = (value) => { caches.set(cacheKey, { at: now, value }); return value }
     if (typeof fetchImpl !== 'function') {
       return { ok: false, code: 'self-update-unavailable', message: '当前运行环境没有 fetch。', attempts: [] }
     }
-    // 本机版本必须是严格三段数字（parseVersion 的约定）。预发布号（`1.1.5-rc.1`）或任何
-    // 不可解析的值**不能**被当成「已是最新」——那等于把「无法比较」说成「没有更新」，
-    // 而且 apply() 还会回一个 ok:true 的「up-to-date」。如实报通道不可用。
     if (current !== null && parseVersion(current) === null) {
       return {
         ok: false,
         code: 'self-update-unavailable',
-        message: `本机版本「${current}」不是严格的三段版本号，无法与本通道比较。`,
-        hint: '这条通道只比较 1.2.3 形式；请在终端用 dsh plugin add <Release 附件地址> 手动升级。',
+        message: `本机版本「${current}」不可解析，无法与本通道比较。`,
+        hint: '支持 1.2.3 或 1.2.3-beta.1 / 1.2.3-rc.1 / 1.2.3-dev.1 形式；也可在终端手动升级。',
         attempts: []
       }
     }
@@ -443,7 +557,7 @@ export function createSelfUpdater(options = {}) {
     // 用 Set 去重：多个源可能报同一个版本（实测 message 里出现过「1.1.6、1.1.6」）。
     const unverified = new Set()
     let npmAuthoritative = false
-    for (const source of buildSources()) {
+    for (const source of buildSources({ channel })) {
       const res = await source.read(fetchImpl)
       if (res.ok !== true) {
         attempts.push({ id: source.id, label: source.label, ok: false, reason: res.reason })
@@ -459,13 +573,44 @@ export function createSelfUpdater(options = {}) {
       }
       attempts.push({ id: source.id, label: source.label, ok: true, reason: `v${resolved.entry.version}` })
       candidates.push({ source, entry: resolved.entry })
-      // npm 公开版本是安装源的真相：即使它不比当前版本新，也绝不再问 GitHub/镜像
-      // （否则暂存窗口里 GitHub 更高的 tag 会把「没有更新」重新说成「有更新」）。
+      // stable 通道：npm 公开版本是权威源，即使不比当前新也绝不再问 GitHub/镜像。
       if (source.id === 'npm-registry') {
         npmAuthoritative = true
         break
       }
+      if (source.id === 'npm-beta') {
+        // beta 通道：npm beta 有更新时以它为准；npm beta 无更新时继续回退 GitHub/标签源。
+        if (current === null || isNewer(resolved.entry.version, current) === true) {
+          npmAuthoritative = true
+          break
+        }
+        continue
+      }
       if (current !== null && isNewer(resolved.entry.version, current) === true) break
+    }
+    if (channel === 'dev' && candidates.length === 0) {
+      // dev 只认 npm dist-tag dev：没有该标签时如实报「无更新」，不猜装 GitHub 分支。
+      return remember({
+        ok: true,
+        current,
+        latest: current,
+        latestTag: current === null ? null : `v${current}`,
+        versionCode: null,
+        build: null,
+        releasedAt: null,
+        updateAvailable: false,
+        installable: false,
+        channel: 'npm-dev',
+        releaseChannel: 'dev',
+        url: null,
+        tarball: null,
+        sha256: null,
+        bytes: null,
+        reason: 'npm-dev-tag-unavailable',
+        message: 'npm 上没有可用的 dev 标签（或 npm registry 不可达），dev 通道当前无更新。',
+        attempts,
+        checkedAt: new Date(now).toISOString()
+      })
     }
 
     if (candidates.length === 0) {
@@ -514,8 +659,7 @@ export function createSelfUpdater(options = {}) {
         hint: `稍后重试；也可在终端用 dsh plugin add <Release 附件地址> 手动升级。已试过：${detail === '' ? '没有可用源' : detail}`,
         attempts
       }
-      cache = { at: now, value }
-      return value
+      return remember(value)
     }
 
     if (best === null) {
@@ -528,8 +672,7 @@ export function createSelfUpdater(options = {}) {
         hint: '这台机器可能访问不了 jsDelivr 与 GitHub；可在终端用 dsh plugin add 手动升级。',
         attempts
       }
-      cache = { at: now, value }
-      return value
+      return remember(value)
     }
 
     const entry = best.entry
@@ -546,8 +689,9 @@ export function createSelfUpdater(options = {}) {
       updateAvailable,
       // N5.2：走 npm registry 的 updateBundle 时不需要 GitHub tgz 与 sha256——
       // 完整性由 pnpm 的 npm SRI 与 lockfile 保证。旧的 CDN 通道仍要求两者齐全。
-      installable: updateAvailable && (best.source.id === 'npm-registry' || (url !== null && entry.sha256 !== null)),
+      installable: updateAvailable && (best.source.isNpm === true || best.source.id === 'npm-registry' || (url !== null && entry.sha256 !== null)),
       channel: best.source.id,
+      releaseChannel: channel,
       url,
       // 相对路径一并交出去：下载时要在标签地址之外再试 main 分支的同一路径。
       tarball: entry.tarball,
@@ -556,8 +700,7 @@ export function createSelfUpdater(options = {}) {
       attempts,
       checkedAt: new Date(now).toISOString()
     }
-    cache = { at: now, value }
-    return value
+    return remember(value)
   }
 
   /**
@@ -598,8 +741,9 @@ export function createSelfUpdater(options = {}) {
     return shape
   }
 
-  async function apply(options = {}) {
-    const status = await check({ force: true })
+  async function apply(applyOptions = {}) {
+    const options = applyOptions ?? {}
+    const status = await check({ force: true, ...(options.channel !== undefined ? { channel: options.channel } : {}) })
     if (status.ok !== true) return status
     if (status.updateAvailable !== true) {
       return { ok: true, application: 'up-to-date', current: status.current, latest: status.latest }
@@ -702,7 +846,7 @@ export function createSelfUpdater(options = {}) {
   }
   /** 只给测试与诊断用：丢掉 10 分钟缓存。 */
   function reset() {
-    cache = null
+    caches.clear()
   }
 
   return { check, apply, reset }

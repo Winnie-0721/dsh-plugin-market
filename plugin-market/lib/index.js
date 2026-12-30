@@ -34,11 +34,14 @@ import {
   paginate,
   sortPlugins
 } from './catalog.js'
-import { createSelfUpdater } from './self-update.js'
+import { createSelfUpdater, inferSelfUpdateChannel } from './self-update.js'
 import { RESTART_EXIT_DELAY_MS, spawnRestartHelper } from './restart.js'
 import { restartDecision, restartReachableFrom, trustedRestartRequest } from './restart-policy.js'
 import { cleanHotDir, disposeAllHotMounts, hotMount, hotUnmount, isHotMounted, listHotMounts } from './hot-mount.js'
 import { createInstallJobQueue } from './install-jobs.js'
+import { readFileSync } from 'node:fs'
+import { createMarketPrefs, validateMarketPrefs } from './market-prefs.js'
+import { auditBundleManifest } from './manifest-audit.js'
 import { redact, createRedactedRing } from './redact.js'
 
 const PLUGIN_NAME = 'deepseek-harness-market'
@@ -451,6 +454,25 @@ function normalizeVersion(value) {
  *
  * 导出只为让回归测试能真调它（源码形状断言测不出这些分支）。
  */
+function compareSemverTuple(a, b) {
+  const left = String(a ?? '').split('-')[0].split('.').map(Number)
+  const right = String(b ?? '').split('-')[0].split('.').map(Number)
+  for (let i = 0; i < 3; i += 1) {
+    const l = Number.isFinite(left[i]) ? left[i] : -1
+    const r = Number.isFinite(right[i]) ? right[i] : -1
+    if (l !== r) return l > r ? 1 : -1
+  }
+  return 0
+}
+
+export function classifyVersionGap(installed, expected, previous) {
+  if (installed === null || expected === null) return null
+  if (compareSemverTuple(installed, expected) === 0) return null
+  if (previous !== null && previous !== undefined && compareSemverTuple(installed, previous) < 0) return 'downgrade'
+  if (compareSemverTuple(installed, expected) < 0) return 'mirror-lag'
+  return 'newer-than-expected'
+}
+
 export function verifyActivation(options = {}) {
   const application = optionalText(options.application) ?? 'failed'
   // 只有「宿主声称成功」的两种 application 才谈得上激活；失败/取消/覆盖都不该给状态。
@@ -543,7 +565,18 @@ export function verifyActivation(options = {}) {
   }
   // restart-required 优先于 live：宿主的原话就是「还没生效」，不能因为条目在列表里就改口。
   result.state = application === 'restart-required' ? 'restart' : 'live'
-  if (result.versionMatches === false) reasons.push('version-mismatch')
+  if (result.versionMatches === false) {
+    // P1-1：区分「真降级」与「镜像同步延迟/供应链观察期导致装了较旧版本」：
+    // 装后版本 < 装前版本 ⇒ downgrade（绝不可盲目重试）；装后 ≥ 装前但 < 目标 ⇒ mirror-lag（可接受，提示原因）。
+    const prevVersion = before && hit && typeof hit.name === 'string' && before.get(hit.name.toLowerCase())
+      ? before.get(hit.name.toLowerCase()).version
+      : null
+    result.previousVersion = optionalText(prevVersion) ?? null
+    result.versionIssue = classifyVersionGap(hit.version, expected, prevVersion)
+    reasons.push('version-mismatch')
+    if (result.versionIssue === 'downgrade') reasons.push('downgrade-detected')
+    else reasons.push('mirror-lag')
+  }
   return result
 }
 
@@ -930,6 +963,24 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
    * 而 runInstallJob 用到 ctx / catalog / 热挂载这些闭包状态。作业**只活在当前进程**，
    * 宿主重启后清空——重启后 pnpm 子进程已不归我们管，把旧作业说成"还在跑"就是撒谎。
    */
+  const marketPrefsDir = profileDirOf(ctx)
+  const marketPrefsStore = createMarketPrefs(marketPrefsDir !== null ? { profileDir: marketPrefsDir } : {})
+  // 当拿不到 profileDir 时，createMarketPrefs 默认用 ~/.dsh/plugin-market/market-prefs.json。
+
+  function bundleManifestWarnings(bundleName) {
+    const pd = profileDirOf(ctx)
+    if (pd === null) return []
+    try {
+      const pkgPath = join(pd, 'node_modules', ...String(bundleName).split('/'), 'package.json')
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+      const audit = auditBundleManifest(pkg)
+      const list = Array.isArray(audit) ? audit : (Array.isArray(audit?.warnings) ? audit.warnings : [])
+      return list.map((w) => typeof w === 'string' ? w : (w.message ?? w.code)).filter(Boolean)
+    } catch {
+      return []
+    }
+  }
+
   function buildDiagnosticsText(jobId) {
     const list = jobs.list()
     const all = [...(list.active ?? []), ...(list.finished ?? [])]
@@ -1172,6 +1223,29 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
   }
 
   return {
+    /** 入口偏好：GET 读、POST 写（含最后一扇门保护）。 */
+    async marketPrefs(req, res) {
+      if (String(req.method ?? 'GET').toUpperCase() === 'POST') {
+        if (!requireSameOrigin(req, res)) return
+        const body = await readJsonObject(req, res)
+        if (body.ok !== true) return
+        const patch = {}
+        if (typeof body.value.pluginsTab === 'boolean') patch.pluginsTab = body.value.pluginsTab
+        if (typeof body.value.sidebarEntry === 'boolean') patch.sidebarEntry = body.value.sidebarEntry
+        if (body.value.channel === null || body.value.channel === '') patch.channel = null
+        else if (typeof body.value.channel === 'string') patch.channel = body.value.channel
+        const result = await marketPrefsStore.write(patch)
+        if (result.ok !== true) {
+          sendError(res, 400, 'bad-request', { code: result.code ?? 'last-door-closed', message: result.message, hint: '至少要保留一个市场入口。' })
+          return
+        }
+        if (typeof selfUpdate.reset === 'function') selfUpdate.reset()
+        sendJson(res, 200, { ok: true, marketPrefs: result.value })
+        return
+      }
+      sendJson(res, 200, { ok: true, marketPrefs: await marketPrefsStore.read() })
+    },
+
     /** 契约 §2.1 */
     async status(req, res) {
       const manager = managerOf(ctx)
@@ -1190,6 +1264,7 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       const cache = catalog.peek()
       sendJson(res, 200, {
         ok: true,
+        marketPrefs: await marketPrefsStore.read(),
         plugin: { name: PLUGIN_NAME, version: PLUGIN_VERSION },
         host: hostInfo(ctx),
         manager: { available, registries },
@@ -1306,7 +1381,10 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       const catalogItems = loaded.ok === true ? loaded.cache.plugins : []
       sendJson(res, 200, {
         ok: true,
-        bundles: joinBundles(rawBundles.map(projectBundle), catalogItems),
+        bundles: joinBundles(rawBundles.map((raw) => {
+          const projected = projectBundle(raw)
+          return { ...projected, manifestWarnings: bundleManifestWarnings(projected.name) }
+        }), catalogItems),
         plugins: rawPlugins.map((plugin) => projectPlugin(plugin, rawBundles))
       })
     },
@@ -1768,7 +1846,8 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
   async function checkSelfUpdate(req, res, url) {
     const force = pickQueryFlag(url.searchParams, 'force')
     if (force.ok !== true) return invalidQuery(res, force)
-    const result = await selfUpdate.check({ force: force.value === true })
+    const prefs = await marketPrefsStore.read()
+    const result = await selfUpdate.check({ force: force.value === true, channel: prefs.channel || inferSelfUpdateChannel(PLUGIN_VERSION) })
     if (result.ok !== true) {
       sendError(res, 502, result.code ?? 'self-update-unavailable', {
         message: result.message,
@@ -1805,7 +1884,8 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
     const approvedBuilds = Array.isArray(body.value.approvedBuilds)
       ? body.value.approvedBuilds.filter((entry) => typeof entry === 'string' && entry !== '')
       : []
-    const result = await selfUpdate.apply({ approvedBuilds })
+    const prefs = await marketPrefsStore.read()
+    const result = await selfUpdate.apply({ approvedBuilds, channel: prefs.channel || inferSelfUpdateChannel(PLUGIN_VERSION) })
     if (result.ok !== true) {
       // 完整性/自证不过与「宿主装不上」要分开说：前者是拒绝安装，后者可以重试。
       const code = result.code ?? 'internal'
@@ -1871,6 +1951,7 @@ function buildRoutes(ctx, catalog, selfUpdate, config) {
   const handlers = createHandlers(ctx, catalog, selfUpdate, config)
   const routes = createRouteTable()
     .on(`${ROUTE_PREFIX}/status`, ['GET'], handlers.status)
+    .on(`${ROUTE_PREFIX}/market-prefs`, ['GET', 'POST'], handlers.marketPrefs)
     .on(`${ROUTE_PREFIX}/catalog`, ['GET'], handlers.catalog)
     .on(`${ROUTE_PREFIX}/installed`, ['GET'], handlers.installed)
     .on(`${ROUTE_PREFIX}/install`, ['POST'], handlers.install)

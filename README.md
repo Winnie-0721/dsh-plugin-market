@@ -12,7 +12,7 @@
 </p>
 
 <p align="center"><strong>A plugin market that lives inside DeepSeek Harness.</strong></p>
-<p align="center">An entry in the sidebar panel list (after existing panels, above “More”): browse and search the community catalog, install, update, enable / disable, uninstall — all without leaving the GUI.</p>
+<p align="center">A “Plugin market” tab inside the built-in “Plugins” page (sidebar entry optional): browse and search the community catalog, install, update, enable / disable, uninstall — all without leaving the GUI.</p>
 
 <p align="center">
   <img src="docs/assets/market-discover.png" alt="Plugin market: Discover / Installed / Updates tabs, search, categories and real plugin cards" width="880" />
@@ -41,7 +41,7 @@ mental model you already have from installing apps on your phone. Everything bel
 
 ## UI at a glance
 
-**The entry sits in the sidebar panel list (`sidebar.panellist`, `order: 30` — after existing panels, right above “More”), with an updates badge:**
+**The main entry lives in the built-in “Plugins” page as a tab (`plugins.tab`, `order: -1`, next to Installed); the sidebar row is an optional toggle (off by default):**
 
 <p align="center">
   <img src="docs/assets/market-entry-sidebar.png" alt="Plugin market entry in the sidebar panel list, with an updates badge" width="480" />
@@ -60,7 +60,7 @@ mental model you already have from installing apps on your phone. Everything bel
 dsh plugin --profile web add deepseek-harness-market
 ```
 
-1. After installing, restart `dsh web` once (or let the desktop app recompose) and refresh — the entry appears in the **sidebar panel list** (`sidebar.panellist`), right above “More”.
+1. After installing, restart `dsh web` once (or let the desktop app recompose) and refresh — open the built-in **Plugins** panel and click the **Plugin market** tab at the top (or choose “Browse the plugin market” in the “Add plugin” dropdown). To use a standalone sidebar entry instead, turn it on in the market settings card on the market bundle page (at least one entry must stay enabled).
 2. On **Discover**, search or filter by category → click “Install”; the **Installed** tab manages enable / disable and uninstall.
 3. The **Updates** tab carries a count badge: “Check for updates” re-reads installed bundles and switches to “Update all (N)”, which updates sequentially through `updateBundle` — one failure never blocks the rest; the right button (“Update the market / Check again”) manages the market's own updates.
 4. One-shot Windows install (with profile backup and rollback):
@@ -87,7 +87,7 @@ One npm package carries both halves, installed into the host per the official pl
 
 - **Host half (host process)**: a Cordis function plugin named-exporting `name` / `inject` / `apply` plus a `Config` schema (`allowRestart` optional boolean, `installConcurrency` 1–4 default 1, backed by `@deepseek-ai/schemastery`). `ctx.webServer` registers a single prefix route, `ctx.on('plugin-manager/update-state')` tracks update stages, and `ctx.get('pluginManager')` bridges install/update capabilities. Catalog fetching, incremental caching and self-update checks all happen here — **the browser never touches the filesystem or third-party registries directly**.
 - **Client half (browser)**: `lib/client.js`, a single-file bundle registered through `window.__ModuleLoader__.load({ id, factory, meta })`. It only requires platform modules (`react`, plus `@deepseek-ai/dsh-client-ui-primitives` with a native `title` fallback) and hands its styles to the host renderer via `meta.stylesheets`.
-- **Seats and declarations**: the entry registers the official `sidebar.panellist` (`order: 30`, after existing panels and right above “More”), the panel registers the `plugin-market` key on `main`, navigation goes through `ctx.layout.selectPanel`; `package.json` declares `dsh.bundle.patch` (the bundle patch layer) and `dsh.client` (`platform: web` plus the `./client` export).
+- **Seats and declarations**: the main entry registers the official `plugins.tab` (`order: -1`), plus `plugins.add.actions` menu item and `plugins.bundle.config` settings card; the optional standalone sidebar entry (`sidebar.panellist`, `order: 30`) and `main` panel are paired under one gate (default off, guarded so at least one entry stays enabled), navigation goes through `ctx.layout.selectPanel`; `package.json` declares `dsh.bundle.patch` (the bundle patch layer) and `dsh.client` (`platform: web` plus the `./client` export).
 - **The contract is frozen**: host ↔ client endpoints, responses and error codes are governed by [docs/API-CONTRACT.md](docs/API-CONTRACT.md) — update the docs and regression tests before changing the contract; the line-by-line comparison against the official spec is in [docs/PLUGIN-MARKET.md](docs/PLUGIN-MARKET.md).
 
 ## Data sources
@@ -130,7 +130,7 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-The gate auto-discovers `verify/*.test.mjs` (**currently 47 suites** — copy keys, state machines, install spec,
+The gate auto-discovers `verify/*.test.mjs` (**currently 51 suites** — copy keys, state machines, install spec,
 self-update channel, source classification, the OIDC/release-workflow regression…), and
 [`release-workflow.test.mjs`](verify/release-workflow.test.mjs) adds a **reverse assertion**: `pack-release.yml`
 must not contain `npm stage publish` — writing the publish steps a second time is exactly the bug that broke

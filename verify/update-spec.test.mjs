@@ -186,7 +186,8 @@ check('已安装页的行内更新按钮同样用 updateSpecFor（两处入口�
 console.log('\n[3] 安全边界不许放宽')
 check('宿主 install() 的显式 spec 匹配仍只认 spec/npm/url（不把 name 加进去）', () => {
   const indexSource = readFileSync(join(here, '..', 'plugin-market', 'lib', 'index.js'), 'utf8')
-  const at = indexSource.indexOf('const body = await readJsonObject(req, res)')
+  const installAt = indexSource.indexOf('async install(req, res) {')
+  const at = indexSource.indexOf('const body = await readJsonObject(req, res)', installAt)
   assert.ok(at > 0)
   const body = indexSource.slice(at, at + 3000)
   assert.match(body, /sameKey\(item\.spec, spec\) \|\| sameKey\(item\.npm, spec\) \|\| sameKey\(item\.url, spec\)/,

@@ -1310,3 +1310,10 @@ window.__ModuleLoader__.load({
     另有：幂等闸门锚定到具体 step、被调用方与调用方**双侧** `id-token: write`、
     `npm@latest` 与 `registry-url` 两个历史坑不得回潮、临时 OIDC 探针不得残留。
     套件本身做过**变异测试 7/7 CAUGHT**（含「把发布命令写回 pack-release.yml」）。
+
+
+### 补充：入口偏好与诊断导出（v1.5.x 借鉴整改）
+
+- `GET /plugin-market/market-prefs` / `POST /plugin-market/market-prefs`：读写市场入口偏好（持久化于 `<profileDir>/market-prefs.json`）。字段：`pluginsTab`（默认 `true`，官方插件页标签）、`sidebarEntry`（默认 `false`，独立侧栏入口）、`channel`（可选，`stable`/`beta`/`dev`；不填时不写入存储，自更新按已装版本类型推导）。写操作需同源 POST。当 `pluginsTab` 与 `sidebarEntry` 同时为 `false` 时返回 `400`（`last-door-closed`），「最后一扇门」不能关。
+- `GET /plugin-market/install-jobs/diagnostics?id=<jobId>`：导出已脱敏的诊断文本（用户目录替换为 `~`、URL 凭据与 token 前缀打码、控制字符剥离），供客户端「复制诊断」按钮使用。
+- `GET /status` 响应新增 `marketPrefs` 字段；`/installed` 的 `bundles[]` 新增 `manifestWarnings`（宿主共享依赖放入 `dependencies` 的静态体检提示）；`activation` 新增 `versionIssue`（`downgrade` / `mirror-lag` / `newer-than-expected`）用于区分降级与镜像延迟/观察期差异。

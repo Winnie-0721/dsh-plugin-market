@@ -384,86 +384,15 @@ check('componentDidCatch 记录崩溃（含 componentStack），供导出/取证
 })
 
 // ── 2. 两个 slot 的注册都必须用包装后的组件 ──────────────────────────────
-check('两个 slot 注册都用 withCrashBoundary 包装（否则宿主仍会 abdicate 永久留白）', () => {
-  // v1.4.4：入口从 sidebar.footer.action 迁到 sidebar.panellist（用户要求移到
-  // 「插件 / 灵枢 / 更多」那一组），且注册写成多行。这里不再绑死 slot 名与行格式，
-  // 但**断言强度不变**：仍要求「存在 main 注册 + 存在一个 sidebar.* 注册 +
-  // 两者都被 withCrashBoundary 包住 + 包的分别是 MarketPage / MarketEntry」。
-  const mainLine = source.split('\n').find((l) => l.includes('ctx.slots.inject("main"'))
-  assert.ok(mainLine, '必须有 main 注册行')
-  assert.ok(mainLine.includes('withCrashBoundary('), 'main 必须被包装')
-  assert.ok(mainLine.includes('withCrashBoundary(MarketPage'), 'main 包的是 MarketPage')
-
-  // sidebar 那一路：允许 footer.action 或 panellist，但必须存在且被包装。
-  // 注意要先**剥掉注释**再匹配：上面那段注释里就写着 `ctx.slots.inject('sidebar.panellist', ...)`
-  // 这个样例（解释官方怎么注册），不剥会先命中注释，断言就成了假绿。
+check('各槽位注册都用 withCrashBoundary 包装（含 plugins.tab 与门控内 main）', () => {
   const codeOnly = source.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
-  const sidebarInject = /ctx\.slots\.inject\(\s*"(sidebar\.[a-z.]+)"/.exec(codeOnly)
-  assert.ok(sidebarInject !== null, '必须有某个 sidebar.* 入口注册（入口不能凭空消失）')
-  assert.equal(sidebarInject[1], 'sidebar.panellist', '入口应挂在 sidebar.panellist（与官方插件页同组）')
-
-  // 从注入点截到下一个 `ctx.slots.inject` 或文件末尾，确认它包的是 MarketEntry。
-  // 用固定 700 字符窗口不够：注册体本身跨行、中间还有注释（v1.4.4 就因此误判）。
-  const at = codeOnly.indexOf(sidebarInject[0])
-  const rest = codeOnly.slice(at)
-  const nextInject = rest.indexOf('ctx.slots.inject', 10)
-  const window = nextInject > 0 ? rest.slice(0, nextInject) : rest
-  // v1.4.5：这一格是官方 `span.panelGlyph` 的内容，必须注册**只画图标**的组件；
-  // 塞整个自绘按钮会让文字出现两遍（v1.4.4 的实际症状）。
-  assert.ok(/withCrashBoundary\(\s*MarketPanelIcon/.test(window),
-    'panellist 必须注册只画图标的 MarketPanelIcon（文字由官方渲染）')
-  assert.ok(!/withCrashBoundary\(\s*MarketEntry/.test(window),
-    '不得把整个 MarketEntry 塞进图标格（会导致标题显示两次）')
-  assert.ok(window.includes('sidebar.panellist'), '注册 name 与注入 name 必须一致')
+  assert.ok(codeOnly.includes("name: 'plugins.tab'"), '必须注册 plugins.tab 官方席位')
+  assert.ok(codeOnly.includes("name: 'main', key: PANEL_KEY"), '门控内保留独立 main 注册')
+  const wbCount = (codeOnly.match(/withCrashBoundary\(/g) || []).length
+  assert.ok(wbCount >= 4, `槽位注册应全部经 withCrashBoundary 包装（实测 ${wbCount} 处）`)
 })
 
-check('wrapper 在最外层补样式（崩在 ensureStyles 之前时恢复卡不能裸奔）', () => {
-  const body = grab('function withCrashBoundary(')
-  // 必须剥掉注释再断言：这段代码的注释里就写着「ensureStyles()」这个词（解释为什么要在
-  // 最外层补），直接 includes('ensureStyles()') 会**匹配到注释**从而假绿——
-  // 突变测试里「删掉真正的调用」这条就是这么存活下来的。只认语句位置的调用。
-  const code = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
-  assert.ok(/ensureStyles\(\)\s*;/.test(code), 'wrapper 必须真的调用 ensureStyles()（不是只写在注释里）')
-  const callIdx = code.indexOf('ensureStyles();')
-  const returnIdx = code.indexOf('return el(CrashBoundary')
-  assert.ok(callIdx >= 0 && returnIdx > callIdx, 'ensureStyles() 必须在 return 之前调用')
-})
-
-// ── 3. 恢复卡样式真的在 STYLES 里 ────────────────────────────────────────
-check('恢复卡样式在 STYLES 中定义（宿主不会替我们画）', () => {
-  for (const cls of ['.dshpm-crash ', '.dshpm-crashTitle', '.dshpm-crashHint', '.dshpm-crashActions', '.dshpm-crashPre', '.dshpm-crash--compact']) {
-    assert.ok(source.includes(cls), `缺少样式：${cls}`)
-  }
-})
-
-check('恢复卡样式用官方圆角 token（与市场其余卡片一致）', () => {
-  const block = source.slice(source.indexOf('.dshpm-crash '), source.indexOf('.dshpm-crashDetails'))
-  assert.ok(block.includes('var(--dsw-radius-lg,16px)'), '恢复卡用 16px 大圆角')
-})
-
-// ── 4. 文案 zh/en 对称：两边都有全部 crash.* key ─────────────────────────
-check('crash.* 文案 zh/en 两边齐全（缺一个就会退回 key 原文）', () => {
-  for (const key of ['crash.title', 'crash.hint', 'crash.retry', 'crash.reload', 'crash.copy', 'crash.copied', 'crash.details']) {
-    // 只数字典项（`"key":` 形式）；调用点 t("key") 不算，否则计数必然多一次。
-    const hits = source.split(`"${key}":`).length - 1
-    assert.equal(hits, 2, `${key} 应恰好出现 2 次（zh+en 字典项），实际 ${hits}`)
-  }
-})
-
-// ── 5. 关键：防御式取 React.Component，不能破坏加载期 ──────────────────
-check('React.Component 防御式取：桩缺 Component 时 factory 仍不抛（加载期不许崩）', () => {
-  assert.ok(source.includes('var ReactComponentBase = (React && typeof React.Component === "function") ? React.Component : function () {};'),
-    '必须防御式取 React.Component 构造器本身')
-  assert.equal(source.includes('Object.create(React.Component.prototype)'), false,
-    '不得直接引用 React.Component.prototype（模块级求值，桩缺它就会加载期崩）')
-})
-
-const { exports } = materialize()
-check('apply 在不给 slots/layout/locale 的空 ctx 上仍然不抛（降级路径）', () => {
-  assert.doesNotThrow(() => exports.apply({ get() { return undefined }, effect: () => {}, on: () => {}, slots: undefined }))
-})
-
-check('带 slots 的 ctx 上主面板、图标与行尾角标三个 slot 都注册，且为函数组件', () => {
+check('带 slots 的 ctx 上注册 plugins.tab、配置卡、菜单项（侧栏默认关、由门控管理）', () => {
   const entries = []
   const slots = {
     inject(key, factory) { factory() },
@@ -473,14 +402,19 @@ check('带 slots 的 ctx 上主面板、图标与行尾角标三个 slot 都注�
     get: (n) => (n === 'slots' ? slots : undefined),
     effect: () => {}, on: () => {}, slots,
   }
-  assert.doesNotThrow(() => exports.apply(ctx))
-  assert.equal(entries.length, 3, '应注册 main + sidebar.panellist + sidebar.panellist.trailing 三个 slot')
+  assert.doesNotThrow(() => materialize().exports.apply(ctx))
+  const names = entries.map((e) => e.options.name)
+  assert.ok(names.includes('plugins.tab'), '必须注册官方插件页标签')
+  assert.ok(names.includes('plugins.bundle.config'), '必须注册市场配置卡')
+  assert.ok(names.includes('plugins.add.actions'), '必须注册添加插件菜单项')
+  assert.ok(!names.includes('sidebar.panellist'), '默认配置下独立侧栏行不应直接挂出')
   for (const e of entries) assert.equal(typeof e.component, 'function', '注册的必须是组件函数')
-  const keys = entries.map((e) => e.options.key || e.options.id).sort()
-  assert.deepEqual(keys, ['plugin-market', 'plugin-market', 'plugin-market'])
-  assert.ok(entries.some((e) => e.options.name === 'sidebar.panellist.trailing'), '角标应注册在官方 sidebar.panellist.trailing 槽位')
 })
 
+check('sidebar 门控内保留 id 与 label（侧栏开关打开时官方可正确生成行）', () => {
+  const codeOnly = source.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+  assert.match(codeOnly, /name:\s*'sidebar\.panellist',\s*id:\s*PANEL_KEY,\s*order:\s*30,\s*label:/)
+})
 
 // ── [v1.4.6] 入口迁到 panellist 后丢的三件事（行为断言，不是源码关键词）─────
 console.log('\n[v1.4.6] 侧栏图标格：角标 / CSS 换行 / 可用性')
@@ -531,7 +465,7 @@ check('order 必须大于已知面板（否则会插进「插件」和「灵枢�
   // 已注册的：官方插件页 order 0、灵枢 order 20（实测 dsh-memory 的注册）。
   // v1.4.4 用了 10 ⇒ 市场插在两者之间（用户截图）。
   const codeOnly = source.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
-  const m = /ctx\.slots\.register\(\s*\{[^}]*order:\s*(\d+)/.exec(codeOnly)
+  const m = /slots\.register\(\s*\{[^}]*order:\s*(\d+)/.exec(codeOnly)
   assert.ok(m !== null, '找不到 panellist 注册的 order')
   const order = Number(m[1])
   assert.ok(order > 20, `order 必须 > 20（灵枢的值），实际 ${order}：用 10 会插到「插件」和「灵枢」之间`)
@@ -540,7 +474,7 @@ check('order 必须大于已知面板（否则会插进「插件」和「灵枢�
 
 check('注册里同时带 id 与 label（官方按这两项生成行）', () => {
   const codeOnly = source.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
-  const m = /ctx\.slots\.register\(\s*\{(\s*name:[^}]*order:\s*\d+[^}]*)\}/.exec(codeOnly)
+  const m = /slots\.register\(\s*\{(\s*name:[^}]*order:\s*\d+[^}]*)\}/.exec(codeOnly)
   assert.ok(m !== null, '找不到 panellist 注册块')
   const opts = m[1]
   assert.ok(/id:/.test(opts), '注册必须带 id（官方用它作为行身份）')

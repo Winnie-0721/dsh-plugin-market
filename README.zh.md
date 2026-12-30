@@ -12,7 +12,7 @@
 </p>
 
 <p align="center"><strong>装进 DeepSeek Harness 里的插件市场。</strong></p>
-<p align="center">侧边栏面板列表中的独立入口（排在已有面板之后、「更多」上方）：浏览、搜索社区目录，安装、更新、启用 / 停用、卸载，全程不离开 GUI。</p>
+<p align="center">内置「插件」页顶部的「插件市场」标签（侧边栏入口可在设置里开启）：浏览、搜索社区目录，安装、更新、启用 / 停用、卸载，全程不离开 GUI。</p>
 
 <p align="center">
   <img src="docs/assets/market-discover.png" alt="插件市场：发现 / 已安装 / 可更新三个页签、搜索、分类与真实插件卡片" width="880" />
@@ -40,7 +40,7 @@
 
 ## 界面速览
 
-**入口在侧边栏面板列表（`sidebar.panellist`，`order: 30`，排在已有面板之后、「更多」上方），带可更新角标：**
+**主入口默认在官方「插件」页顶部的「插件市场」标签（`plugins.tab`，紧邻「已安装/我的」）；侧边栏独立行是可选开关（默认关）：**
 
 <p align="center">
   <img src="docs/assets/market-entry-sidebar.png" alt="侧边栏面板列表中的插件市场入口，带更新角标" width="480" />
@@ -59,7 +59,7 @@
 dsh plugin --profile web add deepseek-harness-market
 ```
 
-1. 装完重启一次 `dsh web`（或让桌面端重新组合），刷新页面——入口出现在**侧边栏面板列表**（`sidebar.panellist`），紧邻「更多」上方。
+1. 装完重启一次 `dsh web`（或让桌面端重新组合），刷新页面——打开官方**「插件」**面板，点顶部的**「插件市场」**标签即可进入（或在右上角「添加插件」下拉菜单点「浏览插件市场」）。习惯独立侧边栏入口的话，可在市场详情页的设置卡里打开「显示独立侧边栏入口」（至少保留一个入口）。
 2. **发现**页搜索、按分类挑插件 → 点「安装」；**已安装**页管启用 / 停用与卸载。
 3. **可更新**页带计数角标：左键「检查更新 → 一键更新（N）」按顺序逐个跑，一条失败不影响其余；右键管市场自己的更新（「插件市场更新 / 再次检查」）。
 4. Windows 一键安装（含 profile 备份与回滚）：
@@ -86,7 +86,7 @@ dsh plugin --profile web add deepseek-harness-market
 
 - **host 半（宿主进程）**：named-export `name` / `inject` / `apply` 并声明 `Config` schema（`allowRestart` 可选布尔、`installConcurrency` 1–4 默认 1，基于 `@deepseek-ai/schemastery`）的 Cordis function plugin；`ctx.webServer` 注册一条 prefix 路由，`ctx.on('plugin-manager/update-state')` 跟踪升级阶段，`ctx.get('pluginManager')` 桥接安装与更新能力。目录抓取、增量缓存与自更新检查都在这里——**浏览器不碰文件系统，也不直接请求第三方 registry**。
 - **client 半（浏览器）**：`lib/client.js` 单文件 bundle，经 `window.__ModuleLoader__.load({ id, factory, meta })` 注册；只依赖平台模块（`react`，以及可选的 `@deepseek-ai/dsh-client-ui-primitives`——拿不到时退回原生 `title`），样式通过 `meta.stylesheets` 交给宿主 renderer 托管。
-- **席位与声明**：入口注册官方 `sidebar.panellist`（排在已有面板之后、紧邻「更多」之上），面板注册 `main` 的 `plugin-market` 键，导航走 `ctx.layout.selectPanel`；`package.json` 声明 `dsh.bundle.patch`（bundle 补丁层）与 `dsh.client`（`platform: web` + `./client` 导出）。
+- **席位与声明**：主入口注册官方 `plugins.tab`（`order: -1`），并在 `plugins.add.actions` 菜单与 `plugins.bundle.config` 配置卡注册对应项；可选的独立侧边栏（`sidebar.panellist`）与 `main` 面板由一个门控成对挂载（默认关，含「最后一扇门」保护），导航走 `ctx.layout.selectPanel`；`package.json` 声明 `dsh.bundle.patch`（bundle 补丁层）与 `dsh.client`（`platform: web` + `./client` 导出）。
 - **接口是冻结的**：host ↔ client 的端点、响应与错误码以 [docs/API-CONTRACT.md](docs/API-CONTRACT.md) 为准，改契约先改文档与回归测试；与官方规范的逐条对照见 [docs/PLUGIN-MARKET.md](docs/PLUGIN-MARKET.md)。
 
 ## 数据来源
@@ -129,7 +129,7 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-门禁**自动发现** `verify/*.test.mjs`（当前 **47 套**：文案键、状态机、安装 spec、自更新通道、
+门禁**自动发现** `verify/*.test.mjs`（当前 **51 套**：文案键、状态机、安装 spec、自更新通道、
 来源判定、发布工作流回归……），逐套跑。其中
 [`release-workflow.test.mjs`](verify/release-workflow.test.mjs) 有一条**反向断言**：
 `pack-release.yml` 里不得出现 `npm stage publish`——把发布步骤再写一遍正是**吃过两次**的那个 bug

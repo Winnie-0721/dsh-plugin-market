@@ -459,7 +459,7 @@ check('回执气泡有退场：先 data-open=false 沉下去，200ms 后才卸�
 check('第三个页签「可更新」：排在已安装右边、带计数角标、切过去渲染整页内容', () => {
   // 页签栏与页面都由注册表生成（MARKET_TABS / MARKET_PANES）：顺序 = 数组顺序，
   // 加页面只改这两处。所以这里钉的是「注册表里的顺序」，而不是三段硬编码的 JSX。
-  const tabsAt = source.indexOf('var MARKET_TABS = [')
+  const tabsAt = source.indexOf('var MARKET_TABS =')
   const panesAt = source.indexOf('var MARKET_PANES = {')
   assert.ok(tabsAt > 0, '必须有页签注册表 MARKET_TABS（新增页面只改这里）')
   assert.ok(panesAt > tabsAt, '必须有页面注册表 MARKET_PANES，且排在页签注册表之后')
@@ -474,7 +474,8 @@ check('第三个页签「可更新」：排在已安装右边、带计数角标�
   // 页面渲染也查表：UpdatesPane 在注册表之后、且由 MARKET_PANES 里的函数渲染。
   assert.match(source, /el\(UpdatesPane/, '第三个页签要渲染自己的页面组件')
   assert.ok(source.indexOf('el(UpdatesPane') > panesAt, '页面组件由 MARKET_PANES 渲染，不在正文里写死分支')
-  assert.equal(source.includes('tab === "installed"'), false, '页面切换不许再用嵌套三元写死（加页面会越写越乱）')
+  assert.equal(/tab\s*===\s*['"]installed['"]\s*\?/.test(source), false, '页面切换不许再用三元写死（嵌入态子筛选除外），必须走 MARKET_PANES 查表')
+  assert.match(source, /MARKET_PANES\[effectiveTab\]/, '正文必须按 effectiveTab 查 MARKET_PANES')
   for (const id of ['discover', 'installed', 'updates']) {
     assert.match(source, new RegExp(`\\n\\s+${id}: function \\(\\) \\{`), `MARKET_PANES 要有 ${id} 的渲染函数`)
   }
@@ -489,7 +490,7 @@ check('三个页签页面统一布局：共用一个外壳 + 固定页签高度�
     '页面外壳 .dshpm-page 要统一纵向间距')
   assert.match(css, /\.dshpm-root > \.dshpm-page\s*\{[^}]*flex:1 0 auto/, '页面外壳要撑满剩余高度（内容短时三页等高），且不参与收缩')
   assert.match(css, /\.dshpm-tab\s*\{[^}]*min-height:\d+px/, '页签按钮高度要固定，加不加角标都一样高')
-  assert.match(source, /el\("div", \{ className: "dshpm-page", "data-page": tab, role: "tabpanel" \}, activePane\(\)\)/,
+  assert.match(source, /el\("div", \{ className: "dshpm-page", "data-page": tab, "data-subpage": effectiveTab, role: "tabpanel" \}, activePane\(\)\)/,
     '渲染处必须把当前页套进统一外壳（新增页面自动继承）')
   // 页面级节距只有一个单位：外壳、根容器、两个页面内容容器的 gap 都是 12px。
   assert.match(css, /\.dshpm-root \{[^}]*gap:12px/, '面板根节距 12px')
@@ -629,7 +630,7 @@ check('重启询问弹窗：装完主动问一次，批量只问一次（v1.2.0�
   // 重启失败必须关掉弹窗：否则它会永远停在「正在重启」，而重启根本没发生。
   assert.match(source, /setRestartAsk\(null\);\s*\n\s*setNotice\(\{ kind: "error", error: error \}\)/, '重启失败要关弹窗')
   // 弹窗不进 .dshpm-root（否则撞上 e2e [8]「直接子项不得被压扁」）。
-  assert.match(source, /el\(React\.Fragment, null,\s*\n\s*el\("div", \{\s*\n\s*className: "dshpm-root"/, 'root 外面要包一层 Fragment')
+  assert.match(source, /el\(React\.Fragment, null,\s*\n\s*el\("div", \{\s*\n\s*className: embedded \? "dshpm-root dshpm-root--embedded" : "dshpm-root"/, 'root 外面要包一层 Fragment')
   assert.match(source, /className: "dshpm-modalLayer"/, '覆盖层有自己的类名')
   // 弹窗不在 .dshpm-root 里，所以 reduced-motion 必须单独把 modalLayer 列进去。
   assert.match(css, /\.dshpm-modalLayer, \.dshpm-modalLayer \*[^{]*\{\s*animation:none !important/, 'reduced-motion 要覆盖弹窗')

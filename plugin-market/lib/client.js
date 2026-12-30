@@ -467,6 +467,22 @@ var STYLES = `
   .dshpm-modalLayer, .dshpm-modalLayer *, .dshpm-modalLayer *::before, .dshpm-modalLayer *::after,
   .dshpm-entry, .dshpm-entry * { animation:none !important; transition:none !important; }
 }
+.dshpm-root--embedded { height:auto; min-height:0; overflow:visible; padding:0; background:transparent; }
+.dshpm-embeddedBar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.dshpm-embeddedMeta { font-size:.86em; color:var(--dsw-alias-label-tertiary); }
+.dshpm-subFilter { display:inline-flex; gap:6px; flex-wrap:wrap; margin-bottom:4px; }
+.dshpm-subFilterBtn { border:1px solid var(--dsw-alias-border-l2,#0000001a); background:transparent; color:var(--dsw-alias-label-secondary); border-radius:999px; padding:4px 12px; font-size:.86em; cursor:pointer; }
+.dshpm-subFilterBtn[data-active="true"] { background:var(--dsw-alias-interactive-bg-hover,#2631480f); color:var(--dsw-alias-label-primary); font-weight:600; border-color:var(--dsw-alias-label-primary); }
+.dshpm-addMenuItem { display:flex; flex-direction:column; gap:2px; width:100%; padding:10px 14px; text-align:left; border:none; background:transparent; color:var(--dsw-alias-label-primary); cursor:pointer; font:inherit; }
+.dshpm-addMenuItem:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
+.dshpm-addMenuTitle { font-weight:500; font-size:.93em; }
+.dshpm-addMenuDesc { font-size:.79em; color:var(--dsw-alias-label-tertiary); }
+.dshpm-configCard { display:flex; flex-direction:column; gap:12px; padding:16px; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:12px; background:var(--dsw-alias-bg-base,#fff); }
+.dshpm-configRow { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.dshpm-configLabel { display:flex; flex-direction:column; gap:2px; }
+.dshpm-select { padding:6px 10px; border-radius:8px; border:1px solid var(--dsw-alias-border-l2,#0000001a); background:var(--dsw-alias-bg-base,#fff); color:var(--dsw-alias-label-primary); }
+.dshpm-configHint { font-size:.79em; color:var(--dsw-alias-label-tertiary); }
+
 `;
 
 window.__ModuleLoader__.load({
@@ -521,6 +537,8 @@ window.__ModuleLoader__.load({
         "crash.copied": "已复制",
         "crash.details": "技术详情",
         "tab.discover": "发现",
+        "tab.discoverEmbedded": "发现插件",
+        "tab.manageEmbedded": "更新与安装",
         "tab.installed": "已安装",
         "tab.updates": "可更新",
         "action.refresh": "刷新目录",
@@ -642,7 +660,23 @@ window.__ModuleLoader__.load({
         "jobs.phase.applying": "正在应用插件变更…",
         "jobs.attemptHint": "（正在尝试第 {index}/{total} 个镜像源）",
         "jobs.copyDiag": "复制诊断",
-        "notice.diagCopied": "已复制脱敏诊断信息（已去除本机路径与令牌），可直接发给开发者。",
+        "notice.diagCopied": "已复制脱敏诊断信息（已去除本机路径与令牌），可直接发给开发者。",        "addMenu.marketTitle": "浏览插件市场",
+                "addMenu.marketHint": "在插件页标签中搜索与安装社区插件",
+                "config.title": "插件市场设置",
+                "config.pluginsTab": "在官方插件页显示「插件市场」标签",
+                "config.pluginsTabHint": "默认开启；关闭前请确认仍保留了侧边栏入口",
+                "config.sidebarEntry": "显示独立侧边栏入口",
+                "config.sidebarEntryHint": "开启后同时注册侧边栏行与独立主面板",
+                "config.channel": "市场自更新通道",
+                "config.channelAuto": "自动（跟随当前已装版本类型）",
+                "config.channelStable": "稳定版（latest）",
+                "config.channelBeta": "测试版（beta / rc）",
+                "config.channelDev": "开发预览（dev）",
+                "notice.lastDoorClosed": "至少要保留一个市场入口（官方插件页标签或独立侧边栏入口）。",
+        "notice.prefsFailed": "保存插件市场设置失败，已恢复原设置。",
+        "notice.installDowngrade": "{name} 实装版本 v{installed} 低于安装前版本，疑似降级，请勿反复重试；请在终端确认安装来源。",
+        "notice.installMirrorLag": "{name} 已装入 v{installed}（目标 v{expected}）：镜像同步延迟或供应链观察期策略导致暂未取得目标版，稍后可重新检查。",
+        "action.openOfficialDetail": "管理",
         "jobs.cancelLockedHint": "正在替换或恢复插件文件，为保证依赖完整不可中断",
         "jobs.cancelling": "取消中…",
         "notice.installCancelLocked": "正在替换或恢复插件文件，为保证依赖完整不可中断，请等这一步完成。",
@@ -940,6 +974,8 @@ window.__ModuleLoader__.load({
         "crash.copied": "Copied",
         "crash.details": "Technical details",
         "tab.discover": "Discover",
+        "tab.discoverEmbedded": "Discover",
+        "tab.manageEmbedded": "Updates & installs",
         "tab.installed": "Installed",
         "tab.updates": "Updates",
         "action.refresh": "Refresh catalog",
@@ -1054,7 +1090,23 @@ window.__ModuleLoader__.load({
         "jobs.phase.applying": "Applying plugin changes…",
         "jobs.attemptHint": " (trying registry {index}/{total})",
         "jobs.copyDiag": "Copy diagnostics",
-        "notice.diagCopied": "Redacted diagnostics copied (local paths and tokens removed); you can paste them to the developer.",
+        "notice.diagCopied": "Redacted diagnostics copied (local paths and tokens removed); you can paste them to the developer.",        "addMenu.marketTitle": "Browse the plugin market",
+                "addMenu.marketHint": "Search and install community plugins in the Plugins tab",
+                "config.title": "Plugin market settings",
+                "config.pluginsTab": "Show the Plugin market tab in the official Plugins page",
+                "config.pluginsTabHint": "On by default; keep at least one entry when turning it off",
+                "config.sidebarEntry": "Show the standalone sidebar entry",
+                "config.sidebarEntryHint": "Also registers the standalone sidebar row and main panel",
+                "config.channel": "Market self-update channel",
+                "config.channelAuto": "Auto (follow the installed version type)",
+                "config.channelStable": "Stable (latest)",
+                "config.channelBeta": "Beta (beta / rc)",
+                "config.channelDev": "Dev preview (dev)",
+                "notice.lastDoorClosed": "At least one market entry must stay enabled (either the Plugins tab or the sidebar entry).",
+        "notice.prefsFailed": "Could not save plugin market settings; reverted.",
+        "notice.installDowngrade": "{name} installed at v{installed}, lower than the previous version (downgrade). Do not retry blindly; check the install source in a terminal.",
+        "notice.installMirrorLag": "{name} installed at v{installed} (target v{expected}): registry mirror lag or release-age policy kept this version for now. Re-check later.",
+        "action.openOfficialDetail": "Manage",
         "jobs.cancelLockedHint": "Replacing or restoring plugin files; cannot interrupt to keep dependencies intact",
         "jobs.cancelling": "Cancelling…",
         "notice.installCancelLocked": "Plugin files are being replaced or restored and cannot be interrupted; wait for this step to finish.",
@@ -1693,6 +1745,9 @@ window.__ModuleLoader__.load({
       selfUpdate: function (force, signal) {
         return requestJSON("/self-update" + (force ? "?force=1" : ""), { signal: signal });
       },
+      saveMarketPrefs: function (body) {
+        return requestJSON("/market-prefs", { method: "POST", body: body });
+      },
       applySelfUpdate: function (body) {
         return requestJSON("/self-update", { method: "POST", body: body || {} });
       },
@@ -2084,16 +2139,45 @@ function errorCopy(error) {
      * 挂在 .dshpm-root **外面**（与弹窗同级）还有两个好处：不进入 root.children
      * （e2e [8] 逐个子项查「有没有被压扁」），也不受 root 的 overflow 影响。
      */
+    /** 嵌入态返回最近的滚动祖先（overflowY auto/scroll 且有溢出），找不到退回 document.scrollingElement。 */
+    function getScrollContainer(el) {
+      var node = el && el.parentElement;
+      while (node && node !== document.body) {
+        try {
+          var style = window.getComputedStyle(node);
+          if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+        } catch (_) {}
+        node = node.parentElement;
+      }
+      return (typeof document !== 'undefined' && document.scrollingElement) || (typeof window !== 'undefined' ? window : null);
+    }
+
+    function scrollNodeToTop(node, instant) {
+      if (!node) return;
+      var reduce = false;
+      try { reduce = !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
+      var behavior = (instant === true || reduce) ? 'auto' : 'smooth';
+      if (typeof node.scrollTo === 'function' && typeof window !== 'undefined' && node === window) node.scrollTo({ top: 0, behavior: behavior });
+      else if (typeof node.scrollTo === 'function') node.scrollTo({ top: 0, behavior: behavior });
+      else node.scrollTop = 0;
+    }
+
     function BackToTop(props) {
       var visibleState = React.useState(false);
       var visible = visibleState[0];
       var setVisible = visibleState[1];
+      function targetNode() {
+        return typeof props.getTarget === "function"
+          ? props.getTarget()
+          : (props.scrollRef && props.scrollRef.current);
+      }
 
       React.useEffect(function () {
-        var node = props.scrollRef && props.scrollRef.current;
-        if (!node) return undefined;
+        var node = targetNode();
+        if (!node || typeof node.addEventListener !== "function") return undefined;
         function onScroll() {
           var next = node.scrollTop > BACK_TOP_AT;
+          if (typeof props.onScrollPos === "function") props.onScrollPos(node.scrollTop);
           // 只在状态真的变了时才 setState：滚动事件每秒能来几十次，
           // 每次都 setState 就算值相同也会白白重渲整页。
           setVisible(function (previous) { return previous === next ? previous : next; });
@@ -2111,7 +2195,7 @@ function errorCopy(error) {
         "data-top-btn": "true",
         "aria-label": t("action.backTop"),
         title: t("action.backTop"),
-        onClick: function () { scrollContainerToTop(props.scrollRef && props.scrollRef.current); }
+        onClick: function () { scrollNodeToTop(targetNode(), false); }
       }, el(IconArrowUp, { size: 15 }));
 
       return el("div", { className: "dshpm-top" },
@@ -2360,6 +2444,173 @@ function errorCopy(error) {
     }
 
     // ───────────────────────────── 运行期接线（apply 填，组件读） ─────────────────────────────
+    // ───────────────────────────── 入口偏好、门控与官方插件页跳转 ─────────────────────────────
+    var entryPrefsState = { loaded: false, pluginsTab: true, sidebarEntry: false, channel: undefined, tabsSlotSupported: true };
+    var entryPrefsListeners = [];
+    var entryGates = { pluginsTab: null, sidebar: null };
+
+    function effectivePrefs() {
+      var pluginsTab = entryPrefsState.tabsSlotSupported && entryPrefsState.pluginsTab !== false;
+      var sidebarEntry = entryPrefsState.sidebarEntry === true;
+      if (!pluginsTab && !sidebarEntry) sidebarEntry = true;
+      return { pluginsTab: pluginsTab, sidebarEntry: sidebarEntry, channel: entryPrefsState.channel };
+    }
+
+    function notifyPrefsListeners() {
+      var pref = effectivePrefs();
+      for (var i = 0; i < entryPrefsListeners.length; i += 1) {
+        try { entryPrefsListeners[i](pref); } catch (_) {}
+      }
+    }
+
+    function applyEntryGates() {
+      var pref = effectivePrefs();
+      if (entryGates.pluginsTab) entryGates.pluginsTab.setWanted(pref.pluginsTab);
+      if (entryGates.sidebar) entryGates.sidebar.setWanted(pref.sidebarEntry);
+      notifyPrefsListeners();
+    }
+
+    function applyMarketPrefsPayload(raw, markLoaded) {
+      if (!raw || typeof raw !== 'object') return;
+      var p = raw.marketPrefs && typeof raw.marketPrefs === 'object' ? raw.marketPrefs : raw;
+      if (typeof p.pluginsTab === 'boolean') entryPrefsState.pluginsTab = p.pluginsTab;
+      if (typeof p.sidebarEntry === 'boolean') entryPrefsState.sidebarEntry = p.sidebarEntry;
+      if (typeof p.channel === 'string' && p.channel !== '') entryPrefsState.channel = p.channel;
+      else if (p.channel === null) entryPrefsState.channel = undefined;
+      if (markLoaded) entryPrefsState.loaded = true;
+    }
+
+    function createSlotGate(registerFn) {
+      var ready = false, wanted = false, retired = false, dispose = null;
+      function run() {
+        if (!ready) return;
+        var shouldShow = wanted && !retired;
+        if (shouldShow && !dispose) {
+          try {
+            var off = registerFn();
+            dispose = typeof off === 'function' ? off : function () {};
+          } catch (_) { dispose = null; }
+        } else if (!shouldShow && dispose) {
+          var stop = dispose;
+          dispose = null;
+          try { stop(); } catch (_) {}
+        }
+      }
+      return {
+        available: function () { ready = true; run(); },
+        setWanted: function (v) { wanted = !!v; run(); },
+        retire: function () { retired = true; run(); },
+        visible: function () { return dispose !== null; }
+      };
+    }
+
+    function selectMarketTab(ctxRef) {
+      if (typeof document === 'undefined') return false;
+      function findTab() {
+        var list = document.querySelectorAll('[role="tab"][id$="-' + PANEL_KEY + '"]');
+        for (var i = 0; i < list.length; i += 1) {
+          if (!list[i].closest('[role="dialog"]')) return list[i];
+        }
+        return null;
+      }
+      var found = findTab();
+      if (found) { found.click(); return true; }
+      var ctxObj = ctxRef || RUNTIME.ctx;
+      var nav = ctxObj && typeof readService === 'function' ? readService(ctxObj, 'pluginNavigation') : null;
+      if (nav && typeof nav.openList === 'function') { try { nav.openList(); } catch (_) {} }
+      else if (RUNTIME.selectPanel) { try { RUNTIME.selectPanel('plugins'); } catch (_) {} }
+      var tries = 0;
+      var timer = setInterval(function () {
+        var elTab = findTab();
+        if (elTab) { clearInterval(timer); elTab.click(); }
+        else if (++tries >= 75) { clearInterval(timer); }
+      }, 40);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      return true;
+    }
+
+    function MarketSettingsForm() {
+      var viewState = React.useState(function () { return effectivePrefs(); });
+      var view = viewState[0], setView = viewState[1];
+      React.useEffect(function () {
+        function onChange() { setView(effectivePrefs()); }
+        entryPrefsListeners.push(onChange);
+        return function () { var idx = entryPrefsListeners.indexOf(onChange); if (idx >= 0) entryPrefsListeners.splice(idx, 1); };
+      }, []);
+      var noticeState = React.useState(null);
+      var localNotice = noticeState[0], setLocalNotice = noticeState[1];
+
+      function toggleField(field, nextValue) {
+        var nextTab = field === 'pluginsTab' ? nextValue : view.pluginsTab;
+        var nextSide = field === 'sidebarEntry' ? nextValue : view.sidebarEntry;
+        if (!nextTab && !nextSide) {
+          setLocalNotice(t("notice.lastDoorClosed"));
+          return;
+        }
+        var prev = { pluginsTab: entryPrefsState.pluginsTab, sidebarEntry: entryPrefsState.sidebarEntry, channel: entryPrefsState.channel };
+        entryPrefsState.pluginsTab = nextTab;
+        entryPrefsState.sidebarEntry = nextSide;
+        if (field === 'channel') entryPrefsState.channel = nextValue === '' ? undefined : nextValue;
+        applyEntryGates();
+        setLocalNotice(null);
+        api.saveMarketPrefs({
+          pluginsTab: entryPrefsState.pluginsTab,
+          sidebarEntry: entryPrefsState.sidebarEntry,
+          ...(field === 'channel' ? { channel: nextValue === '' ? null : nextValue } : (entryPrefsState.channel ? { channel: entryPrefsState.channel } : {}))
+        }).then(function (res) {
+          applyMarketPrefsPayload(res, true);
+          applyEntryGates();
+        }).catch(function () {
+          entryPrefsState.pluginsTab = prev.pluginsTab;
+          entryPrefsState.sidebarEntry = prev.sidebarEntry;
+          entryPrefsState.channel = prev.channel;
+          applyEntryGates();
+          setLocalNotice(t("notice.prefsFailed"));
+        });
+      }
+
+      var chValue = view.channel || '';
+      return el('div', { className: 'dshpm-configCard' },
+        el('div', { style: { fontWeight: 600 } }, t("config.title")),
+        localNotice ? el('div', { style: { color: 'var(--dsw-alias-state-warn-text,#b45309)' } }, localNotice) : null,
+        el('div', { className: 'dshpm-configRow' },
+          el('div', { className: 'dshpm-configLabel' },
+            el('span', null, t("config.pluginsTab")),
+            el('span', { className: 'dshpm-configHint' }, t("config.pluginsTabHint"))),
+          el(Switch, { checked: view.pluginsTab && entryPrefsState.tabsSlotSupported, onToggle: function () { toggleField('pluginsTab', !(view.pluginsTab && entryPrefsState.tabsSlotSupported)); }, label: t("config.pluginsTab") })),
+        el('div', { className: 'dshpm-configRow' },
+          el('div', { className: 'dshpm-configLabel' },
+            el('span', null, t("config.sidebarEntry")),
+            el('span', { className: 'dshpm-configHint' }, t("config.sidebarEntryHint"))),
+          el(Switch, { checked: view.sidebarEntry, onToggle: function () { toggleField('sidebarEntry', !view.sidebarEntry); }, label: t("config.sidebarEntry") })),
+        el('div', { className: 'dshpm-configRow' },
+          el('div', { className: 'dshpm-configLabel' }, el('span', null, t("config.channel"))),
+          el('select', {
+            value: chValue,
+            className: 'dshpm-select',
+            onChange: function (ev) { toggleField('channel', ev.target.value); }
+          },
+            el('option', { value: '' }, t("config.channelAuto")),
+            el('option', { value: 'stable' }, t("config.channelStable")),
+            el('option', { value: 'beta' }, t("config.channelBeta")),
+            el('option', { value: 'dev' }, t("config.channelDev"))))
+      );
+    }
+
+    function MarketAddActionItem(ownerProps) {
+      return el('button', {
+        type: 'button',
+        role: 'menuitem',
+        className: 'dshpm-addMenuItem',
+        onClick: function () {
+          if (ownerProps && typeof ownerProps.onDismiss === 'function') ownerProps.onDismiss();
+          selectMarketTab();
+        }
+      },
+        el('span', { className: 'dshpm-addMenuTitle' }, t("addMenu.marketTitle")),
+        el('span', { className: 'dshpm-addMenuDesc' }, t("addMenu.marketHint"))
+      );
+    }
     var RUNTIME = {
       panelAvailable: false,
       selectPanel: null,
@@ -2367,25 +2618,6 @@ function errorCopy(error) {
       search: null,
       panelRetryUsed: false
     };
-
-    function openMarketPanel() {
-      if (!RUNTIME.selectPanel) return;
-      try {
-        RUNTIME.selectPanel(PANEL_KEY);
-        RUNTIME.panelRetryUsed = false;
-      } catch (panelError) {
-        // main 槽位的注册可能比入口晚一帧；先重试一次，仍失败才把入口降级为禁用，
-        // 而不是让这个异常冒到 React 的事件处理里。
-        if (!RUNTIME.panelRetryUsed) {
-          RUNTIME.panelRetryUsed = true;
-          setTimeout(openMarketPanel, 150);
-          return;
-        }
-        RUNTIME.selectPanel = null;
-        RUNTIME.panelAvailable = false;
-        publishChange();
-      }
-    }
 
     // 搜索防抖优先用宿主的 timer 服务（不过它在插件 fiber 上注册，必须在 apply 里建一次），
     // 拿不到服务时退化为自写实现。cancel 只丢弃待提交的回调，不做无意义的空请求。
@@ -2427,6 +2659,14 @@ function errorCopy(error) {
     function ensureSearchScheduler() {
       if (!RUNTIME.search) RUNTIME.search = createSearchScheduler(RUNTIME.timer);
       return RUNTIME.search;
+    }
+
+    function openMarketPanel() {
+      var pref = effectivePrefs();
+      if (pref.sidebarEntry && RUNTIME.selectPanel) {
+        try { RUNTIME.selectPanel(PANEL_KEY); RUNTIME.panelRetryUsed = false; return; } catch (_) {}
+      }
+      selectMarketTab(RUNTIME.ctx);
     }
 
     // ───────────────────────────── 侧边栏底部入口 ─────────────────────────────
@@ -3683,6 +3923,9 @@ function errorCopy(error) {
               : null,
             bundle.error
               ? el("div", { className: "dshpm-rowError" }, t("installed.rowError", { message: shortFailureText(bundle.error) || (bundle.error.code || "") }))
+              : null,
+            Array.isArray(bundle.manifestWarnings) && bundle.manifestWarnings.length
+              ? el("div", { className: "dshpm-rowMeta", "data-manifest-warn": "true" }, bundle.manifestWarnings.join("；"))
               : null),
           el("div", { className: "dshpm-rowActions" },
             // 开关：结构上不可用时**不渲染**（见 installedCapabilities）；
@@ -3695,6 +3938,13 @@ function errorCopy(error) {
                 label: bundle.enabled === false ? t("action.enable") + " " + bundle.name : t("action.disable") + " " + bundle.name,
                 onToggle: props.onToggle
               })
+              : null,
+            typeof props.onOpenOfficial === "function"
+              ? el("button", {
+                type: "button",
+                className: "dshpm-btn",
+                onClick: props.onOpenOfficial
+              }, t("action.openOfficialDetail"))
               : null,
             bundle.updateAvailable && bundle.latest
               ? el("button", {
@@ -3885,7 +4135,8 @@ function errorCopy(error) {
             onCancelRemove: function () { props.onAskRemove(null); },
             onRemove: function () { props.onRemoveBundle(bundle); },
             onToggleDetails: function () { props.onToggleDetails(key); },
-            onToggleEntry: props.onToggleEntry
+            onToggleEntry: props.onToggleEntry,
+            onOpenOfficial: typeof props.onOpenOfficial === 'function' ? function () { props.onOpenOfficial(bundle.name); } : null
           });
         })
       );
@@ -3912,6 +4163,12 @@ function errorCopy(error) {
       if (state === "live") {
         // 版本回读对不上：目录说 0.63.0、磁盘上还是 0.62.3，不能照样写「已更新到 0.63.0」。
         if (activation.versionMatches === false && installed) {
+          if (activation.versionIssue === "downgrade") {
+            return { kind: "error", applied: false, text: t("notice.installDowngrade", { name: name, installed: installed }) };
+          }
+          if (activation.versionIssue === "mirror-lag") {
+            return { kind: "warn", applied: true, text: t("notice.installMirrorLag", { name: name, installed: installed, expected: expected }) };
+          }
           return { kind: "warn", applied: true, text: t("notice.installLiveMismatch", { name: name, installed: installed, expected: expected }) };
         }
         return { kind: "success", applied: true, text: t("notice.installLive", { name: name }) };
@@ -4249,13 +4506,27 @@ function errorCopy(error) {
     };
 
     // ───────────────────────────── 市场主面板 ─────────────────────────────
-    function MarketPage() {
+    // 切走官方标签（plugins.tab 的 { only: tab } 会卸载非激活标签）再切回时，保留搜索/分类/页码与滚动位置。
+    var marketViewState = { tab: 'discover', queryInput: '', query: '', category: 'all', sort: 'top', page: 1, scrollTop: 0 };
+    function persistViewField(field, value) {
+      marketViewState[field] = value;
+    }
+
+    function MarketPage(props) {
+      var embedded = !!(props && props.surface === 'embedded');
       useChangeTick();
       ensureStyles();
 
-      var tabState = React.useState("discover");
+      var tabState = React.useState(function () { var t = marketViewState.tab; return t === "installed" || t === "updates" ? (embedded ? t : t) : t; });
       var tab = tabState[0];
-      var setTab = tabState[1];
+      var rawSetTab = tabState[1];
+      function setTab(value) {
+        var next = typeof value === "function" ? value(tabRefForCb.current) : value;
+        persistViewField("tab", next);
+        rawSetTab(next);
+      }
+      var tabRefForCb = React.useRef(tabState[0]);
+      tabRefForCb.current = tabState[0];
 
       var statusState = React.useState({ phase: "loading", data: null, error: null });
       var status = statusState[0];
@@ -4269,26 +4540,35 @@ function errorCopy(error) {
       var installed = installedState[0];
       var setInstalled = installedState[1];
 
-      var queryInputState = React.useState("");
+      var queryInputState = React.useState(marketViewState.queryInput || "");
       var queryInput = queryInputState[0];
-      var setQueryInput = queryInputState[1];
+      var rawSetQueryInput = queryInputState[1];
+      function setQueryInput(value) { persistViewField("queryInput", value); rawSetQueryInput(value); }
       var queryInputRef = React.useRef("");
 
-      var queryState = React.useState("");
+      var queryState = React.useState(marketViewState.query || "");
       var query = queryState[0];
-      var setQuery = queryState[1];
+      var rawSetQuery = queryState[1];
+      function setQuery(value) { persistViewField("query", value); rawSetQuery(value); }
 
-      var categoryState = React.useState("all");
+      var categoryState = React.useState(marketViewState.category || "all");
       var category = categoryState[0];
-      var setCategory = categoryState[1];
+      var rawSetCategory = categoryState[1];
+      function setCategory(value) { persistViewField("category", value); rawSetCategory(value); }
 
-      var sortState = React.useState("top");
+      var sortState = React.useState(marketViewState.sort || "top");
       var sort = sortState[0];
-      var setSort = sortState[1];
+      var rawSetSort = sortState[1];
+      function setSort(value) { persistViewField("sort", value); rawSetSort(value); }
 
-      var pageState = React.useState(1);
+      var pageState = React.useState(marketViewState.page || 1);
       var page = pageState[0];
-      var setPage = pageState[1];
+      var rawSetPage = pageState[1];
+      function setPage(value) {
+        var next = typeof value === "function" ? value(marketViewState.page || 1) : value;
+        persistViewField("page", next);
+        rawSetPage(next);
+      }
 
       // 滚动容器（.dshpm-root）的 ref。真正滚动的是**面板自己**（实测
       // scrollHeight 1616 > clientHeight 885），不是 window——所以「回到顶部」与翻页
@@ -4317,10 +4597,37 @@ function errorCopy(error) {
        *
        * reduced-motion 的判定在 scrollContainerToTop 里，两条路都受它管。
        */
+      function scrollTargetNode() {
+        var el = scrollRef.current;
+        if (!embedded) return el;
+        return getScrollContainer(el);
+      }
+      function scrollPageToTop(instant) {
+        var node = scrollTargetNode();
+        if (!node) return;
+        if (typeof node.scrollTo === "function") node.scrollTo({ top: 0, behavior: instant || marketReducedMotion() ? "auto" : "smooth" });
+        else node.scrollTop = 0;
+      }
+      function marketReducedMotion() {
+        try { return !!(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (_) { return false; }
+      }
+      React.useEffect(function () {
+        if (!embedded) return undefined;
+        var node = scrollTargetNode();
+        var saved = marketViewState.scrollTop || 0;
+        if (node && saved > 0) {
+          var raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : function (cb) { return setTimeout(cb, 16); };
+          raf(function () { node.scrollTop = saved; });
+        }
+        return function () {
+          var cur = scrollTargetNode();
+          if (cur) persistViewField("scrollTop", cur.scrollTop || 0);
+        };
+      }, [embedded]);
       function goToPage(value) {
         var next = value < 1 ? 1 : value;
         setPage(next);
-        scrollContainerToTop(scrollRef.current, true);
+        scrollPageToTop(true);
       }
 
       // 两个独立的重读计数器（性能）：写操作只该重读**已安装列表**，刷新目录才该重读**目录**。
@@ -5815,11 +6122,26 @@ function errorCopy(error) {
       // 页签按钮、计数角标、页面外壳（.dshpm-page：统一的间距与高度）都自动套上，渲染循环不用改。
       // badge: 取计数的函数，返回 0/undefined 时不画角标——页签高度由 CSS 的 min-height 固定，
       // 所以「有没有角标」不会影响任何一页的起始位置。
-      var MARKET_TABS = [
-        { id: "discover", label: t("tab.discover"), badge: null, onClick: function () { setTab("discover"); } },
-        { id: "installed", label: t("tab.installed"), badge: null, onClick: function () { setTab("installed"); } },
-        { id: "updates", label: t("tab.updates"), badge: function () { return updateCount; }, onClick: goUpdates }
-      ];
+      var embeddedSubState = React.useState(marketViewState.embeddedSub || 'updates');
+      var embeddedSub = embeddedSubState[0];
+      var rawSetEmbeddedSub = embeddedSubState[1];
+      function setEmbeddedSub(next) { persistViewField('embeddedSub', next); rawSetEmbeddedSub(next); }
+      function resolveEffectiveTab() {
+        if (!embedded || tab !== 'installed') return tab;
+        return embeddedSub === 'all' ? 'installed' : 'updates';
+      }
+      function showEmbeddedSubFilter() { return embedded && tab === 'installed'; }
+      var effectiveTab = resolveEffectiveTab();
+      var MARKET_TABS = embedded
+        ? [
+          { id: "discover", label: t("tab.discoverEmbedded"), badge: null, onClick: function () { setTab("discover"); } },
+          { id: "installed", label: t("tab.manageEmbedded"), badge: function () { return updateCount; }, onClick: function () { setTab("installed"); } }
+        ]
+        : [
+          { id: "discover", label: t("tab.discover"), badge: null, onClick: function () { setTab("discover"); } },
+          { id: "installed", label: t("tab.installed"), badge: null, onClick: function () { setTab("installed"); } },
+          { id: "updates", label: t("tab.updates"), badge: function () { return updateCount; }, onClick: goUpdates }
+        ];
       var MARKET_PANES = {
         discover: function () {
           return el(DiscoverPane, {
@@ -5862,6 +6184,9 @@ function errorCopy(error) {
             // 一键更新在跑时禁止从这一页插更新（与「可更新」页行内按钮口径一致）。
             batchRunning: !!(batch && batch.running),
             onDiscover: function () { setTab("discover"); },
+            onOpenOfficial: props && props.hostProps && typeof props.hostProps.openPackage === "function"
+              ? function (name) { props.hostProps.openPackage(name); }
+              : null,
             onToggleBundle: toggleBundle,
             onUpdateBundle: updateBundle,
             onAskRemove: setConfirming,
@@ -5904,7 +6229,7 @@ function errorCopy(error) {
         }
       };
       // 当前页：未知 id 退回第一页（受控 prop 不可能凭空变成别的值，这里只是防御）。
-      var activePane = MARKET_PANES[tab] || MARKET_PANES[MARKET_TABS[0].id];
+      var activePane = MARKET_PANES[effectiveTab] || MARKET_PANES[MARKET_TABS[0].id];
 
       // 是否有写操作正在进行（安装 / 更新 / 开关 / 一键更新整轮）。
       // **必须声明在 return 之前**：`el(...)` 的参数列表里不能放 `var` 语句（写了就是
@@ -5919,13 +6244,21 @@ function errorCopy(error) {
       // 而这个覆盖层是 fixed、天然比 root 高，塞进去只会让那条断言变得含糊。
       return el(React.Fragment, null,
         el("div", {
-          className: "dshpm-root",
+          className: embedded ? "dshpm-root dshpm-root--embedded" : "dshpm-root",
           ref: scrollRef,
+          "data-surface": embedded ? "embedded" : "standalone",
           "data-busy": job ? "true" : "false"
         },
-        // 进度已改为头部「刷新目录」按钮里的 spinner + aria-busy（截图里标题上方那条黑杠），
-        // 页面顶部不再放横条——任何写操作仍然显示在按钮与 toast 上。
-        el("div", { className: "dshpm-header" },
+        // 嵌入官方 plugins.tab 时：不重复画 <h2> 大标题，副标题压成一行小字 + 刷新目录并入紧凑工具条。
+        embedded
+          ? el("div", { className: "dshpm-embeddedBar" },
+              el("div", { className: "dshpm-embeddedMeta" },
+                (version ? t("market.version", { version: version }) : ""),
+                metaText ? " · " + metaText : ""),
+              tab === "discover" ? el("button", {
+                type: "button", className: "dshpm-btn", disabled: refreshing, "aria-busy": refreshing ? "true" : "false", onClick: refreshCatalog
+              }, refreshing ? el(IconSpinner, { size: 12 }) : el(IconRefresh, { size: 12 }), refreshing ? t("action.refreshing") : t("action.refresh")) : null)
+          : el("div", { className: "dshpm-header" },
           el("div", { className: "dshpm-headerMain" },
             el("h2", { className: "dshpm-title" }, t("market.title")),
             el("div", { className: "dshpm-subtitle" },
@@ -6094,7 +6427,18 @@ function errorCopy(error) {
           })),
         // 页面内容：同一时刻只渲染当前页（切走即卸载），并且统一套一层 .dshpm-page 外壳——
         // 三页共享同一套间距与高度，新增页面也自动对齐。
-        el("div", { className: "dshpm-page", "data-page": tab, role: "tabpanel" }, activePane())
+        showEmbeddedSubFilter()
+          ? el("div", { className: "dshpm-subFilter", role: "group", "aria-label": t("tab.manageEmbedded") },
+              el("button", {
+                type: "button", className: "dshpm-subFilterBtn", "data-active": embeddedSub !== "all" ? "true" : "false",
+                onClick: function () { setEmbeddedSub("updates"); }
+              }, t("updates.title"), updateCount > 0 ? " (" + updateCount + ")" : ""),
+              el("button", {
+                type: "button", className: "dshpm-subFilterBtn", "data-active": embeddedSub === "all" ? "true" : "false",
+                onClick: function () { setEmbeddedSub("all"); }
+              }, t("tab.installed")))
+          : null,
+        el("div", { className: "dshpm-page", "data-page": tab, "data-subpage": effectiveTab, role: "tabpanel" }, activePane())
         ),
         // 重启询问弹窗：装完主动问一次「立即重启 / 稍后重启」（v1.2.0）。
         restartAsk
@@ -6108,7 +6452,7 @@ function errorCopy(error) {
           : null,
         // 「回到顶部」：与弹窗同级挂在 root 外面 —— 既躲开 e2e [8] 对 root 直接子项的
         // 逐项检查，也不受 root 的 overflow 影响。它自带滚动阈值，未超过时渲染 null。
-        el(BackToTop, { scrollRef: scrollRef })
+        el(BackToTop, { scrollRef: scrollRef, getTarget: scrollTargetNode, onScrollPos: function (v) { persistViewField("scrollTop", v); } })
       );
     }
 
@@ -6200,43 +6544,53 @@ function errorCopy(error) {
       var slots = readService(ctx, "slots");
       if (!slots || typeof slots.inject !== "function" || typeof slots.register !== "function") return;
 
-      ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "plugin-market" }, withCrashBoundary(MarketPage, "panel", "main")));
-      // **入口挂在 `sidebar.panellist`**（v1.4.4，用户要求把它从右下角移到
-      // 「插件 / 灵枢 / 更多」那一组）。
-      //
-      // 为什么是这个名字：官方 `dsh-client-ui-plugin-manager` 自己就是
-      // `ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name:'sidebar.panellist', id: PANEL_ID, order: 0, label: () => t('panel'), locale: NS }, PluginsPanelIcon))`
-      // ——「插件」「灵枢」「更多」全在这一组里。所以这是**官方放置规则**下唯一正确的位置。
-      //
-      // 与 `footer.action` 的区别（不是换个名字那么简单）：
-      //  - `sidebar.panellist` 的每一行由官方渲染成 `[panelGlyph 图标][panelTitle 文字]`，
-      //    点击时官方调 `selectPanel(id)`，并且会给当前活动项加 `active` 选中态；
-      //  - 它是 `list`，我们与官方面板并列，用 `id` + `order` 控制次序。
-      //    官方插件页是 order 0，市场放在它后面（order 10），不与「插件」抢第一位。
-      // 因此入口组件要按官方结构渲染（见 MarketEntry 的 panelGlyph 分支），
-      // 否则会出现用户之前反馈过的「你的选中框和别人的不一样」。
-      // **order 必须是 30**（v1.4.7）：官方 sidebar 用
-      //   `entriesOfSlot('sidebar.panellist').sort((a,b) => a.order - b.order)`
-      // 决定行的先后，已注册的几个是：
-      //   官方插件页 `plugins`  order 0
-      //   灵枢 `lingshu`       order 20（@furongjun1999/dsh-memory 注册）
-      // 之前市场用了 10，于是插在「插件」和「灵枢」之间（用户截图看到的就是这个）。
-      // 用 30 = 排在现有面板之后、紧邻「更多」之上。
-      //
-      // 说明「更多」为什么排在最后且排不进去：它是官方 `PanelMoreMenu`，
-      // **固定渲染在面板列表末尾**、不是可注册的面板（注册不到它后面）。
-      // 所以「最后一行面板」是能到达的最靠下位置。
-      ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
-        { name: "sidebar.panellist", id: PANEL_KEY, order: 30, label: () => t("market.title") },
-        // **必须是只画图标的组件**：这一格是官方 `span.panelGlyph` 的内容，
-        // 文字由官方用上面的 `label` 渲染（见 MarketPanelIcon 的注释）。
-        withCrashBoundary(MarketPanelIcon, "entry", "sidebar.panellist")
-      ));
-      // 数字角标走官方预留的 sidebar.panellist.trailing 槽位（id 与面板一致即挂到对应行尾）。
-      ctx.slots.inject("sidebar.panellist.trailing", () => ctx.slots.register(
-        { name: "sidebar.panellist.trailing", id: PANEL_KEY },
-        withCrashBoundary(MarketPanelBadge, "entry", "sidebar.panellist.trailing")
-      ));
+      RUNTIME.ctx = ctx;
+      var marketPageEmbedded = function (ownerProps) {
+        return el(MarketPage, { surface: 'embedded', hostProps: ownerProps });
+      };
+      var pluginsTabAvailable = false;
+      var pluginsTabGate = createSlotGate(function () {
+        return slots.register({ name: 'plugins.tab', id: PANEL_KEY, order: -1, label: function () { return t("market.title"); } },
+          withCrashBoundary(marketPageEmbedded, 'panel', 'plugins.tab'));
+      });
+      var sidebarGate = createSlotGate(function () {
+        var disposers = [];
+        disposers.push(slots.inject('main', function () { return slots.register({ name: 'main', key: PANEL_KEY }, withCrashBoundary(function (props) { return el(MarketPage, { surface: 'standalone' }); }, 'panel', 'main')); }));
+        disposers.push(slots.inject('sidebar.panellist', function () { return slots.register({ name: 'sidebar.panellist', id: PANEL_KEY, order: 30, label: function () { return t("market.title"); } }, withCrashBoundary(MarketPanelIcon, 'entry', 'sidebar.panellist')); }));
+        disposers.push(slots.inject('sidebar.panellist.trailing', function () { return slots.register({ name: 'sidebar.panellist.trailing', id: PANEL_KEY }, withCrashBoundary(MarketPanelBadge, 'entry', 'sidebar.panellist.trailing')); }));
+        return function () {
+          for (var i = disposers.length - 1; i >= 0; i -= 1) { try { if (typeof disposers[i] === 'function') disposers[i](); } catch (_) {} }
+        };
+      });
+      entryGates.pluginsTab = pluginsTabGate;
+      entryGates.sidebar = sidebarGate;
+      registerDisposer(function () { pluginsTabGate.retire(); sidebarGate.retire(); }, 'entry gates');
+
+      slots.inject('plugins.tab', function () {
+        pluginsTabAvailable = true;
+        entryPrefsState.tabsSlotSupported = true;
+        pluginsTabGate.available();
+        applyEntryGates();
+        return function () { pluginsTabAvailable = false; entryPrefsState.tabsSlotSupported = false; applyEntryGates(); };
+      });
+      slots.inject('plugins.bundle.config', function () {
+        return slots.register({ name: 'plugins.bundle.config', key: PANEL_KEY }, withCrashBoundary(function (ownerProps) {
+          if (!ownerProps || ownerProps.view !== 'page') return null;
+          return el(MarketSettingsForm, {});
+        }, 'entry', 'plugins.bundle.config'));
+      });
+      slots.inject('plugins.add.actions', function () {
+        return slots.register({ name: 'plugins.add.actions', id: 'dshpm-browse-market', order: -10 }, MarketAddActionItem);
+      });
+
+      api.status().then(function (st) {
+        applyMarketPrefsPayload(st, true);
+      }).catch(function () { entryPrefsState.loaded = true; }).finally(function () {
+        applyEntryGates();
+      });
+      if (pluginsTabAvailable) pluginsTabGate.available();
+      sidebarGate.available();
+      applyEntryGates();
     };
 
     return module.exports;

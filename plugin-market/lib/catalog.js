@@ -469,20 +469,138 @@ function searchFieldsOf(item) {
   return entry
 }
 
-function matchesTokens(item, tokens) {
-  const { fields, url } = searchFieldsOf(item)
-  if (fields.length === 0 && url === '') return false
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i]
-    let hit = false
-    for (let j = 0; j < fields.length; j += 1) {
-      if (fields[j].includes(token)) { hit = true; break }
-    }
-    // 仓库地址只在「这个词看起来是个地址/路径」时才参与匹配（保持原语义）。
-    if (!hit && url !== '' && /[/.]/.test(token) && url.includes(token)) hit = true
-    if (!hit) return false
+/**
+ * P2-1 搜索同义词表。
+ *
+ * 两类规则：
+ *   - terms（双向等价）：组内任意一个词都可以作为查询词，互相扩成「可接受词集合」。
+ *     只收 34 组高置信度日常搜索词；刻意排除 model / key / 推送 / git 这类高频泛词或
+ *     多义词（它们扩同义词会把大量无关条目拉进来）。
+ *   - broad（单向泛化）：只把宽泛词往具体工具/技术名扩（如 数据库 → sqlite），
+ *     反向不扩（搜 sqlite 不会多出所有只写「数据库」的条目）。
+ *
+ * 匹配边界：英文同义词按整词匹配（允许词尾复数 s），防 git 命中 digital、ui 命中 build；
+ * 中文同义词按子串匹配。字面查询词本身仍走原有 includes 规则（不改变既有搜索契约）。
+ */
+export const SEARCH_TERM_GROUPS = Object.freeze([
+  ['crash', '闪退', '崩溃'],
+  ['login', '登录', '登陆'],
+  ['memory', '记忆'],
+  ['screenshot', '截图'],
+  ['network', '网络'],
+  ['proxy', '代理'],
+  ['ui', '界面'],
+  ['theme', '主题', '皮肤'],
+  ['install', '安装'],
+  ['uninstall', '卸载'],
+  ['update', '更新', '升级'],
+  ['backup', '备份'],
+  ['restore', '恢复', '还原'],
+  ['export', '导出'],
+  ['import', '导入'],
+  ['download', '下载'],
+  ['upload', '上传'],
+  ['sync', '同步'],
+  ['search', '搜索', '检索'],
+  ['chat', '对话', '聊天'],
+  ['session', '会话'],
+  ['prompt', '提示词'],
+  ['skill', '技能'],
+  ['tool', '工具'],
+  ['plugin', '插件'],
+  ['terminal', '终端'],
+  ['cli', '命令行'],
+  ['file', '文件'],
+  ['folder', '文件夹'],
+  ['database', '数据库'],
+  ['cache', '缓存'],
+  ['notification', '通知'],
+  ['image', '图片', '图像'],
+  ['voice', '语音']
+].map((group) => Object.freeze(group.slice())))
+
+export const SEARCH_BROAD_SYNONYMS = Object.freeze({
+  数据库: Object.freeze(['sqlite']),
+  database: Object.freeze(['sqlite']),
+  浏览器自动化: Object.freeze(['playwright']),
+  笔记: Object.freeze(['obsidian']),
+  图表: Object.freeze(['mermaid'])
+})
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+const asciiWordCache = new Map()
+function asciiWordMatcher(term) {
+  let re = asciiWordCache.get(term)
+  if (re === undefined) {
+    // 英文按整词匹配（前后不能是字母/数字），允许词尾复数 s。
+    re = new RegExp(`(?<![a-z0-9])${escapeRegExp(term)}s?(?![a-z0-9])`)
+    asciiWordCache.set(term, re)
   }
-  return true
+  return (field) => re.test(field)
+}
+
+function synonymMatcher(term) {
+  // 含 CJK 等非 ASCII 字符的词按子串匹配；纯 ASCII 词按整词匹配（允许复数 s）。
+  if (/[^\x00-\x7f]/.test(term)) {
+    return (field) => field.includes(term)
+  }
+  return asciiWordMatcher(term)
+}
+
+/** 一个查询词 → { literal, synonyms }（synonyms 去重且不含 literal）。 */
+function expandQueryToken(token) {
+  const seen = new Set([token])
+  const synonyms = []
+  const add = (word) => {
+    const normalized = foldText(word)
+    if (normalized !== '' && !seen.has(normalized)) {
+      seen.add(normalized)
+      synonyms.push({ term: normalized, test: synonymMatcher(normalized) })
+    }
+  }
+  for (const group of SEARCH_TERM_GROUPS) {
+    if (group.includes(token)) {
+      for (const word of group) add(word)
+    }
+  }
+  const broad = Object.hasOwn(SEARCH_BROAD_SYNONYMS, token) ? SEARCH_BROAD_SYNONYMS[token] : null
+  if (broad !== null) {
+    for (const word of broad) add(word)
+  }
+  return { literal: token, synonyms }
+}
+
+/**
+ * 单条 item 的匹配结果：null = 不匹配；true = 全部词都字面命中；false = 至少一个词靠同义词命中。
+ * 每个查询词仍必须落在**同一个字段**里命中（字面或某个同义词在该字段内成立），
+ * 不允许跨字段拼凑；url 仍只对「地址形状」的字面查询词开放，同义词不参与 url 匹配。
+ */
+function matchTokensResult(item, expandedTokens) {
+  const { fields, url } = searchFieldsOf(item)
+  if (fields.length === 0 && url === '') return null
+  let allLiteral = true
+  for (let i = 0; i < expandedTokens.length; i += 1) {
+    const { literal, synonyms } = expandedTokens[i]
+    let literalHit = false
+    for (let j = 0; j < fields.length; j += 1) {
+      if (fields[j].includes(literal)) { literalHit = true; break }
+    }
+    if (!literalHit && url !== '' && /[/.]/.test(literal) && url.includes(literal)) literalHit = true
+    if (literalHit) continue
+    allLiteral = false
+    let synonymHit = false
+    for (let k = 0; k < synonyms.length && !synonymHit; k += 1) {
+      const test = synonyms[k].test
+      for (let j = 0; j < fields.length; j += 1) {
+        if (test(fields[j])) { synonymHit = true; break }
+      }
+    }
+    if (!synonymHit) return null
+  }
+  return allLiteral
 }
 
 /**
@@ -508,13 +626,25 @@ export function filterPlugins(plugins, options = {}) {
       ? options.category
       : null
 
-  return list.filter((item) => {
-    if (category !== null && item.category !== category) return false
-    if (options.installedOnly === true && item.installed !== true) return false
-    if (options.updatesOnly === true && item.updateAvailable !== true) return false
-    if (tokens.length > 0 && !matchesTokens(item, tokens)) return false
-    return true
-  })
+  const filtered = []
+  for (const item of list) {
+    if (category !== null && item.category !== category) continue
+    if (options.installedOnly === true && item.installed !== true) continue
+    if (options.updatesOnly === true && item.updateAvailable !== true) continue
+    filtered.push(item)
+  }
+  if (tokens.length === 0) return filtered
+  const expandedTokens = tokens.map(expandQueryToken)
+  // 字面命中优先：全部查询词都字面命中的排在前，靠同义词命中的排在后；
+  // 两组各自保持原有输入顺序（稳定分组，不调用 sortPlugins，不改显式排序语义）。
+  const literalHits = []
+  const synonymHits = []
+  for (const item of filtered) {
+    const matched = matchTokensResult(item, expandedTokens)
+    if (matched === true) literalHits.push(item)
+    else if (matched === false) synonymHits.push(item)
+  }
+  return literalHits.concat(synonymHits)
 }
 
 function numberDesc(a, b) {

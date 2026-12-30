@@ -26,10 +26,32 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.14.0'
+          node-version: '24.22.3'
 
       - name: 包一致性 preflight（包名/模块 id/icon 契约）
         run: node scripts/preflight.mjs
 
       - name: 离线回归门禁（不递增、不打包、不发布）
         run: pwsh -NoProfile -File scripts/release.ps1 -LocalOnly
+
+  host-smoke:
+    # 双 DSH 版本冒烟：npm 上真实的 0.4.0-rc.2（latest）与 0.4.1-alpha.1（alpha）。
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh-version: ['0.4.0-rc.2', '0.4.1-alpha.1']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+
+      - name: 安装指定版本 DSH CLI
+        run: npm install -g --no-audit --no-fund @deepseek-ai/dsh@${{ matrix.dsh-version }}
+
+      - name: 真实宿主加载市场并验证 /plugin-market/status
+        shell: pwsh
+        run: node scripts/host-smoke.mjs

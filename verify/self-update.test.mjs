@@ -13,11 +13,14 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 
 import {
+  buildSources,
   compareVersions,
   createSelfUpdater,
+  inferSelfUpdateChannel,
   isNewer,
   isReleaseTarballPath,
   isSha256Hex,
+  parseVersion,
   pickLatestVersion,
   readArtifactManifest,
   readIndex,
@@ -76,7 +79,7 @@ function makeTarball(name, version, extraFiles = []) {
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
 // ── 1. 版本比较 ─────────────────────────────────────────────────────
-console.log('\n[1] 版本比较（严格 MAJOR.MINOR.PATCH）')
+console.log('\n[1] 版本比较（MAJOR.MINOR.PATCH + beta/rc/dev 预发布）')
 check('1.2.0 < 1.10.0（按数字比，不是字典序）', () => {
   assert.equal(compareVersions('1.2.0', '1.10.0'), -1)
 })
@@ -86,9 +89,21 @@ check('v 前缀与去前缀等价', () => {
 check('2.0.0 > 1.99.99', () => {
   assert.equal(compareVersions('2.0.0', '1.99.99'), 1)
 })
-check('不可解析的版本一律返回 null：不猜预发布号', () => {
-  for (const bad of ['1.2', '1.2.3.4', '1.2.3-rc.1', '', 'x.y.z', null, undefined, 123]) {
-    assert.equal(compareVersions(bad, '1.0.0'), null, `应当拒绝 ${String(bad)}`)
+check('支持 beta/rc/dev 通道的版本比较（同基础版正式版 > rc > beta > dev，序号按数字比）', () => {
+  assert.deepEqual(parseVersion('v1.2.3-rc.4'), { major: 1, minor: 2, patch: 3, pre: 'rc', preNum: 4 })
+  assert.equal(compareVersions('1.2.3-rc.1', '1.2.3'), -1)
+  assert.equal(compareVersions('1.2.3', '1.2.3-rc.9'), 1)
+  assert.equal(compareVersions('1.2.3-rc.1', '1.2.3-beta.9'), 1)
+  assert.equal(compareVersions('1.2.3-beta.2', '1.2.3-dev.9'), 1)
+  assert.equal(compareVersions('1.2.3-beta.10', '1.2.3-beta.2'), 1)
+  assert.equal(compareVersions('1.2.3-rc.1', '1.2.3-rc.1'), 0)
+  assert.equal(isNewer('1.2.3-rc.2', '1.2.3-rc.1'), true)
+  assert.equal(isNewer('1.2.3-beta.1', '1.2.3-beta.2'), false)
+})
+check('不可解析的版本一律返回 null（乱字符串、缺段、非 beta/rc/dev 预发布）', () => {
+  for (const bad of ['1.2', '1.2.3.4', '1.2.3-alpha.1', '1.2.3-rc', '1.2.3-rc.x', '1.2.3+build.7', '', 'x.y.z', null, undefined, 123]) {
+    assert.equal(parseVersion(bad), null, `parseVersion 应拒绝 ${String(bad)}`)
+    assert.equal(compareVersions(bad, '1.0.0'), null, `compareVersions 应当拒绝 ${String(bad)}`)
   }
 })
 check('isNewer 只在严格更高时为真', () => {
@@ -97,18 +112,30 @@ check('isNewer 只在严格更高时为真', () => {
   assert.equal(isNewer('0.9.9', '1.0.0'), false)
 })
 check('isNewer 对不可比较的版本返回 null，不折叠成「没有更新」', () => {
-  // 错过的样子：`compareVersions(...) === 1` 把 null 压成 false，于是本机是合法 npm 预发布号
-  // （`1.1.5-rc.1`）时，check() 报 updateAvailable:false、apply() 回
-  // `{ok:true, application:'up-to-date'}` —— 把「无法比较」谎称成「已是最新」。
-  assert.equal(isNewer('1.1.6', '1.1.5-rc.1'), null)
+  assert.equal(isNewer('1.1.6', '1.1.5-alpha.1'), null)
   assert.equal(isNewer('1.1.6', '1.1.5+build.7'), null)
   assert.equal(isNewer('1.1.6', 'garbage'), null)
 })
+check('inferSelfUpdateChannel 按当前已装版本推导默认通道', () => {
+  assert.equal(inferSelfUpdateChannel('1.2.0-beta.3'), 'beta')
+  assert.equal(inferSelfUpdateChannel('1.2.0-rc.1'), 'beta')
+  assert.equal(inferSelfUpdateChannel('1.2.0-dev.5'), 'dev')
+  assert.equal(inferSelfUpdateChannel('1.2.0'), 'stable')
+})
 checkAsync('本机版本不可解析时 check 如实报通道不可用（不是「已是最新」）', async () => {
-  const updater = createSelfUpdater({ current: '1.1.5-rc.1', fetch: async () => ({ ok: true, status: 200, text: async () => '{}' }) })
+  let called = 0
+  const updater = createSelfUpdater({ current: '1.1.5-alpha.1', fetchImpl: async () => { called += 1; return { ok: true, status: 200, text: async () => '{}' } } })
   const result = await updater.check()
   assert.equal(result.ok, false)
   assert.equal(result.code, 'self-update-unavailable')
+  assert.equal(called, 0, '本机版本不可解析时不应打网络')
+})
+checkAsync('本机是合法预发布版本（1.1.5-rc.1）时可与更新候选比较', async () => {
+  const fetchImpl = npmFetch('1.1.6')
+  const updater = createSelfUpdater({ current: '1.1.5-rc.1', fetchImpl, logger: { warn() {} } })
+  const result = await updater.check({ force: true })
+  assert.equal(result.ok, true)
+  assert.equal(result.updateAvailable, true)
 })
 check('pickLatestVersion 取最大且忽略垃圾项', () => {
   assert.equal(pickLatestVersion(['1.0.10', 'v1.0.2', 'bogus', '1.1.0', '1.0.9']), '1.1.0')
@@ -598,6 +625,91 @@ await checkAsync('npm 源不可达时回落 GitHub/jsDelivr（检测通道不单
   assert.equal(result.latest, '1.1.0')
   assert.equal(result.channel, 'jsdelivr-tags')
 })
+
+// ── 7. 自更新通道（stable / beta / dev）─────────────────────────────────
+console.log('\n[7] check/apply 通道：stable / beta / dev')
+
+check('buildSources 按通道给出源列表：dev 不含 GitHub 分支源，beta 以 npm-beta 打头', () => {
+  assert.deepEqual(buildSources({ channel: 'dev' }).map((s) => s.id), ['npm-dev'])
+  assert.equal(buildSources({ channel: 'beta' })[0].id, 'npm-beta')
+  assert.equal(buildSources({ channel: 'stable' })[0].id, 'npm-registry')
+  assert.equal(buildSources()[0].id, 'npm-registry')
+})
+
+await checkAsync('beta 通道：npm dist-tags 端点有 beta 更新时优先采用，且不需要 GitHub sha256', async () => {
+  const fetchImpl = fakeFetch([
+    ['/-/package/deepseek-harness-market/dist-tags', jsonResponse({ latest: '1.2.0', beta: '1.3.0-beta.2' })],
+    ['api.github.com', jsonResponse({ tag_name: 'v9.9.9' })],
+  ])
+  const updater = createSelfUpdater({ fetchImpl, current: '1.3.0-beta.1', logger: { warn() {} } })
+  const result = await updater.check({ force: true, channel: 'beta' })
+  assert.equal(result.ok, true)
+  assert.equal(result.latest, '1.3.0-beta.2')
+  assert.equal(result.updateAvailable, true)
+  assert.equal(result.installable, true)
+  assert.equal(result.channel, 'npm-beta')
+  assert.equal(result.releaseChannel, 'beta')
+  assert.equal(fetchImpl.calls.some((url) => url.includes('api.github.com')), false)
+})
+
+await checkAsync('beta 通道：npm beta 无更新时回退 GitHub/标签源', async () => {
+  const fetchImpl = fakeFetch([
+    ['dist-tags', jsonResponse({ latest: '1.2.0', beta: '1.2.1-beta.1' })],
+    ['data.jsdelivr.com', jsonResponse({ versions: [{ version: '1.2.5' }] })],
+    ['releases/index.json', jsonResponse(REPO_INDEX('1.2.5'))],
+  ])
+  const updater = createSelfUpdater({ fetchImpl, current: '1.2.1-beta.1', logger: { warn() {} } })
+  const result = await updater.check({ force: true, channel: 'beta' })
+  assert.equal(result.ok, true)
+  assert.equal(result.latest, '1.2.5')
+  assert.equal(result.updateAvailable, true)
+  assert.equal(result.channel, 'jsdelivr-tags')
+  assert.equal(result.installable, true)
+})
+
+await checkAsync('dev 通道：npm 无 dev tag 时如实报无更新/不可用，不查也不装 GitHub 分支', async () => {
+  const fetchImpl = fakeFetch([
+    ['dist-tags', jsonResponse({ latest: '1.2.0' })],
+    ['api.github.com', jsonResponse({ tag_name: 'v9.9.9' })],
+  ])
+  const manager = updateManager(SUCCESS_OUTCOME)
+  const updater = createSelfUpdater({ fetchImpl, current: '1.2.0', manager, logger: { warn() {} } })
+  const result = await updater.check({ force: true, channel: 'dev' })
+  assert.equal(result.ok, true)
+  assert.equal(result.updateAvailable, false)
+  assert.equal(result.installable, false)
+  assert.equal(result.channel, 'npm-dev')
+  assert.equal(fetchImpl.calls.some((url) => url.includes('api.github.com') || url.includes('jsdelivr')), false)
+  const applied = await updater.apply({ channel: 'dev' })
+  assert.equal(applied.application, 'up-to-date')
+  assert.equal(manager.calls.length, 0)
+})
+
+await checkAsync('apply({ channel }) 透传通道给内部 check，并把完整预发布版本号传给 updateBundle', async () => {
+  const fetchImpl = fakeFetch([
+    ['dist-tags', jsonResponse({ beta: '1.4.0-beta.3' })],
+  ])
+  const manager = updateManager({ from: '1.4.0-beta.1', to: '1.4.0-beta.3', step: 'install', result: { application: 'restart-required', changed: true } })
+  const updater = createSelfUpdater({ fetchImpl, current: '1.4.0-beta.1', manager, logger: { warn() {} } })
+  const result = await updater.apply({ channel: 'beta' })
+  assert.equal(result.ok, true)
+  assert.equal(result.to, '1.4.0-beta.3')
+  assert.equal(manager.calls.length, 1)
+  assert.equal(manager.calls[0].version, '1.4.0-beta.3', '版本参数必须是完整预发布版本号，不能截断成 1.4.0')
+})
+
+await checkAsync('缓存按通道隔离：同一 updater 先查 stable 再查 beta 不复用错缓存', async () => {
+  const fetchImpl = fakeFetch([
+    ['/latest', jsonResponse({ version: '1.1.0' })],
+    ['dist-tags', jsonResponse({ beta: '1.2.0-beta.1' })],
+  ])
+  const updater = createSelfUpdater({ fetchImpl, current: '1.0.0', cacheMs: 600000, logger: { warn() {} } })
+  const stable = await updater.check({})
+  const beta = await updater.check({ channel: 'beta' })
+  assert.equal(stable.latest, '1.1.0')
+  assert.equal(beta.latest, '1.2.0-beta.1')
+})
+
 // ── 汇总 ────────────────────────────────────────────────────────────
 console.log('')
 if (failures.length > 0) {

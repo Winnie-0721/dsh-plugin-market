@@ -106,7 +106,7 @@ const ctx = {
 
 check('apply 注册席位且无 MutationObserver、无重复手动样式节点', () => {
   exportsObject.apply(ctx)
-  assert.ok(registrations.includes('main') && registrations.includes('sidebar.panellist'))
+  assert.ok(registrations.includes('plugins.tab') && registrations.includes('plugins.bundle.config') && registrations.includes('plugins.add.actions'))
   assert.equal(dom.observers.length, 0, 'apply 后仍不得有 MutationObserver')
   const manual = dom.head.children.filter((n) => n.id === 'deepseek-harness-market-style')
   assert.ok(manual.length <= 1, '兜底节点至多一个（幂等）')

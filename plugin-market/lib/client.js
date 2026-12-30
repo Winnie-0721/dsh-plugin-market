@@ -1475,6 +1475,8 @@ window.__ModuleLoader__.load({
         if (extra.diagnostic) error.diagnostic = extra.diagnostic;
         if (extra.status !== undefined) error.status = extra.status;
         if (extra.incompatible !== undefined) error.incompatible = extra.incompatible;
+        if (extra.restored === true) error.restored = true;
+        if (extra.restoreFailed === true) error.restoreFailed = true;
       }
       return error;
     }
@@ -1610,7 +1612,14 @@ window.__ModuleLoader__.load({
               code,
               info.message || t("err.unknown.title"),
               info.hint || "",
-              { diagnostic: info.diagnostic, status: response.status, incompatible: info.incompatible }
+              {
+                diagnostic: info.diagnostic,
+                status: response.status,
+                incompatible: info.incompatible,
+                // 自更新回装（HTTP 200 + ok:false）靠这两个字段走专属提示，不能丢。
+                ...(payload.restored === true ? { restored: true } : {}),
+                ...(payload.restoreFailed === true ? { restoreFailed: true } : {})
+              }
             );
           }
           return payload;
@@ -5629,6 +5638,17 @@ function errorCopy(error) {
         }).catch(function (error) {
           if (!mountedRef.current) return;
           clearJob("self-update");
+          if (error && (error.restored === true || error.restoreFailed === true)) {
+            // 回装分支经 requestJSON 的 ok:false 走到这里：用专属回装文案而不是笼统失败。
+            var restoreFailedCatch = error.restoreFailed === true;
+            var restoreText = restoreFailedCatch
+              ? t("notice.selfUpdateRestoreFailed")
+              : t("notice.selfUpdateRestored", { version: target });
+            error.message = restoreText;
+            setSelfCheck({ phase: "error", data: selfUpdate.data, error: error, at: Date.now() });
+            setNotice({ kind: "error", error: error });
+            return;
+          }
           setSelfCheck({ phase: "error", data: null, error: error });
           setNotice({ kind: "error", error: error });
         });

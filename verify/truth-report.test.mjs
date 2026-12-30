@@ -92,7 +92,7 @@ function grab(src, sig) {
  * 全部用可观测的桩替掉，然后喂一个 HTTP 200 但 `application:'failed'` 的 payload，
  * 看它到底把状态机推到哪、发了哪条回执。
  */
-function loadApplySelfUpdate(payload) {
+function loadApplySelfUpdate(payload, rejectPayload = false) {
   const src = grab(clientSource, 'function applySelfUpdate(')
   assert.ok(src !== '', '找不到 applySelfUpdate')
   const calls = { markSelfDone: 0, notice: null, phase: null, noteRestart: null }
@@ -101,6 +101,7 @@ function loadApplySelfUpdate(payload) {
     mounted: true
   }
   const deps = {
+    setPending() {},
     setSelfCheck(next) {
       calls.phase = next.phase
       state.selfUpdate = next
@@ -118,7 +119,7 @@ function loadApplySelfUpdate(payload) {
     },
     api: {
       applySelfUpdate() {
-        return Promise.resolve(payload)
+        return rejectPayload ? Promise.reject(payload) : Promise.resolve(payload)
       }
     },
     t(key, vars) {
@@ -189,6 +190,14 @@ await checkAsync('不带 application 的空结果 ⇒ 按 failed 处理（不许
     /application/.test(src),
     'applySelfUpdate 的 then 里必须判断 payload.application，否则失败会被渲染成成功'
   )
+})
+await checkAsync('HTTP 200 + ok:false（回装）被 requestJSON 走 reject 时，仍显示「已回装」而非「没有改动已生效」', async () => {
+  const { apply, calls } = loadApplySelfUpdate({ restored: true, restoreFailed: false, message: 'raw' }, true)
+  apply()
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(calls.markSelfDone, 0)
+  assert.equal(calls.notice.kind, 'error')
+  assert.ok(String(calls.notice.error.message).includes('notice.selfUpdateRestored'), '回装错误必须替换成专属回装文案')
 })
 
 // ─────────────────────────────────────────────────────────────────────────────

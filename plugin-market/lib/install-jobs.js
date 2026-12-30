@@ -84,9 +84,10 @@ export function createInstallJobQueue(options = {}) {
   const runJob = options.runJob
   if (typeof runJob !== 'function') throw new Error('createInstallJobQueue 需要 runJob')
   const now = typeof options.now === 'function' ? options.now : Date.now
-  const concurrency = Number.isSafeInteger(options.concurrency) && options.concurrency > 0
+  // N7：并发上限封顶 4（index.js 传入时也会钳制；直接构造队列同样受保护）。
+  const concurrency = Math.min(4, Number.isSafeInteger(options.concurrency) && options.concurrency > 0
     ? options.concurrency
-    : 1
+    : 1)
   const finishedTtlMs = Number.isFinite(options.finishedTtlMs) ? options.finishedTtlMs : FINISHED_JOB_TTL_MS
   const maxFinished = Number.isSafeInteger(options.maxFinished) ? options.maxFinished : MAX_FINISHED_JOBS
   const maxActive = Number.isSafeInteger(options.maxActive) ? options.maxActive : MAX_ACTIVE_JOBS
@@ -132,6 +133,9 @@ export function createInstallJobQueue(options = {}) {
       // 取消请求**已被接受** ≠ 已经停下：宿主要在 pnpm 退出后才真的取消，
       // 中间可能还会跑几秒（甚至进到 applying 阶段就 too-late）。如实区分这两个。
       cancelRequested: job.cancelRequested,
+      // N7：官方 update-state 事件映射出的阶段（checking/removing/installing/restoring）；
+      // 没有收到事件时为 null。取消按钮据此禁用「不可中断」的两个阶段。
+      phase: job.phase ?? null,
       // 已批准的构建脚本要随作业带上：页面刷新后重新订阅这个作业时，
       // 收尾逻辑要靠它判断「是带批准重提的还是首次提交」（见 handleInstallResult）。
       approvedBuilds: job.approvedBuilds,
@@ -164,6 +168,7 @@ export function createInstallJobQueue(options = {}) {
   async function advance(job) {
     job.state = 'running'
     job.startedAtMs = now()
+    job.phase = 'checking'
     try {
       const outcome = await runJob({
         id: job.id,
@@ -176,8 +181,10 @@ export function createInstallJobQueue(options = {}) {
         approvedBuilds: job.approvedBuilds,
         // N2：这两个字段决定 runInstallJob 是否能走官方 updateBundle（officialUpdateTarget
         // 读 job.npm / job.expectedVersion），以及异步路径的版本回读对账。丢一个就退回旧路。
-        npm: job.npm,
+      npm: job.npm,
         expectedVersion: job.expectedVersion,
+        gitSpec: job.gitSpec,
+        bundleName: job.bundleName,
         cancelRequested: job.cancelRequested
       })
       // runJob 的返回值有两种形状：`{ ok, payload }`（正常，payload 是原 /install 响应）
@@ -296,6 +303,8 @@ export function createInstallJobQueue(options = {}) {
       // officialUpdateTarget 永远返回 null，异步更新会退回 installBundle。
       npm: typeof input.npm === 'string' && input.npm !== '' ? input.npm : undefined,
       expectedVersion: typeof input.expectedVersion === 'string' && input.expectedVersion !== '' ? input.expectedVersion : undefined,
+      gitSpec: typeof input.gitSpec === 'string' && input.gitSpec !== '' ? input.gitSpec : undefined,
+      bundleName: typeof input.bundleName === 'string' && input.bundleName !== '' ? input.bundleName : undefined,
       requestId: typeof input.requestId === 'string' && input.requestId !== '' ? input.requestId : randomUUID(),
       approvedBuilds: Array.isArray(input.approvedBuilds) ? input.approvedBuilds.filter((x) => typeof x === 'string' && x !== '') : [],
       state: 'queued',
@@ -303,6 +312,7 @@ export function createInstallJobQueue(options = {}) {
       startedAtMs: null,
       finishedAtMs: null,
       cancelRequested: false,
+      phase: null,
       payload: null,
       error: null
     }
@@ -333,6 +343,19 @@ export function createInstallJobQueue(options = {}) {
     if (job.state !== 'running') {
       return { ok: false, code: 'job-finished', message: `作业已经结束（${job.state}），无需取消。`, job: publicView(job) }
     }
+    // N7：removing / restoring 是官方 removeBundle / restore 阶段，不受 requestId 取消控制
+    // （宿主源码明确说明回装不带 requestId）。此时允许取消只会让用户以为停下了，实际后台
+    // 会继续装完目标版或回装完旧版——直接拒绝并说明原因。
+    if (job.phase === 'removing' || job.phase === 'restoring') {
+      return {
+        ok: false,
+        code: 'cancel-not-allowed',
+        message: job.phase === 'removing'
+          ? '正在替换插件文件，为保证依赖完整不可中断。'
+          : '正在回装旧版本，为保证依赖完整不可中断。',
+        job: publicView(job)
+      }
+    }
     job.cancelRequested = true
     let status = 'requested'
     if (typeof cancelJob === 'function') {
@@ -347,6 +370,19 @@ export function createInstallJobQueue(options = {}) {
     return { ok: true, status, job: publicView(job) }
   }
 
+  /** N7：按官方 update-state 事件更新作业阶段。返回是否命中某个运行中的作业。 */
+  function notePhase(requestId, step) {
+    if (typeof requestId !== 'string' || requestId === '') return false
+    if (typeof step !== 'string' || step === '') return false
+    for (const job of jobs.values()) {
+      if (job.requestId === requestId && job.state === 'running') {
+        job.phase = step
+        return true
+      }
+    }
+    return false
+  }
+
   /** 仅供测试/诊断：清空。 */
   function reset() {
     jobs.clear()
@@ -354,5 +390,5 @@ export function createInstallJobQueue(options = {}) {
     running = 0
   }
 
-  return { submit, list, get, cancel, reset, config: { concurrency, finishedTtlMs, maxFinished, maxActive } }
+  return { submit, list, get, cancel, notePhase, reset, config: { concurrency, finishedTtlMs, maxFinished, maxActive } }
 }

@@ -210,7 +210,7 @@ await check('首选源超限、备用源正常 ⇒ 整次读取成功（用了�
   assert.match(out.cache.source, /s2/, '应当记为备用源')
 })
 
-await check('所有源都超限且有缓存 ⇒ **保留旧缓存并标 stale**（不是空目录）', async () => {
+await check('所有源都超限且有缓存 ⇒ 保留旧缓存不变成空目录；SWR 后台失败后标 stale（OPT-2）', async () => {
   let clock = 1000
   const huge = Array.from({ length: 17 }, () => Buffer.alloc(4 * MiB, 0x64))
   const cache = createCatalogCache({
@@ -220,14 +220,21 @@ await check('所有源都超限且有缓存 ⇒ **保留旧缓存并标 stale**�
   })
   const first = await cache.ensure()
   assert.equal(first.ok, true)
-  // 换到「全部超限」并越过 TTL，强制重读。
+  // 换到「全部超限」并越过 TTL。OPT-2 stale-while-revalidate：ensure() **立即**返回旧缓存
+  // （不阻塞当前请求），后台再验证失败后把旧缓存标 stale——所以 stale 是在后台落地之后
+  // 才看得到的（cache.peek()），而不是这一次 ensure() 的同步返回值。
   cache.mode = 'fail'
   clock += 11 * 60 * 1000
   const again = await cache.ensure()
   assert.equal(again.ok, true, '有旧缓存时失败不该让整页不可用')
-  assert.equal(again.staleFallback, true)
+  assert.equal(again.revalidating, true, 'TTL 到期且有缓存时走 SWR：本次请求立即返回旧缓存')
   assert.equal(again.cache.count, 2, '旧缓存内容必须原样保留')
-  assert.equal(again.cache.stale, true, '要如实标 stale')
+  // 等后台再验证落地（失败路径），再断言 stale 如实标出。
+  const deadline = Date.now() + 2000
+  while (cache.refreshing() === true && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(cache.peek().stale, true, '后台再验证失败后要如实标 stale')
+  assert.equal(cache.peek().error, 'catalog-unavailable', 'stale 时错误码要如实带出')
+  assert.equal(cache.peek().count, 2, '失败不得把旧缓存换成空目录')
 })
 
 await check('所有源都超限且**无**缓存 ⇒ 返回错误而不是 plugins: []', async () => {

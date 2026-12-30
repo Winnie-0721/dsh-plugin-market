@@ -76,6 +76,7 @@ await checkAsync('awaitJob 首次 running 后继续轮询，直到 succeeded 才
     // 这里用 faithful 桩：awaitJob 把 report 交给 handleInstallResult，真实实现会调 report；
     // 本测试聚焦 awaitJob 的轮询链，故桩直接完成「调 report + 标记 done」。
     handleInstallResult(payload) { done = true; report(payload) },
+    setInstallJobs() {},
     noteRestartFrom() {},
     setPending() {},
     noteRestartFromResult() {},
@@ -90,8 +91,9 @@ await checkAsync('awaitJob 首次 running 后继续轮询，直到 succeeded 才
   let calls = 0
   let done = false
   vm.createContext(sandbox)
-  // 注入 installPollDelay 的原样定义，再执行 awaitJob 原样源码
-  const factory = new vm.Script(`${pollDelaySrc}\n${awaitJobSrc}\nawaitJob`)
+  // 注入 installPollDelay 与 OPT-3 共享请求器的原样定义，再执行 awaitJob 原样源码
+  const sharedSrc = grabFunction('function fetchInstallJobsShared(')
+  const factory = new vm.Script(`${pollDelaySrc}\n${sharedSrc}\n${awaitJobSrc}\nawaitJob`)
   const awaitJob = factory.runInContext(sandbox)
   let reported = false
   const report = (outcome) => { reported = true; return outcome }

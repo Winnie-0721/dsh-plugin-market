@@ -5,6 +5,473 @@
  * 只给一个 window.__ModuleLoader__ 装载器和平台种子模块 react。没有相对的模块解析、没有第三方组件库，
  * 所以组件、请求封装、i18n 与样式全部放在这个 factory 闭包里，不引任何其它模块。
  */
+// OPT-5：样式表文本提到模块顶层，供官方 meta.stylesheets 托管（renderer 负责挂载与回收）。
+var STYLES = `
+.dshpm-entry { display:flex; align-items:center; gap:8px; margin:0 2px; min-height:36px; padding:7px 8px; box-sizing:border-box; border:none; border-radius:var(--dsw-radius-md,12px); background:transparent; color:var(--dsw-alias-label-primary,#0f1115); font:inherit; line-height:22px; text-align:left; cursor:pointer; flex:1 1 100%; min-width:0; }
+.dshpm-entry:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
+.dshpm-entry[data-active="true"] { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
+.dshpm-entry:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-entry:disabled { opacity:.55; cursor:not-allowed; }
+.dshpm-entry[data-wide="false"] { flex:none; width:36px; height:36px; min-height:36px; padding:0; justify-content:center; }
+/*
+ * 侧栏图标格（v1.4.8：角标位置修正）
+ *
+ * 官方把我们的组件放进 span.panelGlyph 里，那一格只占图标大小。
+ * **不能让我们的根节点 width/height:100%**——那会把 position:relative 的定位框
+ * 撑成整个按钮（官方行 36px 高、宽度是整行），角标就跑到整行最右上角，
+ * 压住图标甚至跑到行的边界外（用户截图就是这个）。
+ *
+ * 正确做法：根节点只包住图标（inline-flex，自然尺寸），
+ * 角标相对这个**图标盒**绝对定位，于是角标贴在图标右上角。
+ *
+ * 注意：STYLES 是一个模板字符串，**这个块里绝对不能出现反引号**——
+ * 写了会把模板提前终止、整个样式表损坏（v1.4.8 自己踩过一次，测试立刻报语法错）。
+ */
+.dshpm-panelGlyph { position:relative; display:inline-flex; align-items:center; justify-content:center; color:inherit; }
+.dshpm-panelBadge {
+  position:absolute;
+  /* 贴图标右上角：往上、往右各让 1/3 个字号，视觉上压在图标拐角，但不遮住图形主体。 */
+  top:-5px; right:-7px;
+  display:inline-flex; align-items:center; justify-content:center;
+  min-width:14px; height:14px; padding:0 3px;
+  border-radius:999px;
+  /* 角标要能从图标笔画里分离出来：用 outline 做一圈"与行底同色"的描边，
+     而不是 box-shadow —— 样式门禁要求阴影一律走官方海拔令牌，描边不属于阴影。 */
+  outline:1.5px solid var(--dsw-alias-bg-layer-1,#fff);
+  background:var(--dsw-alias-state-warn-primary,#f59e0b);
+  color:var(--dsw-alias-label-primary-foreground,#fff);
+  font-size:.71em; font-weight:600; line-height:1;
+  /* 角标不是文字流的一部分，别让它参与行高计算。 */
+  pointer-events:none;
+}
+/* 收起态（窄栏只有图标）：官方那一格更小，角标再收一点，免得压到相邻行。
+   选择器只认我们自己的根节点，不依赖官方类名（它可能改名）。 */
+.dshpm-panelGlyph[data-compact="true"] .dshpm-panelBadge { top:-4px; right:-5px; min-width:12px; height:12px; padding:0 2px; }
+.dshpm-entryIcon { flex:none; display:inline-flex; align-items:center; justify-content:center; }
+.dshpm-entryLabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dshpm-root { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:16px clamp(16px,3vw,32px) 32px; color:var(--dsw-alias-label-primary,#0f1115); background:var(--dsw-alias-bg-base,#fff); }
+/* 面板根是「定高 + 可滚动」的 flex 列，直接子项默认 flex-shrink:1；而 flex 项一旦带非 visible 的
+   overflow，它的**自动最小尺寸就变成 0**——于是全部溢出量都压到它身上，文字被裁成一条。真实截图
+   就是这样：当年的页内通知条自然高度 36px，实际只渲染 16px，提示只剩半行。正确行为是「根本身滚动」，
+   所以直接子项一律不参与收缩。最小复现与实测数据见 verify/REPORT.md §12.12。
+   （通知条已改成 position:fixed 的悬浮气泡，不再参与文档流，也就压不到它了；这条规则仍然管着
+   横幅、页签、网格这些可能带 overflow 的区块。） */
+.dshpm-root > * { flex:0 0 auto; }
+.dshpm-header { display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+.dshpm-headerMain { flex:1 1 240px; min-width:0; }
+.dshpm-title { margin:0; font-size:1.1em; font-weight:600; }
+.dshpm-subtitle { margin-top:2px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
+.dshpm-headerActions { display:flex; align-items:center; gap:8px; flex:none; }
+/* 页签栏高度是**固定**的：按钮统一 min-height/行高与内边距，带角标（可更新页）和不带角标的
+   页签一样高——后续新增页面加角标、加图标都不会把这一行撑高，三个页面永远从同一处开始。 */
+.dshpm-tabs { display:flex; align-items:stretch; gap:4px; border-bottom:1px solid var(--dsw-alias-border-l1,#0000000a); }
+.dshpm-tab { display:inline-flex; align-items:center; gap:4px; box-sizing:border-box; min-height:32px; border:none; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); font:inherit; font-size:.93em; line-height:20px; padding:6px 10px; cursor:pointer; border-bottom:2px solid transparent; }
+.dshpm-tab[data-active="true"] { color:var(--dsw-alias-label-primary,#0f1115); border-bottom-color:var(--dsw-alias-brand-primary,#4176e6); }
+.dshpm-tab:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.dshpm-search { display:flex; align-items:center; gap:6px; flex:1 1 220px; min-width:180px; padding:5px 8px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-search:focus-within { border-color:var(--dsw-alias-brand-primary,#4176e6); }
+.dshpm-searchIcon { flex:none; display:inline-flex; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-input { flex:1 1 auto; min-width:0; border:none; outline:none; background:transparent; color:inherit; font:inherit; font-size:.93em; }
+/* 搜索框只留我们自己那颗清除键：input[type=search] 聚焦且有值时 Chromium 会再画一颗原生 ✕
+   （按 accent-color 上色），与 .dshpm-search 里那颗并排——用户截图里的「两个清除键」。
+   实测（headless Edge 聚焦态截图对比）：appearance 与 display 任一都能让它消失，两个都写最稳。 */
+.dshpm-input::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; display:none; }
+.dshpm-select { border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:inherit; font:inherit; font-size:.86em; padding:5px 6px; }
+.dshpm-iconBtn { flex:none; display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:none; border-radius:var(--dsw-radius-md,12px); background:transparent; color:var(--dsw-alias-label-secondary,#61666b); cursor:pointer; }
+.dshpm-iconBtn:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
+.dshpm-iconBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-chips { display:flex; gap:6px; flex-wrap:wrap; }
+.dshpm-chip { border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:999px; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); font:inherit; font-size:.86em; padding:3px 10px; cursor:pointer; }
+.dshpm-chip:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
+.dshpm-chip[data-active="true"] { border-color:var(--dsw-alias-brand-primary,#4176e6); color:var(--dsw-alias-brand-primary,#4176e6); }
+.dshpm-chip:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-summary { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
+.dshpm-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:12px; }
+.dshpm-card { display:flex; flex-direction:column; gap:8px; box-sizing:border-box; padding:14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-cardHead { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; }
+.dshpm-cardName { margin:0; font-size:.93em; font-weight:600; overflow-wrap:anywhere; }
+.dshpm-cardOwner { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
+.dshpm-cardDesc { margin:0; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; line-height:1.5; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.dshpm-cardMeta { display:flex; align-items:center; gap:12px; flex-wrap:wrap; color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
+.dshpm-cardActions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:auto; }
+.dshpm-detail { display:flex; flex-direction:column; gap:8px; padding-top:8px; border-top:1px solid var(--dsw-alias-border-l1,#0000000a); font-size:.86em; }
+/* ── 详情对话框（用户要求：弹出对话框，参照会话清理的「确认删除」框）──────────
+   演进史（别再退回前两版）：
+     ① 内嵌在卡片里 → 被塞进 232px 网格窄列，截图/红线长句挤成一坨、整行被撑高（「展开太丑」）
+     ② 跨整行独立卡片 → 宽度够用了，但它在**文档流**里，展开会把下面内容整体顶下去，
+        用户视线要跟着滚，关掉又跳回来
+     ③ 现在：居中对话框 → 浮在页面上，列表位置完全不动，进出都不丢上下文
+
+   形态照 dsh-dialogue-cleanup 的确认框：标题行（名字 + @owner + ×）、可滚动内容区、
+   底部操作行。不用原生 <dialog>、不 portal 到 body —— 理由见 PluginDetailDialog 的注释。
+
+   position:fixed 与 z-index 由 .dshpm-modalLayer 提供（既有层级约定：
+   回顶 55 < 通知条 60 < 弹层 70）。这里只负责「对话框这一块」的尺寸与内部布局。
+   （注释里不写反引号：这段 CSS 在模板字符串里，反引号会提前结束字符串。） */
+/* 详情内容比重启弹窗宽得多（截图一排、键值成对），所以要覆写 modalCard 的 width。
+   用双类提高特异性：单类会因为 .dshpm-modalCard 定义在后面而被盖掉（lightbox 栽过这次）。 */
+.dshpm-modalCard.dshpm-detailDialog { width:min(760px, 100%); max-height:min(84vh, 100%); padding:0; gap:0; overflow:hidden; }
+.dshpm-detailDialogHead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; box-sizing:border-box; padding:14px 16px 10px; border-bottom:1px solid var(--dsw-alias-border-l1,#0000000a); }
+.dshpm-detailDialogName { margin:0; font-size:1.02em; font-weight:600; overflow-wrap:anywhere; }
+.dshpm-detailDialogOwner { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
+/* × 靠右：margin-left:auto 是它唯一的位置来源（标题长度不定，不能靠固定宽度）。 */
+.dshpm-detailDialogHead .dshpm-iconBtn { margin-left:auto; }
+/* 内容区**自己滚**，对话框不超出视口：详情长短差异很大（有的 6 个字段、有的带截图和长命令）。
+   min-height:0 是 flex 子项能真正滚起来的必要条件（否则会被内容撑开、整页跟着滚）。 */
+.dshpm-detailDialogBody { flex:1 1 auto; min-height:0; overflow:auto; box-sizing:border-box; padding:14px 16px; }
+.dshpm-detailDialogBody .dshpm-detail { padding-top:0; border-top:none; font-size:.93em; }
+.dshpm-detailDialogBody .dshpm-detailKey { width:6.5em; }
+.dshpm-detailDialogActions { display:flex; align-items:center; justify-content:flex-end; gap:8px; box-sizing:border-box; padding:10px 16px 14px; border-top:1px solid var(--dsw-alias-border-l1,#0000000a); }
+.dshpm-detailRow { display:flex; gap:8px; align-items:flex-start; }
+.dshpm-detailKey { flex:none; width:5.5em; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-detailValue { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+.dshpm-tags { display:flex; gap:4px; flex-wrap:wrap; }
+/* 风险红线：用 warn 色描边而不是填充——它是提示，不是错误，也不该抢走「安装」按钮的注意力。
+   红线原文来自目录检测器（英文），不翻译、不改写：改写会让用户以为是我们自己验证过的。 */
+.dshpm-tag--warn { border-color:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-state-warn-primary,#f59e0b); }
+.dshpm-detailValue--muted { color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-detailHint { margin-top:4px; color:var(--dsw-alias-label-tertiary,#81858c); font-size:.86em; }
+.dshpm-cardMetaMuted { color:var(--dsw-alias-label-tertiary,#81858c); }
+/* 截图：小尺寸横向排布，点击在详情里看不全也没关系（链接可开原图）；
+   object-fit:cover 避免不同长宽比的图把行高撑乱。 */
+.dshpm-shots { display:flex; gap:6px; flex-wrap:wrap; }
+/* 截图缩略图：详情卡现在跨整行（用户反馈「展开太丑」后重做），宽度不再是 232px 窄列，
+   所以图可以放大。用 clamp 让它随面板宽度伸缩——窄面板不至于挤成一行两列，
+   宽面板也不必浪费空间只显示小图。16:10 是截图常见比例（GitHub README 截图多为 1280x800）。
+   object-fit:contain 而不是 cover：截图里是界面/图表，裁掉边缘会丢掉信息。 */
+.dshpm-shot { width:clamp(200px, 26vw, 320px); height:auto; aspect-ratio:16/10; object-fit:contain; box-sizing:border-box; border-radius:var(--dsw-radius-sm,8px); border:1px solid var(--dsw-alias-border-l1,#0000000a); background:var(--dsw-alias-bg-layer-2,#fff); }
+/* 对话框里缩略图要更小：框宽只有 760px，26vw 在宽屏上会算到 400px+，
+   三张图各占一行 16:10 的格子，把内容区撑到必须滚动（实测对话框高 743px）。
+   这里改为固定上限 180px：一行能放两三张，图也仍然看得清轮廓，点开还能全屏。
+   注意必须用双类 .dshpm-detailDialogBody .dshpm-shot 提高特异性 ——
+   单类会被上面的 .dshpm-shot 盖掉（这个坑 lightbox 的背景已经栽过一次）。
+   （注释里不写反引号：这段 CSS 在模板字符串里，反引号会提前结束字符串，
+    结果是 node --check 通过、但浏览器里报 detailDialogBody is not defined。） */
+.dshpm-detailDialogBody .dshpm-shot { width:180px; }
+/* 图还没加载完时 aspect-ratio 会占位成一块空白：给个中性底色+边框，看起来是"正在加载"
+   而不是"这里坏了"。加载完成后图本身就是内容。 */
+.dshpm-detailDialogBody .dshpm-shotBtn { flex:none; }
+/* 图加载失败时的降级格子：同一个尺寸，变成一个可点的说明——不留破图占位，
+   也不让详情区因为一张图挂掉就错位。 */
+.dshpm-shot--failed { display:flex; align-items:center; justify-content:center; padding:8px; text-align:center; font-size:.93em; line-height:1.3; color:var(--dsw-alias-label-secondary,#61666b); text-decoration:none; border-style:dashed; }
+.dshpm-shot--failed:hover { text-decoration:underline; }
+/* 缩略图现在是个按钮（点一下全屏看）：去掉按钮的默认外观，只保留图片本身的样子。
+   为什么要包一层按钮而不是给 <img> 加 onClick：img 不是可聚焦元素、键盘用户按不到，
+   也没有 role，读屏器不会说「这里可以点」。按钮保住了键盘与可访问名。 */
+.dshpm-shotBtn { display:inline-flex; padding:0; border:none; background:none; cursor:zoom-in; border-radius:var(--dsw-radius-sm,8px); }
+.dshpm-shotBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-shotBtn:hover .dshpm-shot { border-color:var(--dsw-alias-border-l2,#0000001a); }
+/* ── 截图全屏浮层 ──────────────────────────────────────────────────────
+   复用 .dshpm-modalLayer 的定位与层级（fixed / z-index:70 / 居中），这里只加宽与配色。
+
+   **选择器必须写成 .dshpm-modalLayer.dshpm-lightboxLayer（两个类）**，不能只写
+   .dshpm-lightboxLayer：后者与 .dshpm-modalLayer 特异性相同（都是 0,1,0），
+   而 .dshpm-modalLayer 的规则定义在后面 —— 于是它的 background（用 bg-overlay
+   那个令牌）会把我这里的深色**盖掉**。（注释里刻意不写完整的 var(...) 形式：
+   样式表里「同一令牌只允许一套回退值」那条检查会把注释里的写法也算进去。）
+   （注意：注释里不能写反引号 —— 这段 CSS 就在模板字符串里，反引号会提前结束字符串。）
+   实测症状（真浏览器）：浮层背景量到 rgb(233,236,242) 浅灰、不是 rgba(15,17,21,.82)，
+   浅色截图铺在浅灰底上，整屏看起来就是「一片白」。
+   提高特异性比「靠顺序」可靠：以后谁把规则挪个位置都不会再坏。
+
+   图用 contain + max-*:100%：全屏是为了**看清**，不是为了铺满——
+   cover 会把截图边缘裁掉，而截图里常常正是边界处的信息。
+   背景比普通弹窗更暗（.82 而不是 .42）：截图本身浅色居多，浅底会让人眼抓不住图。 */
+.dshpm-modalLayer.dshpm-lightboxLayer { background:rgba(15,17,21,.82); padding:20px; }
+.dshpm-lightbox { display:flex; flex-direction:column; gap:10px; box-sizing:border-box; max-width:min(1400px, 100%); max-height:100%; min-height:0; }
+.dshpm-lightboxImg { display:block; max-width:100%; max-height:calc(100vh - 96px); width:auto; height:auto; margin:0 auto; object-fit:contain;
+  border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-2,#fff); box-shadow:var(--dsw-elevation-prominent,0 0 0 .5px #00000029, 0 3px 8px 0 #0000000a, 0 0 20px 0 #0000000d); }
+.dshpm-lightboxBar { display:flex; align-items:center; gap:12px; justify-content:flex-end; box-sizing:border-box; padding:0 2px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.93em; }
+/* 浮层在深色遮罩上：这里的链接与关闭键要用浅色，否则在 .82 的黑底上几乎看不见。
+   注意不能只改 .dshpm-link 的全局色 —— 详情卡里那个链接还在白底上。 */
+.dshpm-lightboxLayer .dshpm-link { color:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-lightboxLayer .dshpm-iconBtn { color:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-lightboxLayer .dshpm-iconBtn:hover { background:rgba(255,255,255,.16); }
+.dshpm-tag { border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:999px; padding:1px 8px; font-size:.93em; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-code { display:block; box-sizing:border-box; width:100%; padding:6px 8px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-2,#fff); color:var(--dsw-alias-label-primary,#0f1115); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.93em; overflow-wrap:anywhere; }
+.dshpm-link { color:var(--dsw-alias-brand-primary,#4176e6); text-decoration:none; display:inline-flex; align-items:center; gap:4px; }
+.dshpm-link:hover { text-decoration:underline; }
+.dshpm-btn { display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-primary,#0f1115); font:inherit; font-size:.86em; padding:4px 10px; cursor:pointer; }
+.dshpm-btn:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
+.dshpm-btn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-btn:disabled { opacity:.5; cursor:not-allowed; }
+.dshpm-btn--primary { border-color:transparent; background:var(--dsw-alias-button-primary-fill,#0f1115); color:var(--dsw-alias-label-primary-foreground,#fff); }
+.dshpm-btn--primary:hover:not(:disabled) { background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-button-primary-dimmed,#43454a)); }
+.dshpm-btn--danger { border-color:var(--dsw-alias-state-error-primary,#ec1313); color:var(--dsw-alias-state-error-primary,#ec1313); background:transparent; }
+.dshpm-btn--quiet { border-color:transparent; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-badge { border-radius:999px; padding:1px 7px; font-size:.71em; border:1px solid var(--dsw-alias-border-l1,#0000000a); color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-badge--success { color:var(--dsw-alias-state-success-primary,#22c55e); border-color:var(--dsw-alias-state-success-primary,#22c55e); }
+.dshpm-badge--warn { color:var(--dsw-alias-state-warn-primary,#f59e0b); border-color:var(--dsw-alias-state-warn-primary,#f59e0b); }
+.dshpm-badge--error { color:var(--dsw-alias-state-error-primary,#ec1313); border-color:var(--dsw-alias-state-error-primary,#ec1313); }
+/* ── 回执气泡（Android toast 那种）：position:fixed 悬在视口**底部居中**，不占文档流——
+   出现或消失都不推动布局，也不用滚动才看得见。旧版是页内提示条：挤在头部下面一格，
+   还得靠根节点滚到那一页才看得见。kind 仍用 data-kind 表达，图标配色不变。 */
+.dshpm-notice { position:fixed; left:0; right:0; bottom:24px; z-index:60; display:flex; align-items:flex-start; gap:8px; box-sizing:border-box; width:fit-content; max-width:min(560px, calc(100vw - 32px)); margin:0 auto; padding:10px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left-width:3px; border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-2,#fff); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); box-shadow:var(--dsw-elevation-panel,0 0 0 .5px #00000029, 0 3px 8px 0 #00000008, 0 0 16px 0 #00000005); font-size:.86em; line-height:1.5; transition:opacity .2s ease, transform .2s ease; }
+/* 退场：先沉下去再卸载（由 data-open 翻转触发，200ms 后组件才真正消失）。 */
+.dshpm-notice[data-open="false"] { opacity:0; transform:translateY(10px) scale(.97); }
+.dshpm-notice[data-kind="success"] { border-left-color:var(--dsw-alias-state-success-primary,#22c55e); }
+.dshpm-notice[data-kind="warn"] { border-left-color:var(--dsw-alias-state-warn-primary,#f59e0b); }
+.dshpm-notice[data-kind="error"] { border-left-color:var(--dsw-alias-state-error-primary,#ec1313); }
+.dshpm-notice[data-kind="info"] { border-left-color:var(--dsw-alias-state-idle-primary,#d4d4d4); }
+.dshpm-noticeIcon { flex:none; display:inline-flex; margin-top:1px; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-notice[data-kind="success"] .dshpm-noticeIcon { color:var(--dsw-alias-state-success-primary,#22c55e); }
+.dshpm-notice[data-kind="warn"] .dshpm-noticeIcon { color:var(--dsw-alias-state-warn-primary,#f59e0b); }
+.dshpm-notice[data-kind="error"] .dshpm-noticeIcon { color:var(--dsw-alias-state-error-primary,#ec1313); }
+.dshpm-noticeBody { flex:1 1 auto; min-width:0; }
+.dshpm-noticeTitle { font-weight:600; }
+.dshpm-banner { display:flex; flex-direction:column; gap:6px; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left-width:3px; border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); font-size:.86em; }
+.dshpm-banner[data-kind="warn"] { border-left-color:var(--dsw-alias-state-warn-primary,#f59e0b); }
+.dshpm-banner[data-kind="error"] { border-left-color:var(--dsw-alias-state-error-primary,#ec1313); }
+.dshpm-banner[data-kind="info"] { border-left-color:var(--dsw-alias-state-idle-primary,#d4d4d4); }
+.dshpm-bannerActions { display:flex; gap:6px; flex-wrap:wrap; }
+/* ── 重启询问弹窗（v1.2.0）：装完之后主动问一次「立即重启 / 稍后重启」。
+   fixed 覆盖层，不进文档流——**刻意不放在 .dshpm-root 里面**（用 Fragment 挂成兄弟节点），
+   否则它会成为 .dshpm-root 的直接子项，撞上 e2e [8]「任何直接子项都不得被压扁」那条几何断言。 */
+.dshpm-modalLayer { position:fixed; inset:0; z-index:70; display:flex; align-items:center; justify-content:center; box-sizing:border-box; padding:20px; background:var(--dsw-alias-bg-overlay,rgba(15,17,21,.42)); }
+.dshpm-modalCard { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:min(440px, 100%); max-height:calc(100vh - 40px); overflow:auto; padding:16px 18px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-panel,28px); background:var(--dsw-alias-bg-layer-2,#fff); box-shadow:var(--dsw-elevation-prominent,0 0 0 .5px #00000029, 0 3px 8px 0 #0000000a, 0 0 20px 0 #0000000d); font-size:.93em; }
+.dshpm-modalTitle { font-weight:600; font-size:1.02em; }
+.dshpm-modalBody { color:var(--dsw-alias-label-secondary,#61666b); line-height:1.55; overflow-wrap:anywhere; }
+.dshpm-modalNames { color:var(--dsw-alias-label-primary,#0f1115); font-weight:600; }
+.dshpm-modalActions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+.dshpm-modalHint { font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); line-height:1.5; }
+.dshpm-modalState { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-error { display:flex; flex-direction:column; gap:6px; box-sizing:border-box; padding:12px; border:1px solid var(--dsw-alias-state-error-primary,#ec1313); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-errorTitle { font-weight:600; color:var(--dsw-alias-state-error-primary,#ec1313); }
+.dshpm-errorBody { display:flex; flex-direction:column; gap:4px; font-size:.86em; }
+.dshpm-errorLine { display:flex; gap:8px; align-items:flex-start; }
+.dshpm-errorKey { flex:none; width:5.5em; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-errorCode { flex:1 1 auto; min-width:0; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; overflow-wrap:anywhere; }
+.dshpm-empty { display:flex; flex-direction:column; align-items:flex-start; gap:6px; padding:20px 16px; border:1px dashed var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); }
+.dshpm-emptyTitle { font-weight:600; }
+.dshpm-emptyBody { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; max-width:52em; }
+.dshpm-loading { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
+.dshpm-skeletonGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:12px; }
+.dshpm-skeleton { height:104px; border-radius:var(--dsw-radius-lg,16px); background:linear-gradient(90deg,var(--dsw-alias-bg-skeleton,#0000000a),var(--dsw-alias-interactive-bg-hover,#2631480f),var(--dsw-alias-bg-skeleton,#0000000a)); background-size:200% 100%; animation:dshpm-shimmer .18s linear infinite; }
+/* 列表底栏：**摘要与翻页器凑成一组、整体靠右**。
+   用户要求（两次，方向一致）：
+     · 第一次：「摘要要放在上下页那个位置，上下页放右边」；
+     · 第二次：「和分页器放一起吧，不然不直观地看到当前在第几页」——
+       即页码要**紧挨着**翻页按钮，眼睛不用在整行两端来回找。
+   所以是 justify-content:flex-end（整组靠右）+ 摘要紧跟分页器，
+   而不是 space-between（那会把摘要甩到最左边，正是用户说「不直观」的原因）。
+
+   注意 .dshpm-pager **不能**再带 margin-left:auto：那会把剩余空间全吸到分页器左边、
+   把摘要顶回行首，等于又变回 space-between 的效果（改这条时踩过）。
+
+   padding-right 是为了让开右下角那个固定的「回到顶部」圆钮（实测数据）：
+   圆钮 right:18px + 宽 38px → 左边缘在视口右侧 56px 处；而底栏内容右边缘原来只在
+   32px 处（.dshpm-root 的 padding-right）——两者横向重叠 24px，圆钮会压住
+   「下一页」的右侧。这里补 40px，让内容右边缘落到 72px ≥ 56px 且留 8px 间隙。
+   之所以放在底栏而不是让圆钮躲开：圆钮的位置是产品要的（右下角），
+   而底栏右侧本来就没有内容，让出空位不牺牲任何东西。 */
+.dshpm-listFooter { display:flex; align-items:center; justify-content:flex-end; gap:8px 12px; flex-wrap:wrap; padding-top:4px; padding-right:40px; }
+.dshpm-listSummary { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; min-width:0; }
+.dshpm-pager { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding-top:4px; }
+.dshpm-listFooter .dshpm-pager { padding-top:0; }
+.dshpm-installed { display:flex; flex-direction:column; gap:12px; }
+/* 页签内容的统一外壳（用户报「三个切换页面高度不对齐」）：三个页面共用同一套间距与起点，
+   切页签时页面高度一致、内容从同一处开始，不再一跳一跳。
+   页面级间距统一成一个单位 12px：外壳 gap、.dshpm-root 的 gap、各页内容容器的 gap 都是 12
+   （卡片/列表行**内部**仍是 8，那是块内间距，不是页面节距）。新增页面见 MARKET_TABS 与
+   MARKET_PANES：渲染处查表后自动套上这个外壳，不需要再写一遍布局。
+   flex:1 0 auto —— 覆盖上面「.dshpm-root > *」那条的 0 0 auto：内容短时页面撑满可视区（几页等高），
+   内容长时按内容高度、由面板根自己滚动。收缩权仍是 0，所以任何区块都不会被压扁（§12.12）。 */
+.dshpm-root > .dshpm-page { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; flex:1 0 auto; width:100%; }
+.dshpm-row { display:flex; flex-direction:column; gap:8px; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-rowHead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.dshpm-rowMain { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1 1 220px; }
+.dshpm-rowName { font-weight:600; overflow-wrap:anywhere; }
+.dshpm-rowVersion { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
+.dshpm-rowDesc { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; overflow-wrap:anywhere; }
+.dshpm-rowMeta { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
+.dshpm-rowError { color:var(--dsw-alias-state-error-primary,#ec1313); font-size:.86em; }
+.dshpm-rowActions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.dshpm-rowLayout { display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
+.dshpm-switch { position:relative; flex:none; width:34px; height:18px; padding:0; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:999px; background:var(--dsw-alias-state-idle-primary,#d4d4d4); cursor:pointer; }
+.dshpm-switch::after { content:""; position:absolute; top:1px; left:1px; width:14px; height:14px; border-radius:50%; background:#fff; transition:transform .16s ease; }
+.dshpm-switch[aria-checked="true"] { background:var(--dsw-alias-state-success-primary,#22c55e); }
+.dshpm-switch[aria-checked="true"]::after { transform:translateX(16px); }
+.dshpm-switch:disabled { opacity:.5; cursor:not-allowed; }
+.dshpm-switch:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+/* ── 头部两个按钮：更新插件（带计数角标）与市场自更新 ── */
+.dshpm-headerActions { flex-wrap:wrap; justify-content:flex-end; }
+.dshpm-btn--attention { border-color:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-state-warn-primary,#f59e0b); }
+.dshpm-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:2px; padding:0 4px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
+.dshpm-selfNote { display:flex; align-items:flex-start; gap:6px; margin-top:8px; padding:8px 10px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left:3px solid var(--dsw-alias-brand-primary,#4176e6); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; line-height:1.55; }
+.dshpm-selfNote svg { flex:none; margin-top:2px; }
+
+/* ── 可更新插件面板：就地展开，不遮挡列表、不制造第二个滚动容器 ── */
+/* 可更新页是**整页页签**，不再是会折叠的抽屉：所以这里不写 max-height / overflow:hidden——
+   那两样是为了「收起时高度归 0」，留着反而会把很长的更新列表裁掉（列表高 > 1600px 时）。 */
+.dshpm-updatesPanel { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; padding:14px 16px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
+/* 但作为**整页内容**（第三个页签）时它不应该是「页里的另一张卡片」：卡片自带的内边距会把这一页的
+   第一行文字往下推 12px，于是三个页签切来切去看上去就不齐（用户报的「高度不对齐」）。页面节距一律
+   交给统一外壳 .dshpm-page 负责，这里只保留结构。基类规则留着，便于将来别处复用这张卡片。 */
+.dshpm-updatesPage { padding:0; border:none; background:transparent; }
+.dshpm-drawerHead { display:flex; align-items:flex-start; gap:8px; }
+/* 可更新页页头右侧的两个按钮（检查更新状态机 / 插件市场更新），窄屏下换行到标题下面。 */
+.dshpm-updatesActions { flex:none; display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto; }
+.dshpm-drawerIcon { flex:none; display:inline-flex; margin-top:2px; color:var(--dsw-alias-brand-primary,#4176e6); }
+.dshpm-drawerHeading { flex:1 1 auto; min-width:0; }
+.dshpm-drawerTitle { font-weight:600; }
+.dshpm-drawerSubtitle { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
+.dshpm-drawerHint { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
+.dshpm-drawerBody { display:flex; flex-direction:column; gap:8px; }
+.dshpm-drawerList { display:flex; flex-direction:column; gap:8px; }
+.dshpm-drawerLoading { display:flex; align-items:center; gap:6px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
+.dshpm-drawerFoot { display:flex; gap:6px; justify-content:flex-end; }
+.dshpm-updateRow { display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-base,#fff); }
+.dshpm-updateMain { flex:1 1 240px; min-width:0; display:flex; flex-direction:column; gap:4px; }
+.dshpm-updateName { font-weight:600; overflow-wrap:anywhere; }
+.dshpm-updateVersions { display:flex; align-items:center; gap:6px; font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-versionFrom { text-decoration:line-through; opacity:.75; }
+.dshpm-versionTo { color:var(--dsw-alias-state-success-primary,#22c55e); font-weight:600; }
+/* 箭头此前只有类名没有样式（引入了类名却漏了规则），会继承整行的字号与颜色，
+   与两侧的版本号不一致。显式给它次要色 + 稍小字号。 */
+.dshpm-versionArrow { color:var(--dsw-alias-label-tertiary,#81858c); font-size:.93em; }
+/* 有旧数据但这次读取失败时的提示条：黄色、一行、带重试。 */
+.dshpm-staleNote { display:flex; align-items:center; gap:6px; box-sizing:border-box; padding:8px 10px; border:1px solid var(--dsw-alias-state-warn-primary,#f59e0b); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-state-warn-primary,#f59e0b); font-size:.86em; }
+.dshpm-staleNote .dshpm-btn { margin-left:auto; flex:none; }
+.dshpm-updateDesc { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; overflow-wrap:anywhere; }
+.dshpm-updateActions { flex:none; display:flex; align-items:center; gap:8px; }
+.dshpm-updateResult { display:flex; align-items:center; gap:6px; font-size:.86em; color:var(--dsw-alias-state-success-primary,#22c55e); }
+.dshpm-updateResult[data-ok="false"] { color:var(--dsw-alias-state-error-primary,#ec1313); }
+.dshpm-updateRow[data-busy="true"] { border-color:var(--dsw-alias-brand-primary,#4176e6); }
+.dshpm-updateRow[data-done="true"] { border-color:var(--dsw-alias-state-success-primary,#22c55e); }
+.dshpm-updateRow--ghost { height:62px; border-style:dashed; background:linear-gradient(90deg,var(--dsw-alias-bg-skeleton,#0000000a),var(--dsw-alias-interactive-bg-hover,#2631480f),var(--dsw-alias-bg-skeleton,#0000000a)); background-size:200% 100%; animation:dshpm-shimmer .18s linear infinite; }
+.dshpm-entryBadge { flex:none; margin-left:auto; display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 5px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
+.dshpm-entry[data-wide="false"] .dshpm-entryBadge { position:absolute; top:3px; right:3px; margin:0; min-width:14px; height:14px; padding:0 3px; font-size:.71em; }
+
+/* ───────────────────────────── 动效 ─────────────────────────────
+   三条原则，改这里之前先读：
+   1. 基础样式里绝不写 opacity:0——动画被关掉（prefers-reduced-motion）时元素必须直接可见；
+   2. 只动 transform / opacity / max-height，不动宽高与位置，避免列表重排抖动；
+   3. 升入类动画一律用 backwards 填充：用 forwards/both 会把 transform 钉在末帧，
+      卡片 hover 的 translateY 与按钮 active 的缩放就再也生效不了。 */
+.dshpm-entry { position:relative; transition:background-color .18s ease, transform .16s ease; }
+.dshpm-entry:active:not(:disabled) { transform:scale(.98); }
+.dshpm-entry[data-active="true"] .dshpm-entryIcon { animation:dshpm-pop .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-entryBadge { animation:dshpm-pop .18s cubic-bezier(.4,0,.2,1) backwards, dshpm-breathe 2.6s ease-in-out 3; }
+.dshpm-btn { transition:background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .18s ease, transform .12s ease; }
+.dshpm-btn:hover:not(:disabled) { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); }
+.dshpm-btn:active:not(:disabled) { transform:scale(.975); }
+.dshpm-btn--primary:hover:not(:disabled) { box-shadow:none; }
+.dshpm-btn--pulse { animation:dshpm-glow 1.9s ease-in-out 2; }
+.dshpm-card { transition:transform .18s cubic-bezier(.4,0,.2,1), box-shadow .2s ease, border-color .18s ease; animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-card:hover { transform:translateY(-2px); box-shadow:var(--dsw-shadow-lv2,0 4px 12px 0 #00000005, 0 2px 8px 0 #0000000a); border-color:var(--dsw-alias-border-l2,#0000001a); }
+.dshpm-row { transition:border-color .18s ease, box-shadow .2s ease; animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-row:hover { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); }
+.dshpm-updateRow { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; transition:border-color .18s ease, transform .16s ease, box-shadow .2s ease; }
+/* ghost（加载占位）必须用**更高特异性**压过上面那条 .dshpm-updateRow 的入场动画：
+   两条规则都是单类选择器（特异性 0,1,0）时，靠后的赢——下面那条 .dshpm-updateRow
+   会把 ghost 的 dshpm-shimmer 无限扫光覆盖成 dshpm-rise 一次性 0.26s 淡入，
+   于是两行骨架屏同时淡入一次就不动了，不再表示「正在加载」。
+   用双类选择器（0,2,0）把这条钉死，不依赖规则先后顺序。 */
+.dshpm-updateRow.dshpm-updateRow--ghost { animation:dshpm-shimmer .18s linear infinite; }
+.dshpm-updateRow:hover { transform:translateX(2px); }
+.dshpm-chip { transition:background-color .16s ease, color .16s ease, border-color .16s ease, transform .16s ease; }
+.dshpm-chip:hover { transform:translateY(-1px); }
+.dshpm-chip[data-active="true"] { animation:dshpm-pop .18s ease-out backwards; }
+.dshpm-tabs { position:relative; }
+.dshpm-tab { position:relative; border-bottom-color:transparent; transition:color .18s ease; }
+/* 两个页签的底线用同一个 transform 时长反向缩放：视觉上就是从一边滑到另一边。 */
+.dshpm-tab[data-active="true"] { border-bottom-color:transparent; }
+.dshpm-tab::after { content:""; position:absolute; left:10px; right:10px; bottom:0; height:2px; border-radius:2px; background:var(--dsw-alias-brand-primary,#4176e6); transform:scaleX(0); transform-origin:right center; transition:transform .18s cubic-bezier(.4,0,.2,1); }
+.dshpm-tab[data-active="true"]::after { transform:scaleX(1); transform-origin:left center; }
+.dshpm-notice { animation:dshpm-toastin .18s cubic-bezier(.4,0,.2,1) backwards; }
+/* 安装队列条（v1.3.5）：常驻状态，不是一次性回执——所以不用 toast 的定位与自动消失。 */
+.dshpm-queue { display:flex; align-items:flex-start; gap:8px; margin:0 0 10px; padding:9px 12px; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left-width:3px; border-left-color:var(--dsw-alias-brand-primary); border-radius:var(--dsw-radius-md,10px); background:var(--dsw-alias-bg-layer-1,#fff); font-size:.86em; line-height:1.45; }
+.dshpm-queueIcon { display:flex; align-items:center; flex:0 0 auto; margin-top:2px; color:var(--dsw-alias-brand-primary); }
+.dshpm-queueBody { flex:1 1 auto; min-width:0; }
+.dshpm-queueTitle { color:var(--dsw-alias-label-primary,#0f1115); font-weight:600; overflow-wrap:anywhere; }
+.dshpm-queueRows { display:flex; flex-direction:column; gap:2px; margin-top:4px; }
+.dshpm-queueRow { display:flex; align-items:center; gap:8px; justify-content:flex-end; }
+.dshpm-queueState { color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-queueCancel { padding:1px 8px; font-size:.93em; }
+/* 弹窗：遮罩淡入 + 卡片升起。两者都用 backwards（用 forwards 会把 transform 钉死在末帧，
+   之后 hover/位移类样式就再也动不了——门禁有断言盯着这条）。 */
+.dshpm-modalLayer { animation:dshpm-fade .18s ease backwards; }
+.dshpm-modalCard { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-banner { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-detail { animation:dshpm-expand .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-empty { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-grid, .dshpm-installed, .dshpm-drawerList { animation:dshpm-fade .18s ease backwards; }
+.dshpm-badge { transition:color .18s ease, border-color .18s ease; }
+.dshpm-badge--warn { animation:dshpm-breathe 2.8s ease-in-out 2; }
+.dshpm-search { transition:border-color .18s ease, box-shadow .2s ease; }
+.dshpm-search:focus-within { box-shadow:var(--dsw-elevation-stroke,0 0 0 .5px #00000029); }
+.dshpm-select { transition:border-color .18s ease; }
+.dshpm-tag { transition:background-color .16s ease; }
+.dshpm-switch { transition:background-color .2s ease; }
+.dshpm-count[data-pop="true"] { animation:dshpm-pop .18s cubic-bezier(.4,0,.2,1) backwards, dshpm-breathe 2.6s ease-in-out 3; }
+.dshpm-updatesPage { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-skeleton { animation:dshpm-shimmer .18s linear infinite; }
+/* overflow 只为那条倒计时线服务（线贴底、要被圆角裁掉）。定位写在上面的基础规则里：fixed。
+   注意别再给它写 position:relative——后面的规则会盖掉 fixed，气泡就掉回文档流里了。 */
+.dshpm-notice { overflow:hidden; }
+.dshpm-noticeTimer { position:absolute; left:0; right:0; bottom:0; height:2px; background:currentColor; opacity:.3; transform-origin:left center; animation:dshpm-countdown 4.6s linear forwards; }
+@keyframes dshpm-countdown { from { transform:scaleX(1); } to { transform:scaleX(0); } }
+@keyframes dshpm-shimmer { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
+@keyframes dshpm-spin { 0% { transform:rotate(0deg); } 100% { transform:rotate(360deg); } }
+@keyframes dshpm-slide { 0% { transform:translateX(-100%); } 100% { transform:translateX(300%); } }
+@keyframes dshpm-rise { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:none; } }
+@keyframes dshpm-fade { from { opacity:0; } to { opacity:1; } }
+@keyframes dshpm-expand { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+@keyframes dshpm-slidein { from { opacity:0; transform:translateX(14px); } to { opacity:1; transform:none; } }
+@keyframes dshpm-toastin { from { opacity:0; transform:translateY(16px) scale(.96); } to { opacity:1; transform:none; } }
+@keyframes dshpm-pop { 0% { transform:scale(.82); } 60% { transform:scale(1.06); } 100% { transform:scale(1); } }
+@keyframes dshpm-breathe { 0%, 100% { opacity:1; } 50% { opacity:.62; } }
+@keyframes dshpm-glow { 0%, 100% { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); } 50% { box-shadow:var(--dsw-elevation-soft,0 0 0 .5px #00000029, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008); } }
+
+/* ── 回到顶部（右下角悬浮）────────────────────────────────────────────────
+   用户要求：右下角悬浮、**不要影响可用的交互系统**。三条约束都落在这里：
+   1) position:fixed 相对视口。面板一直延伸到视口右边（实测侧栏占 0–280px、
+      面板从 280 起），所以 fixed 到右下角落在面板内，不会压到左侧栏的入口；
+   2) z-index **低于**通知条(60)与弹层(70)：气泡或弹窗出现时，它不会盖住它们，
+      这是「不影响交互」最要紧的一条——回顶按钮只是便利，绝不能挡住必须点的东西；
+   3) 基础样式不写 opacity/visibility 的隐藏，reduced-motion 下也必须可见可点。
+   另外列表底栏留了 padding-right（见 .dshpm-listFooter），避免它压住右下角的
+   「下一页」——那条由 e2e 的真实命中测试钉着，不是靠这句注释保证。 */
+.dshpm-top { position:fixed; right:18px; bottom:18px; z-index:55; display:flex; }
+.dshpm-topBtn { width:38px; height:38px; padding:0; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:999px; background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-secondary,#61666b); box-shadow:var(--dsw-elevation-soft,0 0 0 .5px #00000029, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008); cursor:pointer; transition:background .16s ease, color .16s ease; }
+.dshpm-topBtn:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); color:var(--dsw-alias-label-primary,#0f1115); }
+.dshpm-topBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+
+/* ── 崩溃恢复卡 ──────────────────────────────────────────────────────────
+   宿主自己的崩溃面（div[data-slot-error]）无文案无样式；这是我们的替代品，
+   必须自己带样式，且要在侧栏窄条（--compact）和主面板两种宽度下都能用。
+   translate:no 落在元素属性上，这里只负责长得像个能自救的东西。 */
+.dshpm-crashSlot { display:contents; }
+.dshpm-crash { display:flex; flex-direction:column; gap:12px; box-sizing:border-box;
+  padding:14px; border:1px solid var(--dsw-alias-border-l1,#0000000a);
+  border-left-width:3px; border-left-color:var(--dsw-alias-state-error-primary,#ec1313);
+  border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff);
+  font-size:.93em; line-height:1.55; min-width:0; }
+.dshpm-crash--compact { padding:8px 10px; gap:6px; font-size:.86em; border-radius:var(--dsw-radius-md,12px); }
+.dshpm-crashTitle { font-weight:600; color:var(--dsw-alias-label-primary,#0f1115); }
+.dshpm-crashHint { color:var(--dsw-alias-label-secondary,#61666b); overflow-wrap:anywhere; }
+.dshpm-crashActions { display:flex; gap:8px; flex-wrap:wrap; }
+.dshpm-crash--compact .dshpm-crashActions { gap:6px; }
+.dshpm-crashDetails { font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-crashSummary { cursor:pointer; }
+.dshpm-crashPre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word;
+  max-height:220px; overflow:auto; font-size:.93em;
+  padding:8px 10px; border-radius:var(--dsw-radius-sm,8px);
+  background:var(--dsw-alias-bg-layer-2,#fff); }
+
+.dshpm-spinner { animation:dshpm-spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  /* 动效是装饰：关掉之后每个元素都必须按最终位置、完全可见地渲染。 */
+  .dshpm-root *, .dshpm-root *::before, .dshpm-root *::after,
+  /* 弹窗**不在** .dshpm-root 里（见 .dshpm-modalLayer 的注释），所以必须单独列出来——
+     漏掉它就会变成「关掉动效后弹窗还带着入场动画」，而 e2e 正好在 reduce 下量动画名。 */
+  .dshpm-modalLayer, .dshpm-modalLayer *, .dshpm-modalLayer *::before, .dshpm-modalLayer *::after,
+  .dshpm-entry, .dshpm-entry * { animation:none !important; transition:none !important; }
+}
+`;
+
 window.__ModuleLoader__.load({
   id: "deepseek-harness-market",
   factory: (require) => {
@@ -170,6 +637,13 @@ window.__ModuleLoader__.load({
         "jobs.active": "正在装 {count} 个：{names}",
         "jobs.running": "安装中",
         "jobs.runningFor": "安装中 {seconds}s",
+        "jobs.phase.checking": "预检版本与兼容性",
+        "jobs.phase.removing": "卸载旧版（不可中断）",
+        "jobs.phase.installing": "安装新版",
+        "jobs.phase.restoring": "正在回装旧版（不可中断）",
+        "jobs.cancelLockedHint": "正在替换或恢复插件文件，为保证依赖完整不可中断",
+        "jobs.cancelling": "取消中…",
+        "notice.installCancelLocked": "正在替换或恢复插件文件，为保证依赖完整不可中断，请等这一步完成。",
         "jobs.queuedHint": "排队中（宿主一次只装一个，前一个装完就轮到它）",
         "jobs.cancel": "取消",
         "notice.installCancelTooLate": "已经开始写文件了，停不下来；等它装完再去「已安装」页看结果。",
@@ -190,6 +664,11 @@ window.__ModuleLoader__.load({
         "notice.buildsStillPending": "构建脚本仍未获批准：{builds}。确认条已重新出现，请再点一次「允许并安装」；仍不行就编辑 profile 的 pnpm-workspace.yaml，在 allowBuilds 里把这些包设为 true。",
         "notice.buildsApproved": "已批准构建脚本，正在继续安装 {name}",
         "notice.selfUpdateFailed": "插件市场更新失败（目标 v{version}）。没有改动已生效；稍后重试，或在终端按 Release 页面的命令升级。",
+        "notice.selfUpdateRestored": "插件市场更新未生效，已自动回装旧版本（目标 v{version}）。",
+        "notice.selfUpdateRestoreFailed": "插件市场更新未生效，且旧版本自动恢复失败；请在终端执行 dsh plugin add deepseek-harness-market@<旧版本>。",
+        "notice.selfUpdatePendingBuilds": "插件市场更新需要先批准构建脚本：{builds}。",
+        "pending.selfTitle": "插件市场自更新需要执行构建脚本",
+        "pending.selfApprove": "允许并更新市场",
         "notice.selfUpdateCancelled": "插件市场更新已取消（目标 v{version}）。",
         "error.label.what": "发生了什么",
         "error.label.why": "为什么",
@@ -565,6 +1044,13 @@ window.__ModuleLoader__.load({
         "jobs.active": "Installing {count}: {names}",
         "jobs.running": "installing",
         "jobs.runningFor": "installing {seconds}s",
+        "jobs.phase.checking": "Checking version and compatibility",
+        "jobs.phase.removing": "Removing old version (cannot interrupt)",
+        "jobs.phase.installing": "Installing new version",
+        "jobs.phase.restoring": "Restoring previous version (cannot interrupt)",
+        "jobs.cancelLockedHint": "Replacing or restoring plugin files; cannot interrupt to keep dependencies intact",
+        "jobs.cancelling": "Cancelling…",
+        "notice.installCancelLocked": "Plugin files are being replaced or restored and cannot be interrupted; wait for this step to finish.",
         "jobs.queuedHint": "queued (the host installs one at a time; this starts when the previous finishes)",
         "jobs.cancel": "Cancel",
         "notice.installCancelTooLate": "It already started writing files and cannot be stopped; check the Installed tab once it finishes.",
@@ -586,6 +1072,11 @@ window.__ModuleLoader__.load({
         "notice.buildsStillPending": "Install scripts remain unapproved: {builds}. The approval banner is back — click \"Allow and install\" once more; if it still fails, set these packages to true under allowBuilds in the profile's pnpm-workspace.yaml.",
         "notice.buildsApproved": "Build scripts approved; continuing the install of {name}",
         "notice.selfUpdateFailed": "The plugin market update failed (target v{version}). Nothing took effect; retry later, or upgrade in a terminal with the command from the release page.",
+        "notice.selfUpdateRestored": "The plugin market update did not take effect; the previous version was restored (target v{version}).",
+        "notice.selfUpdateRestoreFailed": "The plugin market update failed and restoring the previous version also failed; run dsh plugin add deepseek-harness-market@<old-version> in a terminal.",
+        "notice.selfUpdatePendingBuilds": "The plugin market update needs install script approval first: {builds}.",
+        "pending.selfTitle": "The plugin market self-update needs install scripts",
+        "pending.selfApprove": "Allow and update the market",
         "notice.selfUpdateCancelled": "The plugin market update was cancelled (target v{version}).",
         "error.label.what": "What happened",
         "error.label.why": "Why",
@@ -1059,6 +1550,24 @@ window.__ModuleLoader__.load({
       parts.push(encodeURIComponent(sanitizeUrlText(key)) + "=" + encodeURIComponent(sanitizeUrlText(value)));
     }
 
+    /**
+     * OPT-3：合并并发的 /install-jobs 请求。
+     * 多个 awaitJob 轮询器与顶部队列条的 trackJobs 可能在同一时刻各发一次 GET；
+     * 把在飞的那一个 Promise 共享出去，N 路并发只产生一次 HTTP。
+     */
+    function fetchInstallJobsShared(api) {
+      if (fetchInstallJobsShared.inflight) return fetchInstallJobsShared.inflight;
+      var pending = Promise.resolve().then(function () { return api.installJobs(); });
+      fetchInstallJobsShared.inflight = pending.then(function (value) {
+        fetchInstallJobsShared.inflight = null;
+        return value;
+      }, function (error) {
+        fetchInstallJobsShared.inflight = null;
+        throw error;
+      });
+      return fetchInstallJobsShared.inflight;
+    }
+
     function requestJSON(path, options) {
       var opts = options || {};
       if (typeof fetch !== "function") {
@@ -1165,8 +1674,8 @@ window.__ModuleLoader__.load({
       selfUpdate: function (force, signal) {
         return requestJSON("/self-update" + (force ? "?force=1" : ""), { signal: signal });
       },
-      applySelfUpdate: function () {
-        return requestJSON("/self-update", { method: "POST", body: {} });
+      applySelfUpdate: function (body) {
+        return requestJSON("/self-update", { method: "POST", body: body || {} });
       },
       restart: function () {
         return requestJSON("/restart", { method: "POST", body: {} });
@@ -1215,7 +1724,8 @@ window.__ModuleLoader__.load({
       "operation-error": true,
       "stale-approval": true,
       "stop-profile": true,
-      "unknown-plugin": true
+      "unknown-plugin": true,
+      "unexpected-package": true
     };
 
     /**
@@ -1641,518 +2151,22 @@ function errorCopy(error) {
     }
 
     // ───────────────────────────── 样式 ─────────────────────────────
-    var STYLES = `
-.dshpm-entry { display:flex; align-items:center; gap:8px; margin:0 2px; min-height:36px; padding:7px 8px; box-sizing:border-box; border:none; border-radius:var(--dsw-radius-md,12px); background:transparent; color:var(--dsw-alias-label-primary,#0f1115); font:inherit; line-height:22px; text-align:left; cursor:pointer; flex:1 1 100%; min-width:0; }
-.dshpm-entry:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
-.dshpm-entry[data-active="true"] { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
-.dshpm-entry:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-entry:disabled { opacity:.55; cursor:not-allowed; }
-.dshpm-entry[data-wide="false"] { flex:none; width:36px; height:36px; min-height:36px; padding:0; justify-content:center; }
-/*
- * 侧栏图标格（v1.4.8：角标位置修正）
- *
- * 官方把我们的组件放进 span.panelGlyph 里，那一格只占图标大小。
- * **不能让我们的根节点 width/height:100%**——那会把 position:relative 的定位框
- * 撑成整个按钮（官方行 36px 高、宽度是整行），角标就跑到整行最右上角，
- * 压住图标甚至跑到行的边界外（用户截图就是这个）。
- *
- * 正确做法：根节点只包住图标（inline-flex，自然尺寸），
- * 角标相对这个**图标盒**绝对定位，于是角标贴在图标右上角。
- *
- * 注意：STYLES 是一个模板字符串，**这个块里绝对不能出现反引号**——
- * 写了会把模板提前终止、整个样式表损坏（v1.4.8 自己踩过一次，测试立刻报语法错）。
- */
-.dshpm-panelGlyph { position:relative; display:inline-flex; align-items:center; justify-content:center; color:inherit; }
-.dshpm-panelBadge {
-  position:absolute;
-  /* 贴图标右上角：往上、往右各让 1/3 个字号，视觉上压在图标拐角，但不遮住图形主体。 */
-  top:-5px; right:-7px;
-  display:inline-flex; align-items:center; justify-content:center;
-  min-width:14px; height:14px; padding:0 3px;
-  border-radius:999px;
-  /* 角标要能从图标笔画里分离出来：用 outline 做一圈"与行底同色"的描边，
-     而不是 box-shadow —— 样式门禁要求阴影一律走官方海拔令牌，描边不属于阴影。 */
-  outline:1.5px solid var(--dsw-alias-bg-layer-1,#fff);
-  background:var(--dsw-alias-state-warn-primary,#f59e0b);
-  color:var(--dsw-alias-label-primary-foreground,#fff);
-  font-size:.71em; font-weight:600; line-height:1;
-  /* 角标不是文字流的一部分，别让它参与行高计算。 */
-  pointer-events:none;
-}
-/* 收起态（窄栏只有图标）：官方那一格更小，角标再收一点，免得压到相邻行。
-   选择器只认我们自己的根节点，不依赖官方类名（它可能改名）。 */
-.dshpm-panelGlyph[data-compact="true"] .dshpm-panelBadge { top:-4px; right:-5px; min-width:12px; height:12px; padding:0 2px; }
-.dshpm-entryIcon { flex:none; display:inline-flex; align-items:center; justify-content:center; }
-.dshpm-entryLabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.dshpm-root { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:16px clamp(16px,3vw,32px) 32px; color:var(--dsw-alias-label-primary,#0f1115); background:var(--dsw-alias-bg-base,#fff); }
-/* 面板根是「定高 + 可滚动」的 flex 列，直接子项默认 flex-shrink:1；而 flex 项一旦带非 visible 的
-   overflow，它的**自动最小尺寸就变成 0**——于是全部溢出量都压到它身上，文字被裁成一条。真实截图
-   就是这样：当年的页内通知条自然高度 36px，实际只渲染 16px，提示只剩半行。正确行为是「根本身滚动」，
-   所以直接子项一律不参与收缩。最小复现与实测数据见 verify/REPORT.md §12.12。
-   （通知条已改成 position:fixed 的悬浮气泡，不再参与文档流，也就压不到它了；这条规则仍然管着
-   横幅、页签、网格这些可能带 overflow 的区块。） */
-.dshpm-root > * { flex:0 0 auto; }
-.dshpm-header { display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap; }
-.dshpm-headerMain { flex:1 1 240px; min-width:0; }
-.dshpm-title { margin:0; font-size:1.1em; font-weight:600; }
-.dshpm-subtitle { margin-top:2px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-headerActions { display:flex; align-items:center; gap:8px; flex:none; }
-/* 页签栏高度是**固定**的：按钮统一 min-height/行高与内边距，带角标（可更新页）和不带角标的
-   页签一样高——后续新增页面加角标、加图标都不会把这一行撑高，三个页面永远从同一处开始。 */
-.dshpm-tabs { display:flex; align-items:stretch; gap:4px; border-bottom:1px solid var(--dsw-alias-border-l1,#0000000a); }
-.dshpm-tab { display:inline-flex; align-items:center; gap:4px; box-sizing:border-box; min-height:32px; border:none; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); font:inherit; font-size:.93em; line-height:20px; padding:6px 10px; cursor:pointer; border-bottom:2px solid transparent; }
-.dshpm-tab[data-active="true"] { color:var(--dsw-alias-label-primary,#0f1115); border-bottom-color:var(--dsw-alias-brand-primary,#4176e6); }
-.dshpm-tab:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.dshpm-search { display:flex; align-items:center; gap:6px; flex:1 1 220px; min-width:180px; padding:5px 8px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); }
-.dshpm-search:focus-within { border-color:var(--dsw-alias-brand-primary,#4176e6); }
-.dshpm-searchIcon { flex:none; display:inline-flex; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-input { flex:1 1 auto; min-width:0; border:none; outline:none; background:transparent; color:inherit; font:inherit; font-size:.93em; }
-/* 搜索框只留我们自己那颗清除键：input[type=search] 聚焦且有值时 Chromium 会再画一颗原生 ✕
-   （按 accent-color 上色），与 .dshpm-search 里那颗并排——用户截图里的「两个清除键」。
-   实测（headless Edge 聚焦态截图对比）：appearance 与 display 任一都能让它消失，两个都写最稳。 */
-.dshpm-input::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; display:none; }
-.dshpm-select { border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:inherit; font:inherit; font-size:.86em; padding:5px 6px; }
-.dshpm-iconBtn { flex:none; display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:none; border-radius:var(--dsw-radius-md,12px); background:transparent; color:var(--dsw-alias-label-secondary,#61666b); cursor:pointer; }
-.dshpm-iconBtn:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
-.dshpm-iconBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-chips { display:flex; gap:6px; flex-wrap:wrap; }
-.dshpm-chip { border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:999px; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); font:inherit; font-size:.86em; padding:3px 10px; cursor:pointer; }
-.dshpm-chip:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
-.dshpm-chip[data-active="true"] { border-color:var(--dsw-alias-brand-primary,#4176e6); color:var(--dsw-alias-brand-primary,#4176e6); }
-.dshpm-chip:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-summary { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:12px; }
-.dshpm-card { display:flex; flex-direction:column; gap:8px; box-sizing:border-box; padding:14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
-.dshpm-cardHead { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; }
-.dshpm-cardName { margin:0; font-size:.93em; font-weight:600; overflow-wrap:anywhere; }
-.dshpm-cardOwner { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
-.dshpm-cardDesc { margin:0; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; line-height:1.5; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.dshpm-cardMeta { display:flex; align-items:center; gap:12px; flex-wrap:wrap; color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
-.dshpm-cardActions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:auto; }
-.dshpm-detail { display:flex; flex-direction:column; gap:8px; padding-top:8px; border-top:1px solid var(--dsw-alias-border-l1,#0000000a); font-size:.86em; }
-/* ── 详情对话框（用户要求：弹出对话框，参照会话清理的「确认删除」框）──────────
-   演进史（别再退回前两版）：
-     ① 内嵌在卡片里 → 被塞进 232px 网格窄列，截图/红线长句挤成一坨、整行被撑高（「展开太丑」）
-     ② 跨整行独立卡片 → 宽度够用了，但它在**文档流**里，展开会把下面内容整体顶下去，
-        用户视线要跟着滚，关掉又跳回来
-     ③ 现在：居中对话框 → 浮在页面上，列表位置完全不动，进出都不丢上下文
 
-   形态照 dsh-dialogue-cleanup 的确认框：标题行（名字 + @owner + ×）、可滚动内容区、
-   底部操作行。不用原生 <dialog>、不 portal 到 body —— 理由见 PluginDetailDialog 的注释。
-
-   position:fixed 与 z-index 由 .dshpm-modalLayer 提供（既有层级约定：
-   回顶 55 < 通知条 60 < 弹层 70）。这里只负责「对话框这一块」的尺寸与内部布局。
-   （注释里不写反引号：这段 CSS 在模板字符串里，反引号会提前结束字符串。） */
-/* 详情内容比重启弹窗宽得多（截图一排、键值成对），所以要覆写 modalCard 的 width。
-   用双类提高特异性：单类会因为 .dshpm-modalCard 定义在后面而被盖掉（lightbox 栽过这次）。 */
-.dshpm-modalCard.dshpm-detailDialog { width:min(760px, 100%); max-height:min(84vh, 100%); padding:0; gap:0; overflow:hidden; }
-.dshpm-detailDialogHead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; box-sizing:border-box; padding:14px 16px 10px; border-bottom:1px solid var(--dsw-alias-border-l1,#0000000a); }
-.dshpm-detailDialogName { margin:0; font-size:1.02em; font-weight:600; overflow-wrap:anywhere; }
-.dshpm-detailDialogOwner { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-/* × 靠右：margin-left:auto 是它唯一的位置来源（标题长度不定，不能靠固定宽度）。 */
-.dshpm-detailDialogHead .dshpm-iconBtn { margin-left:auto; }
-/* 内容区**自己滚**，对话框不超出视口：详情长短差异很大（有的 6 个字段、有的带截图和长命令）。
-   min-height:0 是 flex 子项能真正滚起来的必要条件（否则会被内容撑开、整页跟着滚）。 */
-.dshpm-detailDialogBody { flex:1 1 auto; min-height:0; overflow:auto; box-sizing:border-box; padding:14px 16px; }
-.dshpm-detailDialogBody .dshpm-detail { padding-top:0; border-top:none; font-size:.93em; }
-.dshpm-detailDialogBody .dshpm-detailKey { width:6.5em; }
-.dshpm-detailDialogActions { display:flex; align-items:center; justify-content:flex-end; gap:8px; box-sizing:border-box; padding:10px 16px 14px; border-top:1px solid var(--dsw-alias-border-l1,#0000000a); }
-.dshpm-detailRow { display:flex; gap:8px; align-items:flex-start; }
-.dshpm-detailKey { flex:none; width:5.5em; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-detailValue { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
-.dshpm-tags { display:flex; gap:4px; flex-wrap:wrap; }
-/* 风险红线：用 warn 色描边而不是填充——它是提示，不是错误，也不该抢走「安装」按钮的注意力。
-   红线原文来自目录检测器（英文），不翻译、不改写：改写会让用户以为是我们自己验证过的。 */
-.dshpm-tag--warn { border-color:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-state-warn-primary,#f59e0b); }
-.dshpm-detailValue--muted { color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-detailHint { margin-top:4px; color:var(--dsw-alias-label-tertiary,#81858c); font-size:.86em; }
-.dshpm-cardMetaMuted { color:var(--dsw-alias-label-tertiary,#81858c); }
-/* 截图：小尺寸横向排布，点击在详情里看不全也没关系（链接可开原图）；
-   object-fit:cover 避免不同长宽比的图把行高撑乱。 */
-.dshpm-shots { display:flex; gap:6px; flex-wrap:wrap; }
-/* 截图缩略图：详情卡现在跨整行（用户反馈「展开太丑」后重做），宽度不再是 232px 窄列，
-   所以图可以放大。用 clamp 让它随面板宽度伸缩——窄面板不至于挤成一行两列，
-   宽面板也不必浪费空间只显示小图。16:10 是截图常见比例（GitHub README 截图多为 1280x800）。
-   object-fit:contain 而不是 cover：截图里是界面/图表，裁掉边缘会丢掉信息。 */
-.dshpm-shot { width:clamp(200px, 26vw, 320px); height:auto; aspect-ratio:16/10; object-fit:contain; box-sizing:border-box; border-radius:var(--dsw-radius-sm,8px); border:1px solid var(--dsw-alias-border-l1,#0000000a); background:var(--dsw-alias-bg-layer-2,#fff); }
-/* 对话框里缩略图要更小：框宽只有 760px，26vw 在宽屏上会算到 400px+，
-   三张图各占一行 16:10 的格子，把内容区撑到必须滚动（实测对话框高 743px）。
-   这里改为固定上限 180px：一行能放两三张，图也仍然看得清轮廓，点开还能全屏。
-   注意必须用双类 .dshpm-detailDialogBody .dshpm-shot 提高特异性 ——
-   单类会被上面的 .dshpm-shot 盖掉（这个坑 lightbox 的背景已经栽过一次）。
-   （注释里不写反引号：这段 CSS 在模板字符串里，反引号会提前结束字符串，
-    结果是 node --check 通过、但浏览器里报 detailDialogBody is not defined。） */
-.dshpm-detailDialogBody .dshpm-shot { width:180px; }
-/* 图还没加载完时 aspect-ratio 会占位成一块空白：给个中性底色+边框，看起来是"正在加载"
-   而不是"这里坏了"。加载完成后图本身就是内容。 */
-.dshpm-detailDialogBody .dshpm-shotBtn { flex:none; }
-/* 图加载失败时的降级格子：同一个尺寸，变成一个可点的说明——不留破图占位，
-   也不让详情区因为一张图挂掉就错位。 */
-.dshpm-shot--failed { display:flex; align-items:center; justify-content:center; padding:8px; text-align:center; font-size:.93em; line-height:1.3; color:var(--dsw-alias-label-secondary,#61666b); text-decoration:none; border-style:dashed; }
-.dshpm-shot--failed:hover { text-decoration:underline; }
-/* 缩略图现在是个按钮（点一下全屏看）：去掉按钮的默认外观，只保留图片本身的样子。
-   为什么要包一层按钮而不是给 <img> 加 onClick：img 不是可聚焦元素、键盘用户按不到，
-   也没有 role，读屏器不会说「这里可以点」。按钮保住了键盘与可访问名。 */
-.dshpm-shotBtn { display:inline-flex; padding:0; border:none; background:none; cursor:zoom-in; border-radius:var(--dsw-radius-sm,8px); }
-.dshpm-shotBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-shotBtn:hover .dshpm-shot { border-color:var(--dsw-alias-border-l2,#0000001a); }
-/* ── 截图全屏浮层 ──────────────────────────────────────────────────────
-   复用 .dshpm-modalLayer 的定位与层级（fixed / z-index:70 / 居中），这里只加宽与配色。
-
-   **选择器必须写成 .dshpm-modalLayer.dshpm-lightboxLayer（两个类）**，不能只写
-   .dshpm-lightboxLayer：后者与 .dshpm-modalLayer 特异性相同（都是 0,1,0），
-   而 .dshpm-modalLayer 的规则定义在后面 —— 于是它的 background（用 bg-overlay
-   那个令牌）会把我这里的深色**盖掉**。（注释里刻意不写完整的 var(...) 形式：
-   样式表里「同一令牌只允许一套回退值」那条检查会把注释里的写法也算进去。）
-   （注意：注释里不能写反引号 —— 这段 CSS 就在模板字符串里，反引号会提前结束字符串。）
-   实测症状（真浏览器）：浮层背景量到 rgb(233,236,242) 浅灰、不是 rgba(15,17,21,.82)，
-   浅色截图铺在浅灰底上，整屏看起来就是「一片白」。
-   提高特异性比「靠顺序」可靠：以后谁把规则挪个位置都不会再坏。
-
-   图用 contain + max-*:100%：全屏是为了**看清**，不是为了铺满——
-   cover 会把截图边缘裁掉，而截图里常常正是边界处的信息。
-   背景比普通弹窗更暗（.82 而不是 .42）：截图本身浅色居多，浅底会让人眼抓不住图。 */
-.dshpm-modalLayer.dshpm-lightboxLayer { background:rgba(15,17,21,.82); padding:20px; }
-.dshpm-lightbox { display:flex; flex-direction:column; gap:10px; box-sizing:border-box; max-width:min(1400px, 100%); max-height:100%; min-height:0; }
-.dshpm-lightboxImg { display:block; max-width:100%; max-height:calc(100vh - 96px); width:auto; height:auto; margin:0 auto; object-fit:contain;
-  border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-2,#fff); box-shadow:var(--dsw-elevation-prominent,0 0 0 .5px #00000029, 0 3px 8px 0 #0000000a, 0 0 20px 0 #0000000d); }
-.dshpm-lightboxBar { display:flex; align-items:center; gap:12px; justify-content:flex-end; box-sizing:border-box; padding:0 2px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.93em; }
-/* 浮层在深色遮罩上：这里的链接与关闭键要用浅色，否则在 .82 的黑底上几乎看不见。
-   注意不能只改 .dshpm-link 的全局色 —— 详情卡里那个链接还在白底上。 */
-.dshpm-lightboxLayer .dshpm-link { color:var(--dsw-alias-bg-layer-1,#fff); }
-.dshpm-lightboxLayer .dshpm-iconBtn { color:var(--dsw-alias-bg-layer-1,#fff); }
-.dshpm-lightboxLayer .dshpm-iconBtn:hover { background:rgba(255,255,255,.16); }
-.dshpm-tag { border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:999px; padding:1px 8px; font-size:.93em; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-code { display:block; box-sizing:border-box; width:100%; padding:6px 8px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-2,#fff); color:var(--dsw-alias-label-primary,#0f1115); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.93em; overflow-wrap:anywhere; }
-.dshpm-link { color:var(--dsw-alias-brand-primary,#4176e6); text-decoration:none; display:inline-flex; align-items:center; gap:4px; }
-.dshpm-link:hover { text-decoration:underline; }
-.dshpm-btn { display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-primary,#0f1115); font:inherit; font-size:.86em; padding:4px 10px; cursor:pointer; }
-.dshpm-btn:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
-.dshpm-btn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-btn:disabled { opacity:.5; cursor:not-allowed; }
-.dshpm-btn--primary { border-color:transparent; background:var(--dsw-alias-button-primary-fill,#0f1115); color:var(--dsw-alias-label-primary-foreground,#fff); }
-.dshpm-btn--primary:hover:not(:disabled) { background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-button-primary-dimmed,#43454a)); }
-.dshpm-btn--danger { border-color:var(--dsw-alias-state-error-primary,#ec1313); color:var(--dsw-alias-state-error-primary,#ec1313); background:transparent; }
-.dshpm-btn--quiet { border-color:transparent; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-badge { border-radius:999px; padding:1px 7px; font-size:.71em; border:1px solid var(--dsw-alias-border-l1,#0000000a); color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-badge--success { color:var(--dsw-alias-state-success-primary,#22c55e); border-color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-badge--warn { color:var(--dsw-alias-state-warn-primary,#f59e0b); border-color:var(--dsw-alias-state-warn-primary,#f59e0b); }
-.dshpm-badge--error { color:var(--dsw-alias-state-error-primary,#ec1313); border-color:var(--dsw-alias-state-error-primary,#ec1313); }
-/* ── 回执气泡（Android toast 那种）：position:fixed 悬在视口**底部居中**，不占文档流——
-   出现或消失都不推动布局，也不用滚动才看得见。旧版是页内提示条：挤在头部下面一格，
-   还得靠根节点滚到那一页才看得见。kind 仍用 data-kind 表达，图标配色不变。 */
-.dshpm-notice { position:fixed; left:0; right:0; bottom:24px; z-index:60; display:flex; align-items:flex-start; gap:8px; box-sizing:border-box; width:fit-content; max-width:min(560px, calc(100vw - 32px)); margin:0 auto; padding:10px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left-width:3px; border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-2,#fff); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); box-shadow:var(--dsw-elevation-panel,0 0 0 .5px #00000029, 0 3px 8px 0 #00000008, 0 0 16px 0 #00000005); font-size:.86em; line-height:1.5; transition:opacity .2s ease, transform .2s ease; }
-/* 退场：先沉下去再卸载（由 data-open 翻转触发，200ms 后组件才真正消失）。 */
-.dshpm-notice[data-open="false"] { opacity:0; transform:translateY(10px) scale(.97); }
-.dshpm-notice[data-kind="success"] { border-left-color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-notice[data-kind="warn"] { border-left-color:var(--dsw-alias-state-warn-primary,#f59e0b); }
-.dshpm-notice[data-kind="error"] { border-left-color:var(--dsw-alias-state-error-primary,#ec1313); }
-.dshpm-notice[data-kind="info"] { border-left-color:var(--dsw-alias-state-idle-primary,#d4d4d4); }
-.dshpm-noticeIcon { flex:none; display:inline-flex; margin-top:1px; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-notice[data-kind="success"] .dshpm-noticeIcon { color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-notice[data-kind="warn"] .dshpm-noticeIcon { color:var(--dsw-alias-state-warn-primary,#f59e0b); }
-.dshpm-notice[data-kind="error"] .dshpm-noticeIcon { color:var(--dsw-alias-state-error-primary,#ec1313); }
-.dshpm-noticeBody { flex:1 1 auto; min-width:0; }
-.dshpm-noticeTitle { font-weight:600; }
-.dshpm-banner { display:flex; flex-direction:column; gap:6px; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left-width:3px; border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); font-size:.86em; }
-.dshpm-banner[data-kind="warn"] { border-left-color:var(--dsw-alias-state-warn-primary,#f59e0b); }
-.dshpm-banner[data-kind="error"] { border-left-color:var(--dsw-alias-state-error-primary,#ec1313); }
-.dshpm-banner[data-kind="info"] { border-left-color:var(--dsw-alias-state-idle-primary,#d4d4d4); }
-.dshpm-bannerActions { display:flex; gap:6px; flex-wrap:wrap; }
-/* ── 重启询问弹窗（v1.2.0）：装完之后主动问一次「立即重启 / 稍后重启」。
-   fixed 覆盖层，不进文档流——**刻意不放在 .dshpm-root 里面**（用 Fragment 挂成兄弟节点），
-   否则它会成为 .dshpm-root 的直接子项，撞上 e2e [8]「任何直接子项都不得被压扁」那条几何断言。 */
-.dshpm-modalLayer { position:fixed; inset:0; z-index:70; display:flex; align-items:center; justify-content:center; box-sizing:border-box; padding:20px; background:var(--dsw-alias-bg-overlay,rgba(15,17,21,.42)); }
-.dshpm-modalCard { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:min(440px, 100%); max-height:calc(100vh - 40px); overflow:auto; padding:16px 18px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-panel,28px); background:var(--dsw-alias-bg-layer-2,#fff); box-shadow:var(--dsw-elevation-prominent,0 0 0 .5px #00000029, 0 3px 8px 0 #0000000a, 0 0 20px 0 #0000000d); font-size:.93em; }
-.dshpm-modalTitle { font-weight:600; font-size:1.02em; }
-.dshpm-modalBody { color:var(--dsw-alias-label-secondary,#61666b); line-height:1.55; overflow-wrap:anywhere; }
-.dshpm-modalNames { color:var(--dsw-alias-label-primary,#0f1115); font-weight:600; }
-.dshpm-modalActions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
-.dshpm-modalHint { font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); line-height:1.5; }
-.dshpm-modalState { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-error { display:flex; flex-direction:column; gap:6px; box-sizing:border-box; padding:12px; border:1px solid var(--dsw-alias-state-error-primary,#ec1313); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
-.dshpm-errorTitle { font-weight:600; color:var(--dsw-alias-state-error-primary,#ec1313); }
-.dshpm-errorBody { display:flex; flex-direction:column; gap:4px; font-size:.86em; }
-.dshpm-errorLine { display:flex; gap:8px; align-items:flex-start; }
-.dshpm-errorKey { flex:none; width:5.5em; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-errorCode { flex:1 1 auto; min-width:0; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; overflow-wrap:anywhere; }
-.dshpm-empty { display:flex; flex-direction:column; align-items:flex-start; gap:6px; padding:20px 16px; border:1px dashed var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); }
-.dshpm-emptyTitle { font-weight:600; }
-.dshpm-emptyBody { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; max-width:52em; }
-.dshpm-loading { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-skeletonGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:12px; }
-.dshpm-skeleton { height:104px; border-radius:var(--dsw-radius-lg,16px); background:linear-gradient(90deg,var(--dsw-alias-bg-skeleton,#0000000a),var(--dsw-alias-interactive-bg-hover,#2631480f),var(--dsw-alias-bg-skeleton,#0000000a)); background-size:200% 100%; animation:dshpm-shimmer .18s linear infinite; }
-/* 列表底栏：**摘要与翻页器凑成一组、整体靠右**。
-   用户要求（两次，方向一致）：
-     · 第一次：「摘要要放在上下页那个位置，上下页放右边」；
-     · 第二次：「和分页器放一起吧，不然不直观地看到当前在第几页」——
-       即页码要**紧挨着**翻页按钮，眼睛不用在整行两端来回找。
-   所以是 justify-content:flex-end（整组靠右）+ 摘要紧跟分页器，
-   而不是 space-between（那会把摘要甩到最左边，正是用户说「不直观」的原因）。
-
-   注意 .dshpm-pager **不能**再带 margin-left:auto：那会把剩余空间全吸到分页器左边、
-   把摘要顶回行首，等于又变回 space-between 的效果（改这条时踩过）。
-
-   padding-right 是为了让开右下角那个固定的「回到顶部」圆钮（实测数据）：
-   圆钮 right:18px + 宽 38px → 左边缘在视口右侧 56px 处；而底栏内容右边缘原来只在
-   32px 处（.dshpm-root 的 padding-right）——两者横向重叠 24px，圆钮会压住
-   「下一页」的右侧。这里补 40px，让内容右边缘落到 72px ≥ 56px 且留 8px 间隙。
-   之所以放在底栏而不是让圆钮躲开：圆钮的位置是产品要的（右下角），
-   而底栏右侧本来就没有内容，让出空位不牺牲任何东西。 */
-.dshpm-listFooter { display:flex; align-items:center; justify-content:flex-end; gap:8px 12px; flex-wrap:wrap; padding-top:4px; padding-right:40px; }
-.dshpm-listSummary { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; min-width:0; }
-.dshpm-pager { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding-top:4px; }
-.dshpm-listFooter .dshpm-pager { padding-top:0; }
-.dshpm-installed { display:flex; flex-direction:column; gap:12px; }
-/* 页签内容的统一外壳（用户报「三个切换页面高度不对齐」）：三个页面共用同一套间距与起点，
-   切页签时页面高度一致、内容从同一处开始，不再一跳一跳。
-   页面级间距统一成一个单位 12px：外壳 gap、.dshpm-root 的 gap、各页内容容器的 gap 都是 12
-   （卡片/列表行**内部**仍是 8，那是块内间距，不是页面节距）。新增页面见 MARKET_TABS 与
-   MARKET_PANES：渲染处查表后自动套上这个外壳，不需要再写一遍布局。
-   flex:1 0 auto —— 覆盖上面「.dshpm-root > *」那条的 0 0 auto：内容短时页面撑满可视区（几页等高），
-   内容长时按内容高度、由面板根自己滚动。收缩权仍是 0，所以任何区块都不会被压扁（§12.12）。 */
-.dshpm-root > .dshpm-page { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; flex:1 0 auto; width:100%; }
-.dshpm-row { display:flex; flex-direction:column; gap:8px; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
-.dshpm-rowHead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.dshpm-rowMain { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1 1 220px; }
-.dshpm-rowName { font-weight:600; overflow-wrap:anywhere; }
-.dshpm-rowVersion { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-rowDesc { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; overflow-wrap:anywhere; }
-.dshpm-rowMeta { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
-.dshpm-rowError { color:var(--dsw-alias-state-error-primary,#ec1313); font-size:.86em; }
-.dshpm-rowActions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.dshpm-rowLayout { display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
-.dshpm-switch { position:relative; flex:none; width:34px; height:18px; padding:0; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:999px; background:var(--dsw-alias-state-idle-primary,#d4d4d4); cursor:pointer; }
-.dshpm-switch::after { content:""; position:absolute; top:1px; left:1px; width:14px; height:14px; border-radius:50%; background:#fff; transition:transform .16s ease; }
-.dshpm-switch[aria-checked="true"] { background:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-switch[aria-checked="true"]::after { transform:translateX(16px); }
-.dshpm-switch:disabled { opacity:.5; cursor:not-allowed; }
-.dshpm-switch:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
-/* ── 头部两个按钮：更新插件（带计数角标）与市场自更新 ── */
-.dshpm-headerActions { flex-wrap:wrap; justify-content:flex-end; }
-.dshpm-btn--attention { border-color:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-state-warn-primary,#f59e0b); }
-.dshpm-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:2px; padding:0 4px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
-.dshpm-selfNote { display:flex; align-items:flex-start; gap:6px; margin-top:8px; padding:8px 10px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left:3px solid var(--dsw-alias-brand-primary,#4176e6); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; line-height:1.55; }
-.dshpm-selfNote svg { flex:none; margin-top:2px; }
-
-/* ── 可更新插件面板：就地展开，不遮挡列表、不制造第二个滚动容器 ── */
-/* 可更新页是**整页页签**，不再是会折叠的抽屉：所以这里不写 max-height / overflow:hidden——
-   那两样是为了「收起时高度归 0」，留着反而会把很长的更新列表裁掉（列表高 > 1600px 时）。 */
-.dshpm-updatesPanel { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; padding:14px 16px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
-/* 但作为**整页内容**（第三个页签）时它不应该是「页里的另一张卡片」：卡片自带的内边距会把这一页的
-   第一行文字往下推 12px，于是三个页签切来切去看上去就不齐（用户报的「高度不对齐」）。页面节距一律
-   交给统一外壳 .dshpm-page 负责，这里只保留结构。基类规则留着，便于将来别处复用这张卡片。 */
-.dshpm-updatesPage { padding:0; border:none; background:transparent; }
-.dshpm-drawerHead { display:flex; align-items:flex-start; gap:8px; }
-/* 可更新页页头右侧的两个按钮（检查更新状态机 / 插件市场更新），窄屏下换行到标题下面。 */
-.dshpm-updatesActions { flex:none; display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto; }
-.dshpm-drawerIcon { flex:none; display:inline-flex; margin-top:2px; color:var(--dsw-alias-brand-primary,#4176e6); }
-.dshpm-drawerHeading { flex:1 1 auto; min-width:0; }
-.dshpm-drawerTitle { font-weight:600; }
-.dshpm-drawerSubtitle { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-drawerHint { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
-.dshpm-drawerBody { display:flex; flex-direction:column; gap:8px; }
-.dshpm-drawerList { display:flex; flex-direction:column; gap:8px; }
-.dshpm-drawerLoading { display:flex; align-items:center; gap:6px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-drawerFoot { display:flex; gap:6px; justify-content:flex-end; }
-.dshpm-updateRow { display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-base,#fff); }
-.dshpm-updateMain { flex:1 1 240px; min-width:0; display:flex; flex-direction:column; gap:4px; }
-.dshpm-updateName { font-weight:600; overflow-wrap:anywhere; }
-.dshpm-updateVersions { display:flex; align-items:center; gap:6px; font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-versionFrom { text-decoration:line-through; opacity:.75; }
-.dshpm-versionTo { color:var(--dsw-alias-state-success-primary,#22c55e); font-weight:600; }
-/* 箭头此前只有类名没有样式（引入了类名却漏了规则），会继承整行的字号与颜色，
-   与两侧的版本号不一致。显式给它次要色 + 稍小字号。 */
-.dshpm-versionArrow { color:var(--dsw-alias-label-tertiary,#81858c); font-size:.93em; }
-/* 有旧数据但这次读取失败时的提示条：黄色、一行、带重试。 */
-.dshpm-staleNote { display:flex; align-items:center; gap:6px; box-sizing:border-box; padding:8px 10px; border:1px solid var(--dsw-alias-state-warn-primary,#f59e0b); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-state-warn-primary,#f59e0b); font-size:.86em; }
-.dshpm-staleNote .dshpm-btn { margin-left:auto; flex:none; }
-.dshpm-updateDesc { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; overflow-wrap:anywhere; }
-.dshpm-updateActions { flex:none; display:flex; align-items:center; gap:8px; }
-.dshpm-updateResult { display:flex; align-items:center; gap:6px; font-size:.86em; color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-updateResult[data-ok="false"] { color:var(--dsw-alias-state-error-primary,#ec1313); }
-.dshpm-updateRow[data-busy="true"] { border-color:var(--dsw-alias-brand-primary,#4176e6); }
-.dshpm-updateRow[data-done="true"] { border-color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-updateRow--ghost { height:62px; border-style:dashed; background:linear-gradient(90deg,var(--dsw-alias-bg-skeleton,#0000000a),var(--dsw-alias-interactive-bg-hover,#2631480f),var(--dsw-alias-bg-skeleton,#0000000a)); background-size:200% 100%; animation:dshpm-shimmer .18s linear infinite; }
-.dshpm-entryBadge { flex:none; margin-left:auto; display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 5px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
-.dshpm-entry[data-wide="false"] .dshpm-entryBadge { position:absolute; top:3px; right:3px; margin:0; min-width:14px; height:14px; padding:0 3px; font-size:.71em; }
-
-/* ───────────────────────────── 动效 ─────────────────────────────
-   三条原则，改这里之前先读：
-   1. 基础样式里绝不写 opacity:0——动画被关掉（prefers-reduced-motion）时元素必须直接可见；
-   2. 只动 transform / opacity / max-height，不动宽高与位置，避免列表重排抖动；
-   3. 升入类动画一律用 backwards 填充：用 forwards/both 会把 transform 钉在末帧，
-      卡片 hover 的 translateY 与按钮 active 的缩放就再也生效不了。 */
-.dshpm-entry { position:relative; transition:background-color .18s ease, transform .16s ease; }
-.dshpm-entry:active:not(:disabled) { transform:scale(.98); }
-.dshpm-entry[data-active="true"] .dshpm-entryIcon { animation:dshpm-pop .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-entryBadge { animation:dshpm-pop .18s cubic-bezier(.4,0,.2,1) backwards, dshpm-breathe 2.6s ease-in-out 3; }
-.dshpm-btn { transition:background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .18s ease, transform .12s ease; }
-.dshpm-btn:hover:not(:disabled) { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); }
-.dshpm-btn:active:not(:disabled) { transform:scale(.975); }
-.dshpm-btn--primary:hover:not(:disabled) { box-shadow:none; }
-.dshpm-btn--pulse { animation:dshpm-glow 1.9s ease-in-out 2; }
-.dshpm-card { transition:transform .18s cubic-bezier(.4,0,.2,1), box-shadow .2s ease, border-color .18s ease; animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-card:hover { transform:translateY(-2px); box-shadow:var(--dsw-shadow-lv2,0 4px 12px 0 #00000005, 0 2px 8px 0 #0000000a); border-color:var(--dsw-alias-border-l2,#0000001a); }
-.dshpm-row { transition:border-color .18s ease, box-shadow .2s ease; animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-row:hover { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); }
-.dshpm-updateRow { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; transition:border-color .18s ease, transform .16s ease, box-shadow .2s ease; }
-/* ghost（加载占位）必须用**更高特异性**压过上面那条 .dshpm-updateRow 的入场动画：
-   两条规则都是单类选择器（特异性 0,1,0）时，靠后的赢——下面那条 .dshpm-updateRow
-   会把 ghost 的 dshpm-shimmer 无限扫光覆盖成 dshpm-rise 一次性 0.26s 淡入，
-   于是两行骨架屏同时淡入一次就不动了，不再表示「正在加载」。
-   用双类选择器（0,2,0）把这条钉死，不依赖规则先后顺序。 */
-.dshpm-updateRow.dshpm-updateRow--ghost { animation:dshpm-shimmer .18s linear infinite; }
-.dshpm-updateRow:hover { transform:translateX(2px); }
-.dshpm-chip { transition:background-color .16s ease, color .16s ease, border-color .16s ease, transform .16s ease; }
-.dshpm-chip:hover { transform:translateY(-1px); }
-.dshpm-chip[data-active="true"] { animation:dshpm-pop .18s ease-out backwards; }
-.dshpm-tabs { position:relative; }
-.dshpm-tab { position:relative; border-bottom-color:transparent; transition:color .18s ease; }
-/* 两个页签的底线用同一个 transform 时长反向缩放：视觉上就是从一边滑到另一边。 */
-.dshpm-tab[data-active="true"] { border-bottom-color:transparent; }
-.dshpm-tab::after { content:""; position:absolute; left:10px; right:10px; bottom:0; height:2px; border-radius:2px; background:var(--dsw-alias-brand-primary,#4176e6); transform:scaleX(0); transform-origin:right center; transition:transform .18s cubic-bezier(.4,0,.2,1); }
-.dshpm-tab[data-active="true"]::after { transform:scaleX(1); transform-origin:left center; }
-.dshpm-notice { animation:dshpm-toastin .18s cubic-bezier(.4,0,.2,1) backwards; }
-/* 安装队列条（v1.3.5）：常驻状态，不是一次性回执——所以不用 toast 的定位与自动消失。 */
-.dshpm-queue { display:flex; align-items:flex-start; gap:8px; margin:0 0 10px; padding:9px 12px; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left-width:3px; border-left-color:var(--dsw-alias-brand-primary); border-radius:var(--dsw-radius-md,10px); background:var(--dsw-alias-bg-layer-1,#fff); font-size:.86em; line-height:1.45; }
-.dshpm-queueIcon { display:flex; align-items:center; flex:0 0 auto; margin-top:2px; color:var(--dsw-alias-brand-primary); }
-.dshpm-queueBody { flex:1 1 auto; min-width:0; }
-.dshpm-queueTitle { color:var(--dsw-alias-label-primary,#0f1115); font-weight:600; overflow-wrap:anywhere; }
-.dshpm-queueRows { display:flex; flex-direction:column; gap:2px; margin-top:4px; }
-.dshpm-queueRow { display:flex; align-items:center; gap:8px; justify-content:flex-end; }
-.dshpm-queueState { color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-queueCancel { padding:1px 8px; font-size:.93em; }
-/* 弹窗：遮罩淡入 + 卡片升起。两者都用 backwards（用 forwards 会把 transform 钉死在末帧，
-   之后 hover/位移类样式就再也动不了——门禁有断言盯着这条）。 */
-.dshpm-modalLayer { animation:dshpm-fade .18s ease backwards; }
-.dshpm-modalCard { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-banner { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-detail { animation:dshpm-expand .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-empty { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-grid, .dshpm-installed, .dshpm-drawerList { animation:dshpm-fade .18s ease backwards; }
-.dshpm-badge { transition:color .18s ease, border-color .18s ease; }
-.dshpm-badge--warn { animation:dshpm-breathe 2.8s ease-in-out 2; }
-.dshpm-search { transition:border-color .18s ease, box-shadow .2s ease; }
-.dshpm-search:focus-within { box-shadow:var(--dsw-elevation-stroke,0 0 0 .5px #00000029); }
-.dshpm-select { transition:border-color .18s ease; }
-.dshpm-tag { transition:background-color .16s ease; }
-.dshpm-switch { transition:background-color .2s ease; }
-.dshpm-count[data-pop="true"] { animation:dshpm-pop .18s cubic-bezier(.4,0,.2,1) backwards, dshpm-breathe 2.6s ease-in-out 3; }
-.dshpm-updatesPage { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-skeleton { animation:dshpm-shimmer .18s linear infinite; }
-/* overflow 只为那条倒计时线服务（线贴底、要被圆角裁掉）。定位写在上面的基础规则里：fixed。
-   注意别再给它写 position:relative——后面的规则会盖掉 fixed，气泡就掉回文档流里了。 */
-.dshpm-notice { overflow:hidden; }
-.dshpm-noticeTimer { position:absolute; left:0; right:0; bottom:0; height:2px; background:currentColor; opacity:.3; transform-origin:left center; animation:dshpm-countdown 4.6s linear forwards; }
-@keyframes dshpm-countdown { from { transform:scaleX(1); } to { transform:scaleX(0); } }
-@keyframes dshpm-shimmer { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
-@keyframes dshpm-spin { 0% { transform:rotate(0deg); } 100% { transform:rotate(360deg); } }
-@keyframes dshpm-slide { 0% { transform:translateX(-100%); } 100% { transform:translateX(300%); } }
-@keyframes dshpm-rise { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:none; } }
-@keyframes dshpm-fade { from { opacity:0; } to { opacity:1; } }
-@keyframes dshpm-expand { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
-@keyframes dshpm-slidein { from { opacity:0; transform:translateX(14px); } to { opacity:1; transform:none; } }
-@keyframes dshpm-toastin { from { opacity:0; transform:translateY(16px) scale(.96); } to { opacity:1; transform:none; } }
-@keyframes dshpm-pop { 0% { transform:scale(.82); } 60% { transform:scale(1.06); } 100% { transform:scale(1); } }
-@keyframes dshpm-breathe { 0%, 100% { opacity:1; } 50% { opacity:.62; } }
-@keyframes dshpm-glow { 0%, 100% { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); } 50% { box-shadow:var(--dsw-elevation-soft,0 0 0 .5px #00000029, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008); } }
-
-/* ── 回到顶部（右下角悬浮）────────────────────────────────────────────────
-   用户要求：右下角悬浮、**不要影响可用的交互系统**。三条约束都落在这里：
-   1) position:fixed 相对视口。面板一直延伸到视口右边（实测侧栏占 0–280px、
-      面板从 280 起），所以 fixed 到右下角落在面板内，不会压到左侧栏的入口；
-   2) z-index **低于**通知条(60)与弹层(70)：气泡或弹窗出现时，它不会盖住它们，
-      这是「不影响交互」最要紧的一条——回顶按钮只是便利，绝不能挡住必须点的东西；
-   3) 基础样式不写 opacity/visibility 的隐藏，reduced-motion 下也必须可见可点。
-   另外列表底栏留了 padding-right（见 .dshpm-listFooter），避免它压住右下角的
-   「下一页」——那条由 e2e 的真实命中测试钉着，不是靠这句注释保证。 */
-.dshpm-top { position:fixed; right:18px; bottom:18px; z-index:55; display:flex; }
-.dshpm-topBtn { width:38px; height:38px; padding:0; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:999px; background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-secondary,#61666b); box-shadow:var(--dsw-elevation-soft,0 0 0 .5px #00000029, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008); cursor:pointer; transition:background .16s ease, color .16s ease; }
-.dshpm-topBtn:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); color:var(--dsw-alias-label-primary,#0f1115); }
-.dshpm-topBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-
-/* ── 崩溃恢复卡 ──────────────────────────────────────────────────────────
-   宿主自己的崩溃面（div[data-slot-error]）无文案无样式；这是我们的替代品，
-   必须自己带样式，且要在侧栏窄条（--compact）和主面板两种宽度下都能用。
-   translate:no 落在元素属性上，这里只负责长得像个能自救的东西。 */
-.dshpm-crashSlot { display:contents; }
-.dshpm-crash { display:flex; flex-direction:column; gap:12px; box-sizing:border-box;
-  padding:14px; border:1px solid var(--dsw-alias-border-l1,#0000000a);
-  border-left-width:3px; border-left-color:var(--dsw-alias-state-error-primary,#ec1313);
-  border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff);
-  font-size:.93em; line-height:1.55; min-width:0; }
-.dshpm-crash--compact { padding:8px 10px; gap:6px; font-size:.86em; border-radius:var(--dsw-radius-md,12px); }
-.dshpm-crashTitle { font-weight:600; color:var(--dsw-alias-label-primary,#0f1115); }
-.dshpm-crashHint { color:var(--dsw-alias-label-secondary,#61666b); overflow-wrap:anywhere; }
-.dshpm-crashActions { display:flex; gap:8px; flex-wrap:wrap; }
-.dshpm-crash--compact .dshpm-crashActions { gap:6px; }
-.dshpm-crashDetails { font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-crashSummary { cursor:pointer; }
-.dshpm-crashPre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word;
-  max-height:220px; overflow:auto; font-size:.93em;
-  padding:8px 10px; border-radius:var(--dsw-radius-sm,8px);
-  background:var(--dsw-alias-bg-layer-2,#fff); }
-
-.dshpm-spinner { animation:dshpm-spin .9s linear infinite; }
-@media (prefers-reduced-motion: reduce) {
-  /* 动效是装饰：关掉之后每个元素都必须按最终位置、完全可见地渲染。 */
-  .dshpm-root *, .dshpm-root *::before, .dshpm-root *::after,
-  /* 弹窗**不在** .dshpm-root 里（见 .dshpm-modalLayer 的注释），所以必须单独列出来——
-     漏掉它就会变成「关掉动效后弹窗还带着入场动画」，而 e2e 正好在 reduce 下量动画名。 */
-  .dshpm-modalLayer, .dshpm-modalLayer *, .dshpm-modalLayer *::before, .dshpm-modalLayer *::after,
-  .dshpm-entry, .dshpm-entry * { animation:none !important; transition:none !important; }
-}
-`;
-
-    // ───────────────────────────── 样式节点的所有权 ─────────────────────────────
-    // DSH 的客户端模块系统只回收「物化窗口内出现」的 <style>：物化时快照未带 data-plugin 的新节点
-    // 会被打上 data-plugin 记账（claimStyles），这一代死掉时由 removeOwnedStyles(id) 摘掉。
-    // 据此，样式注入必须放在 factory 体内（物化窗口内），而且每代要挂**自己的新节点**：
-    //   · 放在 apply() 里注入 → 不被记账 → 节点没人回收，但会被下一次「同 id 已存在就跳过」挡住；
-    //   · 沿用同一节点 → 新旧两代共用一个，旧代被回收时新代一起失去样式，页面就成了「有功能无样式」。
-    // 另外补两道兜底：渲染时 ensureStyles()，以及 head 被摘掉时的观察器。
-    var styleObserver = null;
-
-    function makeStyleNode() {
-      var node = document.createElement("style");
-      node.id = STYLE_ID;
-      node.textContent = STYLES;
-      return node;
-    }
-
-    /** 这一代自己的样式：先摘掉上一代的同 id 节点，再挂一个全新的（DSH 会记账并负责回收）。 */
-    function mountStyles() {
-      if (typeof document === "undefined" || !document.head) return;
-      var stale = document.getElementById(STYLE_ID);
-      if (stale && stale.parentNode) stale.parentNode.removeChild(stale);
-      document.head.appendChild(makeStyleNode());
-    }
-
-    /** 渲染路径上的兜底：只在缺失时补一个，避免每次渲染都换节点导致样式重算。 */
+    // ───────────────────────────── 样式托管（OPT-5：官方 meta.stylesheets）─────────────────────
+    // 官方 renderer（dsh-client-ui-renderer 的 DocumentStyles）读取模块的 meta().stylesheets，
+    // 在模块活跃时往 document.head 挂 <style data-plugin data-path>，模块禁用/替换/卸载时自动移除。
+    // 这里保留幂等 ensureStyles() 仅作测试桩 / 极端降级兜底（渲染路径与崩溃卡仍能读到样式），
+    // 不再挂常驻 MutationObserver（宿主每次往 head 加任何标签都会触发一次全文档查询，且样式回收
+    // 已由 renderer 负责，手动摘除/补回反而会与 renderer 的 records 冲突）。
     function ensureStyles() {
       if (typeof document === "undefined" || !document.head) return;
       if (document.getElementById(STYLE_ID)) return;
-      document.head.appendChild(makeStyleNode());
-    }
-
-    /** 样式被别的东西摘掉就补回来；由插件 fiber 的生命周期负责断开，避免卸载后复活。 */
-    function watchStyles(ctx) {
-      if (typeof MutationObserver !== "function" || typeof document === "undefined" || !document.head) return;
-      var stop = function () {
-        if (styleObserver) { styleObserver.disconnect(); styleObserver = null; }
-      };
-      if (styleObserver) styleObserver.disconnect();
-      styleObserver = new MutationObserver(function () { ensureStyles(); });
-      styleObserver.observe(document.head, { childList: true });
-      try {
-        if (ctx && typeof ctx.effect === "function") ctx.effect(function () { return stop; }, "deepseek-harness-market: style watchdog");
-        else if (ctx && typeof ctx.on === "function") ctx.on("dispose", stop);
-      } catch (watchError) {
-        // 拿不到 fiber 生命周期时让观察器留在本页：它只在样式缺失时补一次，不会碰到别人的节点。
-      }
+      // 若 renderer 已挂上托管样式（data-path 对应本包），不再重复挂手动节点。
+      if (typeof document.querySelectorAll === "function" && document.querySelectorAll('style[data-plugin="deepseek-harness-market"]').length > 0) return;
+      var node = document.createElement("style");
+      node.id = STYLE_ID;
+      node.textContent = STYLES;
+      document.head.appendChild(node);
     }
 
     // ───────────────────────────── 可更新插件数（入口与页面共享） ─────────────────────────────
@@ -4663,7 +4677,7 @@ function errorCopy(error) {
       var setJobsNowMs = jobsNowState[1];
       /** 拉一次服务端队列快照（失败不报错：它只影响那个提示条，不影响安装本身）。 */
       function trackJobs() {
-        api.installJobs().then(function (payload) {
+        fetchInstallJobsShared(api).then(function (payload) {
           if (!mountedRef.current) return;
           setInstallJobs({
             active: payload && payload.active ? payload.active : [],
@@ -4687,6 +4701,8 @@ function errorCopy(error) {
         if (!hasActive) return undefined
         var timer = setInterval(function () {
           if (!mountedRef.current) return
+          // OPT-3：页面隐藏时跳过非必要的顶部队列条轮询（awaitJob 的推进轮询仍在跑）。
+          if (typeof document !== "undefined" && document.hidden) return
           trackJobs()
           // 同时推进「现在」这个时刻：**秒数要真的在跳**，否则两次拉取之间那 2s 里
           // 界面仍是静止的，等于没改善「看不出它在动」。
@@ -4708,6 +4724,9 @@ function errorCopy(error) {
           var status = verdict && verdict.status ? verdict.status : "requested";
           if (status === "too-late") {
             setNotice({ kind: "warn", text: t("notice.installCancelTooLate") });
+          } else if (status === "not-cancellable") {
+            // N7：removing / restoring 阶段宿主不接受取消——如实说明，不显示「取消已请求」。
+            setNotice({ kind: "warn", text: (verdict.message && String(verdict.message)) || t("notice.installCancelLocked") });
           } else if (status === "already-finished") {
             // 刚好装完，没什么可取消的：不弹错误，刷一次列表让结果落位。
             bumpTick();
@@ -5059,6 +5078,7 @@ function errorCopy(error) {
         // 告诉服务端这是「更新」还是「首次安装」：服务端对 update 优先调用官方
         // pluginManager.updateBundle（带兼容预检与失败回装）；旧宿主没有该方法时才退回 installBundle。
         if (target.kind) body.kind = target.kind;
+        if (target.gitSpec) body.gitSpec = target.gitSpec;
         if (approvedBuilds && approvedBuilds.length) body.approvedBuilds = approvedBuilds;
         // **异步提交（v1.3.5）**：宿主那边 pnpm 要跑几十秒到几分钟，把它留在 HTTP 里
         // 等于让用户盯着一个挂起的请求、且一次只能等一个。现在立刻拿 jobId，结果靠
@@ -5143,8 +5163,15 @@ function errorCopy(error) {
           // 这类 UI 写入才在卸载后跳过（handleInstallResult 与各分支里已经各自判了
           // `mountedRef.current`，所以不用在这里拦）。
           if (stopped) return;
-          api.installJobs().then(function (payload) {
+          fetchInstallJobsShared(api).then(function (payload) {
             if (stopped) return;
+            // N7：轮询顺手刷新顶部队列快照，让阶段文案（phase）随 1s 轮询实时更新。
+            if (mountedRef.current) {
+              setInstallJobs({
+                active: payload && payload.active ? payload.active : [],
+                finished: payload && payload.finished ? payload.finished : []
+              });
+            }
             var all = []
               .concat(payload && payload.active ? payload.active : [])
               .concat(payload && payload.finished ? payload.finished : []);
@@ -5424,6 +5451,13 @@ function errorCopy(error) {
         if (!pending) return;
         var target = pending;
         setPending(null);
+        // N5.4：市场自更新的构建脚本批准走自己的通道（updateBundle 带 approvedBuilds），
+        // 不能当成目录里的普通插件去 submitInstall——那样会被 not-in-catalog 拒掉。
+        if (target.kind === "self-update") {
+          setNotice({ kind: "info", text: t("notice.buildsApproved", { name: target.label }) });
+          applySelfUpdate(target.builds);
+          return;
+        }
         setNotice({ kind: "info", text: t("notice.buildsApproved", { name: target.label }) });
         submitInstall({ name: target.name, label: target.label, spec: target.spec, kind: target.kind, key: target.key }, target.builds);
       }
@@ -5528,26 +5562,53 @@ function errorCopy(error) {
       }
 
       /** 「更新到 x.y.z」：下载 → 三道校验 → 交给宿主安装。宿主半要重启 DSH 才会换代码。 */
-      function applySelfUpdate() {
+      function applySelfUpdate(approvedBuilds) {
         if (selfUpdate.phase === "installing") return;
         var target = selfUpdate.data && selfUpdate.data.latest ? selfUpdate.data.latest : "";
         startJob({ key: "self-update", kind: "self-update" });
         setSelfCheck({ phase: "installing", data: selfUpdate.data, error: null });
-        api.applySelfUpdate().then(function (payload) {
+        var builds = Array.isArray(approvedBuilds) ? approvedBuilds : [];
+        api.applySelfUpdate(builds.length ? { approvedBuilds: builds } : null).then(function (payload) {
           if (!mountedRef.current) return;
           clearJob("self-update");
           var to = payload && payload.to ? payload.to : null;
           // **必须读 application，不能无条件亮绿灯**（与 sendChangeResult 同一条规则）：
           // 宿主的 ChangeResult 里 error 是可选的，`application:'failed'` 完全可能不带 error，
           // 而 /self-update 的 ok 规则在无 pendingBuilds 时会判 false——但只要有 pendingBuilds
-          // 或 cancelled，HTTP 就是 200，`.then` 照样进。以前这里 `markSelfDone()` +
-          // 绿色 `notice.selfUpdated` 是无条件的，于是**一次失败的自更新被渲染成成功**。
-          // 没有 application 说明宿主从没确认过这次安装，同样按失败处理。
+          // 或 cancelled，HTTP 就是 200，`.then` 照样进。
           var application = payload && typeof payload.application === "string" ? payload.application : "failed";
+          // N5.4：pendingBuilds 非空时 ok 为 true 但 application 仍是 failed——不能走进
+          // 失败分支把批准入口吞掉。先处理构建脚本批准条（与普通安装同一条路径）。
+          var pendingBuilds = payload && Array.isArray(payload.pendingBuilds)
+            ? payload.pendingBuilds.filter(function (item) { return typeof item === "string" && item !== ""; })
+            : [];
+          if (pendingBuilds.length > 0) {
+            setSelfCheck({ phase: "ready", data: selfUpdate.data, error: null, at: Date.now() });
+            setPending({
+              name: "deepseek-harness-market",
+              label: "deepseek-harness-market",
+              spec: null,
+              kind: "self-update",
+              key: "self-update",
+              builds: pendingBuilds
+            });
+            setNotice({ kind: "warn", text: t("notice.selfUpdatePendingBuilds", { builds: pendingBuilds.join(", ") }) });
+            return;
+          }
+          // N5.3：更新失败但旧版已回装 / 回装也失败——必须如实告知，不能显示「没有改动已生效」。
+          if (payload && (payload.restored === true || payload.restoreFailed === true)) {
+            var restoreFailed = payload.restoreFailed === true;
+            var restoreText = restoreFailed
+              ? t("notice.selfUpdateRestoreFailed")
+              : t("notice.selfUpdateRestored", { version: target });
+            var restoreError = marketError(restoreFailed ? "install-failed" : "operation-error", restoreText, "");
+            setSelfCheck({ phase: "error", data: selfUpdate.data, error: restoreError, at: Date.now() });
+            setNotice({ kind: "error", error: restoreError });
+            return;
+          }
           var failed = application === "failed";
           var cancelled = application === "cancelled";
           if (failed) {
-            // 不 markSelfDone：状态机留在 installing/error，按钮不显示「更新成功」。
             var failError = (payload && payload.error) || null;
             setSelfCheck({ phase: "error", data: selfUpdate.data, error: failError, at: Date.now() });
             setNotice({
@@ -5572,7 +5633,6 @@ function errorCopy(error) {
           setNotice({ kind: "error", error: error });
         });
       }
-
       /**
        * 「检查更新」按钮（合并了原来的「一键更新」入口与页脚「重新检查」）：
        * 按下重读已安装列表并**必定给一句话**回执；读完按钮切到 checked 态——
@@ -5867,11 +5927,18 @@ function errorCopy(error) {
                   var elapsed = entry.state === "running" && entry.startedAt
                     ? Math.max(0, Math.round((jobsNowMs - Date.parse(entry.startedAt)) / 1000))
                     : 0
+                  // N7：官方 update-state 阶段优先（checking/removing/installing/restoring），
+                  // 让用户看到卡在预检还是正在回装；没有阶段信息时退回原来的耗时文案。
+                  var phaseKey = entry.phase ? "jobs.phase." + entry.phase : null;
+                  var phaseText = phaseKey === "jobs.phase.checking" ? t("jobs.phase.checking")
+                    : phaseKey === "jobs.phase.removing" ? t("jobs.phase.removing")
+                    : phaseKey === "jobs.phase.installing" ? t("jobs.phase.installing")
+                    : phaseKey === "jobs.phase.restoring" ? t("jobs.phase.restoring") : "";
                   var stateText = entry.state === "running"
-                    ? (elapsed > 0 ? t("jobs.runningFor", { seconds: elapsed }) : t("jobs.running"))
-                    // 排队时要**说清为什么还没开始**：宿主一次只装一个（文件锁串行），
-                    // 不说这句，用户会以为它卡住了。
-                    : t("jobs.queuedHint")
+                    ? (phaseText || (elapsed > 0 ? t("jobs.runningFor", { seconds: elapsed }) : t("jobs.running")))
+                    : t("jobs.queuedHint");
+                  var lockedPhase = entry.phase === "removing" || entry.phase === "restoring";
+                  var cancelDisabled = lockedPhase || entry.cancelRequested === true;
                   return el("div", { className: "dshpm-queueRow", key: entry.id },
                     // 排队 ≠ 安装中：排队的那几个 pnpm 根本还没启动（宿主侧靠文件锁串行），
                     // 把两者画成一模一样会让用户以为「三个都在装，怎么这么慢」。
@@ -5879,8 +5946,10 @@ function errorCopy(error) {
                     el("button", {
                       type: "button",
                       className: "dshpm-btn dshpm-btn--quiet dshpm-queueCancel",
+                      disabled: cancelDisabled,
+                      title: lockedPhase ? t("jobs.cancelLockedHint") : "",
                       onClick: function () { cancelJob(entry.id); }
-                    }, t("jobs.cancel"))
+                    }, entry.cancelRequested === true ? t("jobs.cancelling") : t("jobs.cancel"))
                   );
                 })
               )
@@ -5890,11 +5959,11 @@ function errorCopy(error) {
         pending
           ? el(Banner, {
             kind: "warn",
-            title: t("pending.title"),
+            title: pending.kind === "self-update" ? t("pending.selfTitle") : t("pending.title"),
             body: t("pending.body", { name: pending.label, builds: pending.builds.join(", ") })
           }, el("div", { className: "dshpm-bannerActions" },
             el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary", disabled: !!job, onClick: approvePending },
-              t("pending.approve")),
+              pending.kind === "self-update" ? t("pending.selfApprove") : t("pending.approve")),
             el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: function () { setPending(null); } },
               t("pending.cancel"))))
           : null,
@@ -6035,13 +6104,9 @@ function errorCopy(error) {
       };
     }
 
-    // 物化窗口内注入：这一代样式由此归这一代所有（见上方「样式节点的所有权」）。
-    mountStyles();
-
     exports.inject = ["slots", "layout", "locale"];
     exports.apply = function (ctx) {
       ensureStyles();
-      watchStyles(ctx);
       // 自动检查规则在这里启动（模块级守卫保证只跑一次）：
       // 启动时查一次市场本体更新，之后每小时查一次插件更新。
       var stopScheduler = startUpdateScheduler();
@@ -6109,5 +6174,13 @@ function errorCopy(error) {
     };
 
     return module.exports;
-  }
+  },
+  // OPT-5：交给官方 renderer 托管样式生命周期（禁用/替换插件时不再残留样式）。
+  meta: () => ({
+    stylesheets: {
+      "client.css": {
+        text: () => STYLES
+      }
+    }
+  })
 });

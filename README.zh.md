@@ -33,7 +33,7 @@
 
 - **目录大，读得快。** 社区精选目录 [awesome-dsh-plugin](https://awesome-dsh-plugin.com/plugins.json) 4400+ 条（每日更新）；读取 **npm 镜像优先、官方源兜底**，抓取、缓存、重试、降级全在宿主进程，浏览器只读自家接口——列表始终秒开。
 - **更新每一步都看得见。** 左键是合并状态机「检查更新 → 一键更新（N）/ 重新检查」，行内逐条「更新到 x.y.z」；每条结果留在自己那行，跑完给一条**如实**的汇总回执（待重启计成功、失败原因原样写在那一行，不糊弄）。
-- **市场会更新自己。** 启动自动查一次本体更新，有新版本按钮直接亮「更新到 x.y.z」，四态齐全：插件市场更新 → 正在更新… → 更新成功 → 再次检查；下载过路径形状 + `sha256` + 产物自证三道校验，装完**不假装已生效**。
+- **市场会更新自己。** 启动自动查一次本体更新，有新版本按钮直接亮「更新到 x.y.z」，四态齐全：插件市场更新 → 正在更新… → 更新成功 → 再次检查；按 npm 公开版本自检并走官方 updateBundle 更新，装完**不假装已生效**。
 - **「要重启」这件事如实说，而且刷新页面丢不掉。** 需要重启宿主的改动，面板不会悄悄变绿；记账在**宿主半**（`/status.pendingRestart`）而不是页面内存里，所以刷新只丢界面、丢不掉事实。`dsh web` / CLI 下还给一键**「重启 DSH」**（detached 等待、死透再拉起，探活先见过宿主死过一次才自动刷新页面）。**桌面端故意没有这颗按钮**——三条各自独立的理由（壳的 IPC 白名单里没有「请壳重启自己」这种消息、宿主一退出壳就当致命故障、那个「启动失败」框里有一颗「停用所有第三方插件」）写在 [API-CONTRACT §2.6](docs/API-CONTRACT.md)，桌面端改说「关掉窗口再打开」；见 [ROADMAP 第 6 条](docs/ROADMAP.md)。
 - **边界收得紧。** 只装目录内插件、只走宿主 `pluginManager`、写操作只收同源 POST（64 KiB）、目录包 `dist.integrity` 必校验、市场拒绝卸载自己。
 - **像宿主的一部分。** 颜色只用宿主 `--dsw-*` 主题 token 并带兜底值，文案 zh / en 跟随宿主语言；深色 / 浅色、窄屏、`prefers-reduced-motion` 都如实处理（e2e 逐条盯着）。
@@ -107,7 +107,7 @@ dsh plugin --profile web add deepseek-harness-market
 - 安装 / 卸载 / 启用 / 停用只走宿主 `pluginManager`——与 `dsh plugin add` 同一条路径、同一套构建脚本审批规则。
 - 写操作只收**同源 POST**（64 KiB 上限），不接受跨源、不拿 GET 改状态。
 - 市场**拒绝卸载自己**。
-- 自更新的信任锚是清单哈希（路径形状 + `sha256` + 产物自证三道校验）：新版本由 GitHub 附件 `digest` 直接给出 `sha256`，老版本走 `index.json`；挡损坏、截断与单点替换，挡不住「清单与产物一起被换」——如实写在 [API-CONTRACT §2.9](docs/API-CONTRACT.md)，不冒充独立签名。
+- 自更新的版本源与安装源都是 npm 公开 registry（避免 GitHub Release 先建、npm 暂存未批的时间差）：走宿主官方 `updateBundle` 更新，完整性由 pnpm 的 npm SRI 与 lockfile 保证，失败由宿主回装旧版并如实标为「更新未生效」，见 [API-CONTRACT §2.9](docs/API-CONTRACT.md)。
 
 [设计与安全决定](docs/PLUGIN-MARKET.md) · [已知限制](docs/PLUGIN-MARKET.md#7-已知限制与后续工作) · [接口契约](docs/API-CONTRACT.md)
 
@@ -126,7 +126,7 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-门禁**自动发现** `verify/*.test.mjs`（当前 **44 套**：文案键、状态机、安装 spec、自更新通道、
+门禁**自动发现** `verify/*.test.mjs`（当前 **46 套**：文案键、状态机、安装 spec、自更新通道、
 来源判定、发布工作流回归……），逐套跑。其中
 [`release-workflow.test.mjs`](verify/release-workflow.test.mjs) 有一条**反向断言**：
 `pack-release.yml` 里不得出现 `npm stage publish`——把发布步骤再写一遍正是**吃过两次**的那个 bug

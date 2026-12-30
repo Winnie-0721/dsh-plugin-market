@@ -1,11 +1,15 @@
 /**
- * 客户端样式生命周期的回归测试（修复「有功能无样式」）。
+ * 客户端样式生命周期回归（OPT-5：切到官方 meta.stylesheets，去掉 MutationObserver）。
  *
- * 覆盖四条：
- *  1. factory 物化时就挂上样式（DSH 只对物化窗口内的 <style> 记账回收）；
- *  2. 挂的是**新节点**，不会沿用上一代的同 id 节点（新旧共用会让旧代回收时带走新代样式）；
- *  3. 节点被摘掉后，head 观察器与渲染路径都能补回来；
- *  4. 插件 dispose 时观察器断开（不在卸载后复活）。
+ * 官方 renderer（dsh-client-ui-renderer 的 DocumentStyles）读取模块的
+ * meta().stylesheets，在模块活跃时挂载 <style data-plugin data-path>，
+ * 模块禁用/替换/卸载时自动移除——样式生命周期归宿主托管，不再依赖手动观察器。
+ *
+ * 本测试断言：
+ *  1. __ModuleLoader__.load 携带合法 meta().stylesheets，CSS 内容与样式表一致且非空；
+ *  2. 加载与 apply 全程**不创建 MutationObserver**（去掉常驻 DOM 观察开销）；
+ *  3. 手动节点 ensureStyles() 只在 renderer 托管样式不存在时兜底，幂等不重复挂；
+ *  4. apply 正常注册 main 面板与 sidebar.panellist 入口。
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -13,7 +17,6 @@ import { readFileSync } from 'node:fs'
 const bundlePath = process.argv[2] ?? 'plugin-market/lib/client.js'
 const source = readFileSync(bundlePath, 'utf8')
 
-// ── 最小 DOM / React / 观察器桩 ─────────────────────────────────────
 function createDom() {
   const head = {
     children: [],
@@ -22,16 +25,16 @@ function createDom() {
   }
   const document = {
     head,
+    hidden: false,
     createElement(tag) { return { tagName: tag, id: '', textContent: '', parentNode: null, remove() { if (this.parentNode) this.parentNode.removeChild(this) } } },
     getElementById(id) { return head.children.find((n) => n.id === id) ?? null },
-    querySelectorAll() { return [] },
+    querySelectorAll(sel) { return head.children.filter((n) => n.tagName === 'style' && (sel.includes('data-plugin') ? n.dataPlugin === 'deepseek-harness-market' : true)) },
   }
   const observers = []
   class MutationObserver {
-    constructor(callback) { this.callback = callback; this.disconnected = false; observers.push(this) }
+    constructor(cb) { this.cb = cb; observers.push(this) }
     observe() {}
-    disconnect() { this.disconnected = true }
-    fire() { if (!this.disconnected) this.callback([]) }
+    disconnect() {}
   }
   return { document, head, MutationObserver, observers }
 }
@@ -40,12 +43,15 @@ function createReact() {
   return {
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
-    useEffect: (fn) => { fn() },
+    useEffect: () => {},
     useRef: (initial) => ({ current: initial }),
     useMemo: (fn) => fn(),
     useCallback: (fn) => fn,
   }
 }
+
+let passed = 0
+function check(name, fn) { fn(); passed += 1; console.log(`  ✓ ${name}`) }
 
 const dom = createDom()
 globalThis.window = { __ModuleLoader__: { load(handoff) { globalThis.__handoff = handoff } } }
@@ -53,78 +59,66 @@ globalThis.document = dom.document
 globalThis.MutationObserver = dom.MutationObserver
 globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true, groups: [], items: [], page: { page: 1, pages: 1 }, catalog: {}, categories: [] }) })
 
-// 仅测试用：以最小桩执行 bundle 的 factory
-new Function('window', 'document', 'MutationObserver', 'React', source)(
-  globalThis.window, dom.document, dom.MutationObserver, null,
-)
+new Function('window', 'document', 'MutationObserver', 'React', source)(globalThis.window, dom.document, dom.MutationObserver, null)
+const handoff = globalThis.__handoff
 
-// 仅测试用：以最小桩执行 bundle 并真正物化（load 只注册 factory，样式是在 factory 体内挂的，
-// 所以必须调用 factory，而不是只执行脚本）。
+check('__ModuleLoader__.load 携带 meta().stylesheets 且 CSS 非空完整', () => {
+  assert.ok(handoff && typeof handoff === 'object', '应调用 load 注册')
+  assert.equal(handoff.id, 'deepseek-harness-market')
+  assert.equal(typeof handoff.meta, 'function', '应提供 meta() 元信息函数')
+  const meta = handoff.meta()
+  const sheets = meta && meta.stylesheets
+  assert.ok(sheets && typeof sheets === 'object', 'meta().stylesheets 必须是对象')
+  const entries = Object.entries(sheets)
+  assert.ok(entries.length >= 1, '至少有一张样式表')
+  const css = entries[0][1].text({ asset: (x) => x })
+  assert.equal(typeof css, 'string')
+  assert.ok(css.length > 10000, 'CSS 长度应完整（不是空壳）')
+  assert.ok(css.includes('.dshpm-root'), 'CSS 应包含市场根类名')
+})
+
+check('加载与物化全程不创建 MutationObserver', () => {
+  assert.equal(dom.observers.length, 0, 'factory 物化阶段不得创建 MutationObserver')
+})
+
 const react = createReact()
-function materialize() {
-  globalThis.__handoff = null
-  new Function('window', 'document', 'MutationObserver', 'React', source)(
-    globalThis.window, dom.document, dom.MutationObserver, null,
-  )
-  const handoff = globalThis.__handoff
-  assert.ok(handoff, 'bundle 必须通过 __ModuleLoader__.load 注册')
-  assert.equal(handoff.id, 'deepseek-harness-market', 'bundle id 必须是包名')
-  return handoff.factory((spec) => {
-    if (spec === 'react') return react
-    throw new Error('unexpected require: ' + spec)
-  })
-}
+const exportsObject = handoff.factory((spec) => {
+  if (spec === 'react') return react
+  throw new Error('unexpected require: ' + spec)
+})
 
-// 1) 物化即挂样式
-const exportsObject = materialize()
-const first = dom.head.children.filter((n) => n.id === 'deepseek-harness-market-style')
-assert.equal(first.length, 1, 'factory 物化后应当恰好有一个样式节点')
+check('factory 物化不创建 MutationObserver、也不手动抢挂样式', () => {
+  assert.equal(dom.observers.length, 0)
+  assert.equal(dom.head.children.filter((n) => n.id === 'deepseek-harness-market-style').length, 0, '主路径交给 meta.stylesheets，物化时不重复手动挂')
+})
 
-// 2) 再来一次物化：必须是新节点，而不是复用旧的
-const snapshot = first[0]
-dom.document.head.removeChild(snapshot) // 模拟 DSH 回收上一代
-materialize()
-const second = dom.head.children.filter((n) => n.id === 'deepseek-harness-market-style')
-assert.equal(second.length, 1, '重新物化后仍应恰好有一个样式节点')
-assert.notEqual(second[0], snapshot, '重新物化必须挂新节点，不能沿用上一代的节点')
-
-// 3) 激活插件：观察器与生命周期接线就位
 const registrations = []
 const slots = {
-  // 真实宿主会等席位声明出现后再调用 factory；桩里立即调用即可。
-  inject(key, factory) { registrations.push({ key, register: factory }); factory() },
+  inject(key, factory) { registrations.push(key); factory() },
   register(options, component) { return ((slots.entries ??= []).push({ options, component }), () => {}) },
 }
-const disposers = []
 const ctx = {
   get: (name) => (name === 'slots' ? slots : undefined),
-  effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => {} },
+  effect: (fn) => { fn(); return () => {} },
   on: () => {},
   slots,
 }
-exportsObject.apply(ctx)
-assert.ok(disposers.length > 0, 'apply 应当用 ctx.effect 注册观察器的断开')
-const observer = dom.observers[dom.observers.length - 1]
-assert.ok(observer, 'apply 应当安装 head 观察器')
 
-// 4) 样式被别的东西摘掉：观察器补回来
-dom.document.head.removeChild(second[0])
-assert.equal(dom.head.children.length, 0, '前置条件：样式已被摘掉')
-observer.fire()
-assert.equal(dom.head.children.filter((n) => n.id === 'deepseek-harness-market-style').length, 1, '观察器应把样式补回来')
+check('apply 注册席位且无 MutationObserver、无重复手动样式节点', () => {
+  exportsObject.apply(ctx)
+  assert.ok(registrations.includes('main') && registrations.includes('sidebar.panellist'))
+  assert.equal(dom.observers.length, 0, 'apply 后仍不得有 MutationObserver')
+  const manual = dom.head.children.filter((n) => n.id === 'deepseek-harness-market-style')
+  assert.ok(manual.length <= 1, '兜底节点至多一个（幂等）')
+})
 
-// 5) 渲染路径也能补，且 dispose 后观察器断开
-const mainEntry = (slots.entries ?? []).find((e) => e.options && e.options.name === 'main')
-assert.ok(mainEntry, '应注册 main 面板')
-dom.document.head.removeChild(dom.head.children[0])
-mainEntry.component({}) // 渲染一次：应把样式补回来
-assert.equal(dom.head.children.filter((n) => n.id === 'deepseek-harness-market-style').length, 1, '渲染路径应当把样式补回来')
-for (const dispose of disposers) dispose()
-assert.equal(observer.disconnected, true, 'dispose 后观察器必须断开')
+check('renderer 托管样式已在 head 时，ensureStyles 不再挂手动副本', () => {
+  dom.head.children.length = 0
+  const managed = { tagName: 'style', id: '', dataPlugin: 'deepseek-harness-market', textContent: 'managed' }
+  dom.head.appendChild(managed)
+  exportsObject.apply(ctx)
+  assert.equal(dom.head.children.length, 1, '已有托管样式时不应再挂 id 兜底节点')
+  assert.equal(dom.head.children[0], managed)
+})
 
-console.log('样式生命周期回归：5/5 通过')
-console.log('  ✓ 物化即挂样式')
-console.log('  ✓ 重新物化挂新节点（不沿用上一代）')
-console.log('  ✓ apply 安装 head 观察器')
-console.log('  ✓ 被摘掉后观察器补回')
-console.log('  ✓ 渲染路径补回 + dispose 断开观察器')
+console.log(`\n样式生命周期回归：${passed}/5 通过`)

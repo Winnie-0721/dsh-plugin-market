@@ -33,7 +33,7 @@
 
 - **目录大，读得快。** 社区精选目录 [awesome-dsh-plugin](https://awesome-dsh-plugin.com/plugins.json) 4400+ 条（每日更新）；读取 **npm 镜像优先、官方源兜底**，抓取、缓存、重试、降级全在宿主进程，浏览器只读自家接口——列表始终秒开。
 - **更新每一步都看得见。** 左键是合并状态机「检查更新 → 一键更新（N）/ 重新检查」，行内逐条「更新到 x.y.z」；每条结果留在自己那行，跑完给一条**如实**的汇总回执（待重启计成功、失败原因原样写在那一行，不糊弄）。
-- **市场会更新自己，而且不再被单条线路卡死。** 启动自动查一次本体更新，有新版本按钮直接亮「更新到 x.y.z」，四态齐全：插件市场更新 → 正在更新… → 更新成功 → 再次检查；下载过路径形状 + `sha256` + 产物自证三道校验，装完**不假装已生效**。GitHub 的几条通道**各自独立地会挂**（`api.github.com` 匿名限流、`raw` 时通时断、jsDelivr 主域名 `ECONNRESET`、公共加速前缀整体下线），所以每一次请求都按「每类服务一组候选线路」逐个试，并**记住本轮证明能用的那条**提前；公共加速服务常用 **200 + 自己的 HTML 错误页**敷衍上游失败，这类载荷被当场识破、不会把一条死线路记成可用。另外 `DSHM_GITHUB_PROXY` 可给一个自建前缀（**插到候选最前**，而不是替换整张表——替换会把一次镜像故障变成整条通道不可用）。实测：改装前本机 `check()` 12.4s 全失败（四个源一个都没成）；改装后连跑三轮**每次都成功**（5.8s / 7.1s / 8.4s），最坏耗时不比改装前差（预算默认等于单次超时，所以只是把那段时间摊给几条线路）。见 [API-CONTRACT §2.8.1](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md)。
+- **市场会更新自己，而且不再被单条线路卡死。** 启动自动查一次本体更新，有新版本按钮直接亮「更新到 x.y.z」，四态齐全：插件市场更新 → 正在更新… → 更新成功 → 再次检查；按 npm 公开版本自检并走官方 updateBundle 更新，装完**不假装已生效**。GitHub 的几条通道**各自独立地会挂**（`api.github.com` 匿名限流、`raw` 时通时断、jsDelivr 主域名 `ECONNRESET`、公共加速前缀整体下线），所以每一次请求都按「每类服务一组候选线路」逐个试，并**记住本轮证明能用的那条**提前；公共加速服务常用 **200 + 自己的 HTML 错误页**敷衍上游失败，这类载荷被当场识破、不会把一条死线路记成可用。另外 `DSHM_GITHUB_PROXY` 可给一个自建前缀（**插到候选最前**，而不是替换整张表——替换会把一次镜像故障变成整条通道不可用）。实测：改装前本机 `check()` 12.4s 全失败（四个源一个都没成）；改装后连跑三轮**每次都成功**（5.8s / 7.1s / 8.4s），最坏耗时不比改装前差（预算默认等于单次超时，所以只是把那段时间摊给几条线路）。见 [API-CONTRACT §2.8.1](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md)。
 - **新装的插件当场生效，不用重启。** 宿主**故意不**对已装的包做热应用——`pluginManager.installBundle` 在调用 `reload()` **之前**就返回 `restart-required`——所以这一步由市场自己做：把一个刚装好的插件通过市场自己的 `Include` 子树挂进正在运行的组合（输入文件是 `<profile>/.deepseek-harness-market/` 下一次性的 `hot-<pid>-N.yml`（本插件专属目录，不与参考项目 dshmarket 共用），每次启动擦掉，因为持久化仍归 `dsh.profile.bundles`）。面板随后写「不用重启」，**重启横幅也不会亮**。六条边界都做了断言：只支持纯 `id`/`name` insert 的 patch（`config:` 块、行内 `config: {}`、或任何别的键都会整体作废并如实回「重启后生效」）；热挂载目录与文件名带本插件专属前缀与进程 pid，不与参考项目 dshmarket 共用 `.dsh-market/hot-N.yml`；**升级永远不热挂**（替换活着的包时 Node 的 ESM 缓存给旧模块，挂上去只是演戏）；挂载 / 卸载都有硬超时（10s，卡在等服务的插件不能把请求挂死）；挂载失败回滚（销毁半挂子树 + 删输入文件）；没能确认停止的卸载报 `false`，不谎报已卸掉。见 [API-CONTRACT §2.4.1](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md)；逻辑移植自官方 [dsh-market](https://github.com/dsh-market/dsh-market) 的 `src/hot.ts`（保留形状，不抄代码）。
 - **「要重启」这件事如实说，而且刷新页面丢不掉。** 需要重启宿主的改动，面板不会悄悄变绿；记账在**宿主半**（`/status.pendingRestart`）而不是页面内存里，所以刷新只丢界面、丢不掉事实。`dsh web` / CLI 下还给一键**「重启 DSH」**（detached 等待、死透再拉起，探活先见过宿主死过一次才自动刷新页面）。**能不能一键重启按部署环境判，而不是一律拒绝或一律允许**：systemd 服务下 systemd 默认 `KillMode=control-group` 会把重启助手连坐清掉（服务被杀且不会自己回来）、桌面壳下替代进程会被单实例锁挡在门外（壳的 IPC 白名单里也没有「请壳重启自己」这种消息、宿主一退出壳就当致命故障，三条独立的理由见 [API-CONTRACT §2.6](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md) 与 [ROADMAP 第 6 条](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/ROADMAP.md)）、`--inspect` 调试会话会被打断——三种情况各自给出**不同的下一步**（`systemctl restart` / 关窗重开 / 断开调试器），合成一句会让用户去试不可能成功的办法。识别 systemd 要**两个信号**：`INVOCATION_ID` 是继承的，只看它会把普通终端和 CI runner 也关掉（那是比原 bug 更坏的 bug），所以还要看父进程是不是 unit 的主进程。见 [API-CONTRACT §2.10](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md)。
 - **边界收得紧。** 只装目录内插件、只走宿主 `pluginManager`、写操作只收同源 POST（64 KiB）、目录包 `dist.integrity` 必校验、市场拒绝卸载自己。
@@ -108,7 +108,7 @@ dsh plugin --profile web add deepseek-harness-market
 - 安装 / 卸载 / 启用 / 停用只走宿主 `pluginManager`——与 `dsh plugin add` 同一条路径、同一套构建脚本审批规则。
 - 写操作只收**同源 POST**（64 KiB 上限），不接受跨源、不拿 GET 改状态。
 - 市场**拒绝卸载自己**。
-- 自更新的信任锚是清单哈希（路径形状 + `sha256` + 产物自证三道校验）：新版本由 GitHub 附件 `digest` 直接给出 `sha256`，老版本走 `index.json`；挡损坏、截断与单点替换，挡不住「清单与产物一起被换」——如实写在 [API-CONTRACT §2.9](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md)，不冒充独立签名。
+- 自更新的版本源与安装源都是 npm 公开 registry（避免 GitHub Release 先建、npm 暂存未批的时间差）：走宿主官方 `updateBundle` 更新，完整性由 pnpm 的 npm SRI 与 lockfile 保证，失败由宿主回装旧版并如实标为「更新未生效」，见 [API-CONTRACT §2.9](docs/API-CONTRACT.md)。
 
 [设计与安全决定](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/PLUGIN-MARKET.md) · [已知限制](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/PLUGIN-MARKET.md#7-已知限制与后续工作) · [接口契约](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md)
 
@@ -130,7 +130,7 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-门禁**自动发现** `verify/*.test.mjs`（当前 **44 套**：文案键、状态机、安装 spec、自更新通道、
+门禁**自动发现** `verify/*.test.mjs`（当前 **46 套**：文案键、状态机、安装 spec、自更新通道、
 来源判定、发布工作流回归……），逐套跑。其中
 [`release-workflow.test.mjs`](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/verify/release-workflow.test.mjs) 有一条**反向断言**：
 `pack-release.yml` 里不得出现 `npm stage publish`——把发布步骤再写一遍正是**吃过两次**的那个 bug

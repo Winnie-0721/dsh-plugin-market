@@ -20,7 +20,7 @@ import {
   timeoutSignal
 } from './catalog-npm.js'
 import { readBoundedBody } from './http-body.js'
-import { looksLikeShardManifestUrl, readCatalogFromShards, SHARD_PROTOCOL } from './catalog-shard-fetch.js'
+import { etagOf, looksLikeShardManifestUrl, readCatalogFromShards, SHARD_PROTOCOL } from './catalog-shard-fetch.js'
 
 /** 官方快照地址：npm 路线全部失败时的最后兜底。 */
 export const DEFAULT_SOURCE = 'https://awesome-dsh-plugin.com/plugins.json'
@@ -951,6 +951,22 @@ function describeError(error) {
  * 目录缓存：TTL 10 分钟；并发抓取共用同一个 in-flight Promise；
  * 失败时保留旧缓存并置 stale；完全无缓存时返回错误码而不是空目录。
  * 每个源只试一次——源列表（镜像 → npm 官方 → 官方 URL）本身就是重试。
+ *
+ * OPT-2（2026-12-30）新增三件事，都不改变上面的失败语义：
+ *
+ *  1. **分片 sha256 增量复用**。实例内维护 `shardCache`（键 `<id>.<part>`，值
+ *     `{ sha256, plugins }`）传给 readCatalogFromShards：清单里 sha256 没变的分片
+ *     不发 HTTP、不重算哈希、不重复 JSON.parse/校验。全部分片命中（`result.reused`）
+ *     时**跳过 normalizeCatalog**，直接复用上一次的规范化快照（只刷新 fetchedAt）。
+ *     分片清单与单体 URL 源带 ETag/If-None-Match：304 复用缓存并刷新 fetchedAt。
+ *
+ *  2. **stale-while-revalidate**。TTL 到期且已有缓存时，`ensure()` **立即返回旧缓存**
+ *     （`revalidating: true`），后台触发 fetchCatalog（复用同一个 `inflight`）；
+ *     后台成功后换上新快照，失败则把旧缓存标 `stale: true` 并记 lastFailure（下一次
+ *     请求会按冷却窗口退避）。`refresh()` 仍然是同步强刷：等待到底、失败如实报错。
+ *
+ *  3. 可观测：`refreshing()` 返回后台/同步抓取是否在飞；`ensure()` 在 SWR 路径上带
+ *     `revalidating: true`；缓存快照上的 `stale` / `error` 语义与以前一致。
  */
 export function createCatalogCache(options = {}) {
   const fetchImpl = typeof options.fetch === 'function' ? options.fetch : globalThis.fetch
@@ -965,6 +981,17 @@ export function createCatalogCache(options = {}) {
   let current = null
   let inflight = null
   let lastFailure = null
+  // OPT-2：跨刷新复用的分片缓存（键 `<id>.<part>`，值 { sha256, bytes, etag, plugins }）与
+  // 条件请求缓存（分片清单 ETag/清单对象；单体 URL 的 ETag/raw）。
+  // 用 let + invalidate 时整体换新对象：在飞的抓取拿到的是旧对象引用，其写入随旧对象
+  // 一起被丢弃——不会把 invalidate 之前的数据悄悄写回新缓存。
+  let shardCache = Object.create(null)
+  let manifestCache = Object.create(null)
+  let urlCache = new Map()
+  // 上一次成功归一化的快照（内容未变且来源一致时可复用）。
+  let lastSnapshot = null
+  // invalidate() 的代数：后台再验证若跨过一次 invalidate 就不得回写缓存。
+  let epoch = 0
 
   const sourcesOf = () => {
     if (explicitSources !== null) return explicitSources
@@ -988,10 +1015,23 @@ export function createCatalogCache(options = {}) {
     return list.length > 0 ? list[0].label : DEFAULT_SOURCE
   }
 
+  /**
+   * URL 源（单片 plugins.json 或 `<base>/index.json`）。
+   *
+   * ETag / If-None-Match（OPT-2）：缓存层按 URL 记住上次响应的 ETag 与解析结果
+   * （`urlCache`：Map<url, { etag, raw }>）。带了 ETag 的源在下次请求里发
+   * `if-none-match`；**304 直接复用上次的 raw** 并刷新 fetchedAt（由上层做），
+   * 不重读正文、不重新解析。没有 ETag 的源行为与以前完全一致。
+   */
   async function readUrlSource(source) {
     if (typeof fetchImpl !== 'function') {
       return { ok: false, kind: 'network', reason: '当前运行环境没有 fetch' }
     }
+    const urlKey = String(source.url)
+    const cached = urlCache.get(urlKey) ?? null
+    const headers = { accept: 'application/json' }
+    const conditional = cached !== null && typeof cached.etag === 'string' && cached.etag !== ''
+    if (conditional) headers['if-none-match'] = cached.etag
     let response
     try {
       // 只发 GET、不带凭据、不落盘。
@@ -999,7 +1039,7 @@ export function createCatalogCache(options = {}) {
         method: 'GET',
         redirect: 'follow',
         credentials: 'omit',
-        headers: { accept: 'application/json' },
+        headers,
         signal: timeoutSignal(source.timeoutMs)
       })
     } catch (error) {
@@ -1007,6 +1047,13 @@ export function createCatalogCache(options = {}) {
     }
     if (response === null || response === undefined || typeof response.ok !== 'boolean') {
       return { ok: false, kind: 'network', reason: '响应无法识别' }
+    }
+    if (response.status === 304 && conditional) {
+      // 304：正文为空，复用上次的 raw（它当初已通过 JSON.parse 与 validateCatalogPayload）。
+      // ETag 若被服务端换掉，记新的；没有就保留旧的。
+      const nextEtag = etagOf(response)
+      if (nextEtag !== null) cached.etag = nextEtag
+      return { ok: true, raw: cached.raw, label: source.url, notModified: true }
     }
     if (response.ok !== true) {
       return { ok: false, kind: response.status >= 500 ? 'http' : 'http-4xx', reason: `HTTP ${response.status}` }
@@ -1033,6 +1080,9 @@ export function createCatalogCache(options = {}) {
     } catch {
       return { ok: false, kind: 'not-json', reason: '正文不是合法 JSON' }
     }
+    const etag = etagOf(response)
+    if (etag !== null) urlCache.set(urlKey, { etag, raw })
+    else urlCache.delete(urlKey)
     return { ok: true, raw, label: source.url }
   }
 
@@ -1067,19 +1117,36 @@ export function createCatalogCache(options = {}) {
   async function fetchCatalog() {
     const attempts = []
     for (const source of sourcesOf()) {
-      const result =
-        source.kind === 'npm'
-          ? await readCatalogFromNpm(source, { fetch: fetchImpl })
-          : source.kind === 'shards'
-            ? await readCatalogFromShards({
-                fetch: fetchImpl,
-                manifestUrl: source.manifestUrl ?? source.url,
-                label: source.label
-              })
-            : await readUrlSource(source)
+      let result
+      if (source.kind === 'npm') {
+        result = await readCatalogFromNpm(source, { fetch: fetchImpl })
+      } else if (source.kind === 'shards') {
+        const manifestUrl = source.manifestUrl ?? source.url
+        // 每个清单地址一份条件请求缓存（ETag + 上次清单对象）。
+        let manifestState = manifestCache[manifestUrl]
+        if (manifestState === undefined) manifestState = manifestCache[manifestUrl] = { etag: null, manifest: null }
+        result = await readCatalogFromShards({
+          fetch: fetchImpl,
+          manifestUrl,
+          label: source.label,
+          shardCache,
+          manifestCache: manifestState
+        })
+      } else {
+        result = await readUrlSource(source)
+      }
       if (result.ok === true) {
         const validation = validateCatalogPayload(result.raw)
-        if (validation.ok === true) return { ok: true, raw: result.raw, source: result.label ?? source.label }
+        if (validation.ok === true) {
+          return {
+            ok: true,
+            raw: result.raw,
+            source: result.label ?? source.label,
+            // OPT-2：分片源全部分片 sha256 命中 ⇒ 上层跳过 normalizeCatalog，直接复用快照。
+            reused: result.reused === true,
+            notModified: result.notModified === true
+          }
+        }
         attempts.push({ label: source.label, short: source.short, kind: 'invalid', reason: `结构不符：${validation.message}` })
         continue
       }
@@ -1088,40 +1155,32 @@ export function createCatalogCache(options = {}) {
     return toFailure(attempts)
   }
 
-  async function load(force) {
-    if (force !== true) {
-      const fresh = current !== null && current.stale !== true && now() - current.fetchedAtMs < ttlMs
-      if (fresh) return { ok: true, cache: current, cached: true }
-      if (lastFailure !== null && now() - lastFailure.at < cooldownMs) {
-        if (current !== null) {
-          return { ok: true, cache: current, staleFallback: true, error: lastFailure.code, attempts: lastFailure.attempts }
+  /** 把一次成功的抓取结果落成快照。reused（分片全命中）时跳过 normalizeCatalog。 */
+  function acceptSuccess(result) {
+    // 并发等待者拿到的是**同一个** result 对象：只让第一个归一化，其余复用同一份快照。
+    // 不这么做的话，N 个并发调用会对同一份 raw 各跑一次 normalizeCatalog（每次约 2.5ms
+    // 同步 CPU），而且各造一份新的 plugins 数组——按数组身份记忆化的 matchIndexFor
+    // 会被每一份新数组逐个击破，等于没缓存。冷启动瞬间客户端会并发打好几个接口。
+    if (result.normalized === undefined) {
+      const fetchedAtMs = now()
+      // 内容未变（304 复用 raw，或分片 sha256 全命中）且来源相同 ⇒ 复用旧快照的
+      // plugins/categories，只刷新 fetchedAt——不重新 normalizeCatalog。
+      const contentUnchanged = result.reused === true || result.notModified === true
+      const reusedSnapshot =
+        contentUnchanged &&
+        lastSnapshot !== null &&
+        lastSnapshot.source === result.source
+          ? lastSnapshot
+          : null
+      if (reusedSnapshot !== null) {
+        result.normalized = {
+          ...reusedSnapshot,
+          fetchedAt: new Date(fetchedAtMs).toISOString(),
+          fetchedAtMs,
+          stale: false,
+          error: null
         }
-        return {
-          ok: false,
-          code: lastFailure.code,
-          status: lastFailure.status,
-          message: lastFailure.message,
-          hint: lastFailure.hint,
-          attempts: lastFailure.attempts
-        }
-      }
-    }
-
-    if (inflight === null) {
-      // 并发抓取共用同一个 Promise：契约 §3.4 明确要求，也避免同一瞬间把整份源列表打一遍。
-      inflight = fetchCatalog().finally(() => {
-        inflight = null
-      })
-    }
-    const result = await inflight
-
-    if (result.ok === true) {
-      // 并发等待者拿到的是**同一个** result 对象：只让第一个归一化，其余复用同一份快照。
-      // 不这么做的话，N 个并发调用会对同一份 raw 各跑一次 normalizeCatalog（每次约 2.5ms
-      // 同步 CPU），而且各造一份新的 plugins 数组——按数组身份记忆化的 matchIndexFor
-      // 会被每一份新数组逐个击破，等于没缓存。冷启动瞬间客户端会并发打好几个接口。
-      if (result.normalized === undefined) {
-        const fetchedAtMs = now()
+      } else {
         result.normalized = {
           ...normalizeCatalog(result.raw, { source: result.source }),
           fetchedAt: new Date(fetchedAtMs).toISOString(),
@@ -1130,11 +1189,16 @@ export function createCatalogCache(options = {}) {
           error: null
         }
       }
-      current = result.normalized
-      lastFailure = null
-      return { ok: true, cache: current }
     }
+    current = result.normalized
+    // 任何一次成功快照都可作为下次「内容未变」时的复用基线（来源需一致）。
+    lastSnapshot = result.normalized
+    lastFailure = null
+    return { ok: true, cache: current }
+  }
 
+  /** 把一次失败的抓取结果记进 lastFailure，并按语义决定「保留旧缓存」还是「如实报错」。 */
+  function acceptFailure(result, force) {
     lastFailure = {
       at: now(),
       code: result.code,
@@ -1168,6 +1232,80 @@ export function createCatalogCache(options = {}) {
     }
   }
 
+  /** 取一个在飞（或新建）的抓取 Promise；并发抓取共用同一个，契约 §3.4。 */
+  function flight() {
+    if (inflight === null) {
+      // 并发抓取共用同一个 Promise：契约 §3.4 明确要求，也避免同一瞬间把整份源列表打一遍。
+      inflight = fetchCatalog().finally(() => {
+        inflight = null
+      })
+    }
+    return inflight
+  }
+
+  /**
+   * 后台再验证（stale-while-revalidate）：不阻塞调用方，复用 inflight，
+   * 结果走 acceptSuccess/acceptFailure。Promise 永不 reject（fetchCatalog 本身结构化返回）。
+   */
+  function revalidate() {
+    const startedEpoch = epoch
+    return flight().then(
+      (result) => {
+        // 期间被 invalidate 过：这次后台结果作废，不能把旧目录写回刚清空的缓存。
+        if (startedEpoch !== epoch) return { ok: false, code: 'invalidated' }
+        return result.ok === true ? acceptSuccess(result) : acceptFailure(result, false)
+      },
+      (error) => {
+        // fetchCatalog 结构化返回失败，正常不会走到这里；真抛了也不能变成未处理的 rejection。
+        if (startedEpoch !== epoch) return { ok: false, code: 'invalidated' }
+        lastFailure = {
+          at: now(),
+          code: 'catalog-unavailable',
+          status: 502,
+          message: '目录抓取异常。',
+          hint: `${describeError(error)}`,
+          attempts: []
+        }
+        if (current !== null) current = { ...current, stale: true, error: 'catalog-unavailable' }
+        return { ok: false, code: 'catalog-unavailable' }
+      }
+    ).catch(() => ({ ok: false, code: 'catalog-unavailable' }))
+  }
+
+  async function load(force) {
+    if (force !== true) {
+      const fresh = current !== null && current.stale !== true && now() - current.fetchedAtMs < ttlMs
+      if (fresh) return { ok: true, cache: current, cached: true }
+      if (lastFailure !== null && now() - lastFailure.at < cooldownMs) {
+        if (current !== null) {
+          return { ok: true, cache: current, staleFallback: true, error: lastFailure.code, attempts: lastFailure.attempts }
+        }
+        return {
+          ok: false,
+          code: lastFailure.code,
+          status: lastFailure.status,
+          message: lastFailure.message,
+          hint: lastFailure.hint,
+          attempts: lastFailure.attempts
+        }
+      }
+      // OPT-2 stale-while-revalidate：TTL 到期（或上次失败后已过冷却）且已有缓存时，
+      // **立即返回旧缓存**并让后台去拉新——不阻塞当前请求。刷新结果（成功换新 /
+      // 失败标 stale）由后台的 acceptSuccess/acceptFailure 落地，下一次请求看到。
+      // 同一时刻的并发 ensure() 都走这里、都复用同一个 inflight，不会重复抓取。
+      if (current !== null) {
+        revalidate()
+        // 注意：这里不带 staleFallback——那是「失败后回退」的标记；SWR 是正常的
+        // 后台再验证，本次只是立即返回旧缓存（revalidating:true）。
+        return { ok: true, cache: current, revalidating: true }
+      }
+    }
+
+    const result = await flight()
+    if (result.ok === true) return acceptSuccess(result)
+    return acceptFailure(result, force)
+  }
+
   return {
     /** 首个源的展示名，仅供日志诊断。 */
     source: sourceLabel,
@@ -1177,9 +1315,16 @@ export function createCatalogCache(options = {}) {
     peek: () => current,
     ensure: () => load(false),
     refresh: () => load(true),
+    /** OPT-2 可观测：是否有抓取在飞（SWR 后台再验证或同步刷新），供 /status 或日志使用。 */
+    refreshing: () => inflight !== null,
     invalidate: () => {
+      epoch += 1
       current = null
       lastFailure = null
+      lastSnapshot = null
+      shardCache = Object.create(null)
+      manifestCache = Object.create(null)
+      urlCache = new Map()
     },
     config: { ttlMs, cooldownMs }
   }

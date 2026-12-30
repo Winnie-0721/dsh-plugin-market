@@ -464,6 +464,81 @@ await check('runInstallJob 的成败判据：failed/unknown 不算，applied/res
   assert.match(host, /ok: false,\n        payload: result,/, '失败分支要带 payload（客户端靠它渲染详细原因）')
 })
 
+console.log('\n[8] N7：阶段跟踪、不可中断阶段禁止取消、并发上限')
+
+await check('notePhase 更新运行中作业的 phase 并在 publicView 输出', async () => {
+  let release
+  const queue = createInstallJobQueue({
+    runJob: async () => new Promise((resolve) => { release = resolve }),
+  })
+  const s = queue.submit({ key: 'p1', name: 'P', kind: 'update' })
+  await tick(10)
+  assert.equal(queue.get(s.job.id).phase, 'checking', '开跑默认进入预检阶段')
+  assert.equal(queue.notePhase('wrong-request-id', 'removing'), false, '不存在的 requestId 不得误中')
+  const internal = queue.list().active[0]
+  assert.equal(internal.phase, 'checking')
+  release({ ok: true, payload: { application: 'applied' } })
+  await tick(10)
+  assert.equal(queue.get(s.job.id).state, 'succeeded')
+  assert.equal(queue.notePhase('nobody', 'installing'), false)
+})
+
+await check('removing / restoring 阶段取消被拒且不调用宿主 cancelJob', async () => {
+  let release
+  let cancelCalls = 0
+  const queue = createInstallJobQueue({
+    runJob: async () => new Promise((resolve) => { release = resolve }),
+  })
+  const s = queue.submit({ key: 'lock1', name: 'L' })
+  await tick(10)
+  release({ ok: true, payload: { application: 'applied' } })
+  await tick(10)
+
+  let jobReqId = null
+  const q2 = createInstallJobQueue({
+    runJob: async (job) => {
+      jobReqId = job.requestId
+      return new Promise((resolve) => { release = resolve })
+    },
+  })
+  const s2 = q2.submit({ key: 'lock2', name: 'L2' })
+  await tick(10)
+  for (const phase of ['removing', 'restoring']) {
+    q2.notePhase(jobReqId, phase)
+    assert.equal(q2.get(s2.job.id).phase, phase)
+    const res = await q2.cancel(s2.job.id, async () => { cancelCalls += 1; return { status: 'cancelled' } })
+    assert.equal(res.ok, false)
+    assert.equal(res.code, 'cancel-not-allowed')
+  }
+  assert.equal(cancelCalls, 0, '不可中断阶段绝不能调 cancelInstall')
+  // 回到可取消阶段（installing）则放行
+  q2.notePhase(jobReqId, 'installing')
+  const okCancel = await q2.cancel(s2.job.id, async () => { cancelCalls += 1; return { status: 'cancelled' } })
+  assert.equal(okCancel.ok, true)
+  assert.equal(cancelCalls, 1)
+  release({ ok: true, payload: { application: 'applied' } })
+  await tick(10)
+})
+
+await check('installConcurrency 被钳制在 1–4（填 20 只会并发 4）', async () => {
+  let current = 0
+  let peak = 0
+  const queue = createInstallJobQueue({
+    concurrency: 20,
+    runJob: async () => {
+      current += 1
+      peak = Math.max(peak, current)
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      current -= 1
+      return { ok: true, payload: { application: 'applied' } }
+    }
+  })
+  assert.ok(queue.config.concurrency <= 4, `队列并发上限必须 <=4，实际 ${queue.config.concurrency}`)
+  for (let i = 0; i < 8; i += 1) queue.submit({ key: `c${i}`, name: `C${i}` })
+  await tick(150)
+  assert.ok(peak <= 4, `峰值并发 ${peak} 不得超过 4`)
+})
+
 console.log('')
 if (failures.length > 0) {
   console.log(`安装作业回归：${passed}/${passed + failures.length} 通过，失败：${failures.map((f) => f.name).join('；')}`)

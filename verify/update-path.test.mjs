@@ -39,13 +39,15 @@ check('兼容降级：旧宿主没有 updateBundle 时仍用 installBundle', () 
   assert.match(host, /else \{\s*result = await manager\.installBundle\(spec,/, '旧宿主回落路径必须保留')
 })
 
-check('officialUpdateTarget 只接受 npm 名 + 像样的 semver 版本', () => {
+check('officialUpdateTarget 支持 npm semver 与 git pinned commit，拒绝垃圾版本', () => {
   const start = host.indexOf('function officialUpdateTarget(job)')
   assert.ok(start >= 0, '要有 officialUpdateTarget')
-  const body = host.slice(start, start + 700)
+  const body = host.slice(start, start + 1800)
   assert.match(body, /optionalText\(job\.npm\)/, '取 npm 名')
   assert.match(body, /optionalText\(job\.expectedVersion\)/, '取目录版本')
   assert.match(body, /SEMVER_LIKE\.test\(version\)/, '版本必须像 semver')
+  assert.match(body, /job\.gitSpec/, 'N6：支持 git pinned commit 分支')
+  assert.match(body, /\[0-9a-f\]\{40\}/i, 'git commit 必须是完整 40 位十六进制')
 })
 
 console.log('\n[2] 客户端把 kind 告诉服务端')

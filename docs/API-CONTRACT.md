@@ -669,28 +669,20 @@ GitHub 源码归档也只走规范 codeload 地址，让 pnpm 的完整性策略
 
 ### 2.9 `POST /plugin-market/self-update`
 
-应用自更新：下载产物 → 三道校验 → 交给宿主 `pluginManager.installBundle(<本地绝对路径>)`。
+应用自更新：查 npm 公开 registry 的最新版本 → 交给官方 `pluginManager.updateBundle(MARKET_PACKAGE, latest, { requestId, approvedBuilds? })` 安装。
 
-请求体：`{}`（无字段）。要求来源判定通过（§1）。
+请求体：`{}` 或 `{ "approvedBuilds": ["esbuild"] }`（构建脚本批准名单，透传给 `updateBundle`）。要求来源判定通过（§1）。
 
-响应：`{ "ok": true, "application": "restart-required", "from": "1.0.2", "to": "1.1.0", "requiresRestart": true, "tarball": "<绝对路径>", "bytes": 309082, "warnings": [] }`。
+响应（更新成功且待重启）：`{ "ok": true, "application": "restart-required", "from": "1.4.3", "to": "1.4.4", "requiresRestart": true, "updated": true, "restored": false, "pendingRestart": …, "pendingBuilds": [], "tarball": null, "bytes": null, "warnings": [] }`。
 
-- `application` 由宿主给出；`requiresRestart` 恒为 `true`——**宿主半在进程里被 Loader 缓存，装完必须重启 DSH 才生效**（§见 docs/RELEASING.md §5）。客户端不得把它渲染成「已生效」。
-- 已是最新时返回 `{ "ok": true, "application": "up-to-date", … }`，**不下载、不调用安装**。
-- 失败码（都是 `502`，语义不同，客户端分开说明）：
-  - `self-update-integrity`：长度、`sha256` 或产物自证不符 ⇒ **拒绝安装**，重试也不该放过；
-  - `self-update-download`：CDN 传输中断/超时，**以及写盘失败**（v1.1.6 起 `mkdir`/`writeFile`/`rename`
-    的文件系统错误都归到这里；此前是裸 `await`，会从路由冒出去变成 `500 internal`，客户端这条
-    专用文案永远用不上）；失败时删掉写了一半的 `.part`，不留半截文件；
-  - `self-update-unavailable`：拿不到可用产物或版本号，**或本机版本不可解析**；
-  - `manager-unavailable`：宿主没有 `pluginManager`。
+- **版本源与安装源同源**：`GET /self-update` 优先读 npm registry 的 `dist-tags`（`/latest`），以它作为权威版本（npm 不可达时才回落 GitHub Releases / jsDelivr 供检查展示）。这样 GitHub Release 已建但 npm `stage publish` 尚未人工批准时，界面不会亮出装不上的「更新」。
+- `requiresRestart` 只在宿主返回 `application === "restart-required"` 时为 `true`（宿主热生效为 `applied` 时是 `false`），**不再硬编码 `true`**。
+- 已是最新时返回 `{ "ok": true, "application": "up-to-date", … }`，**不调用安装**。
+- 失败回装（N5.3）：更新失败但官方 `restore` 成功时返回 HTTP 200 `{ "ok": false, "application": "failed", "updated": false, "restored": true, "restoreFailed"?: true, "error": … }`——**回装成功不是更新成功**，客户端必须显示「更新未生效，已自动回装旧版本」；回装也失败时 `restoreFailed: true`，提示用 `dsh plugin add` 恢复。
+- 构建脚本待批准：`pendingBuilds` 非空时 `ok: true`（与 `sendChangeResult` 同一规则），客户端弹批准条，批准后带 `approvedBuilds` 重新 `POST`。
+- 其它失败码（`502`）：`self-update-unavailable`（版本号不可解析或检查源全挂）、`manager-unavailable`（宿主没有 `pluginManager.updateBundle`，**不再退回本地 tgz 下载安装**）、`install-failed` / 宿主 `ManagementFailure` 的 `code`（`operation-error` 等，带 `error.diagnostic`）。
 
-**信任链（三道，缺一不可）**：① 条目里的 tarball 必须是 `releases/*.tgz` 形状的相对路径（写别的 URL 一律不采信；v1.1.6 起条目由 GitHub 附件元数据组装，路径形状仍是同一约定）；② 字节的 `sha256` 必须与清单一致（清单 = 老路的 `index.json`，或 GitHub 附件的 `digest`）；③ 解开 tarball 读 `package/package.json`，包名与版本必须与预期一致。
-第 ② 道不防「CDN 与清单一起被换」——那需要独立签名密钥，**目前没有**，这是已知限制而不是已解决的问题。
-
-**取字节的三条路，按顺序试**：`@<tag>/releases/<file>.tgz` → `@main/releases/<file>.tgz` → GitHub Release 附件（`/releases/download/<tag>/<name>-<version>.tgz`）。
-前两条覆盖 CDN 的标签索引延迟（v1.1.6 起仓库不再存文件，新版本上这两条必然 404、快速失败，实际由第三条供给；顺序保留是为了 ≤v1.1.5 的老版本仍走 CDN 缓存）。因为第 ② 道校验的是**内容**，从哪条路取都不影响安全性。
-只有**传输层失败**（404/超时/断流）才换下一条；一旦**拿到了完整字节**而哈希不符，那是篡改信号：直接以 `self-update-integrity` 失败，**不换来源重试**。
+**信任链**：完整性由 pnpm 安装 npm 包时的 SRI（`integrity` / sha512）与 lockfile 校验保证；更新前的版本与兼容性预检、精确版本写入、失败回装旧版均由宿主官方 `updateBundle` 完成。本地只清理历史残留的 `.tgz` / `.part` 下载文件，不下载未校验的产物。
 
 ### 2.10 `POST /plugin-market/restart`
 
@@ -731,8 +723,7 @@ GitHub 源码归档也只走规范 codeload 地址，让 pnpm 的完整性策略
   自动识别是**安全网**，不是那个选项的替代品。
 - `allowRestart` 必须写在 profile 的 **`config:` 里面**：loader 只把那一个子对象传给插件
   （cordis 的 `runtime.callback(ctx, this.config)`），写在 `name:` 旁边的顶层会被**静默忽略**。
-  本插件没有声明 Config schema，`resolveConfig` 在没有 `Config` 时原样返回，所以 `config`
-  可能是 `undefined`/字符串/数组——判定一律用可选访问，绝不假设它是对象
+  本插件声明了可选 `Config`（`allowRestart: true|false`、`installConcurrency: 1–4` 默认 1；宿主安装依赖 `@deepseek-ai/schemastery` 后生效，未安装依赖的源码环境则不导出 `Config`）。`allowRestart` 判定仍保留可选访问与类型守卫，兼容字符串/数组等异常输入
   （这条路径在 `/status` 第一跳上跑，抛出去等于市场打不开）。
 - **一键重启的围墙比普通写操作更严**：`trustedRestartRequest` 要求**直连回环**
   （`127.0.0.1` / `::1` / `::ffff:127.0.0.1`）+ **无任何转发痕**（`Forwarded` /

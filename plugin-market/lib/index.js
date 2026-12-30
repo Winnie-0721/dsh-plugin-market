@@ -263,11 +263,8 @@ function projectBundle(raw) {
     enabled: bundle.enabled === true,
     installed: bundle.installed === true,
     removable: bundle.removable === true,
-    official: name.startsWith('@deepseek-ai/'),
+    // N6：official 直接读宿主给的 bundle.official，不再用包名前缀猜。
     market: name === PLUGIN_NAME,
-    // N6：原样透传官方字段——决定是否允许更新、能否升级、以及来源类型。
-    // 之前 official 靠 @deepseek-ai/ 前缀猜，update/source/availability 全丢，
-    // 导致不可更新的包也亮出「更新到 x.y.z」。
     official: bundle.official === true,
     update: optionalText(bundle.update),
     source: optionalText(bundle.source),
@@ -343,6 +340,36 @@ function projectChangeError(error) {
   if (optionalText(error.diagnostic) !== null) projected.diagnostic = optionalText(error.diagnostic)
   if (error.incompatible !== undefined) projected.incompatible = error.incompatible
   return projected
+}
+
+/** N6：把官方 updateBundle 预检返回的 invalid-spec 按 diagnostic 语义翻成准确文案。 */
+function projectUpdateError(error) {
+  if (error === null || typeof error !== 'object') return error
+  if (optionalText(error.code) !== 'invalid-spec') return error
+  const diagnostic = optionalText(error.diagnostic)
+  const text = `${diagnostic ?? ''} ${optionalText(error.message) ?? ''}`.toLowerCase()
+  if (/not a version newer than|newer than the installed/.test(text)) {
+    return {
+      ...error,
+      message: '目标版本不比当前已装版本新，已取消更新。',
+      hint: '点「重新检查」读取最新版本后再试；目录缓存可能有延迟。'
+    }
+  }
+  if (/not a third-party package|carries plugin management|neither from a registry|no semver version|not updatable/.test(text)) {
+    return {
+      ...error,
+      message: '该包的安装来源不支持在市场里直接更新。',
+      hint: '例如本地 link/file 安装、npm 别名依赖或由宿主管理的包；请在终端用 dsh plugin 处理。'
+    }
+  }
+  if (/git|commit|pinned/.test(text)) {
+    return {
+      ...error,
+      message: 'Git 来源的更新需要钉到完整 commit 地址。',
+      hint: '目录页未给出该仓库的新 commit；请在终端按仓库命令执行 dsh plugin add。'
+    }
+  }
+  return error
 }
 
 function isReadOnlyResult(result) {
@@ -776,10 +803,29 @@ function pinnedNpmSpec(hit, spec) {
  * 宿主 0.2.2+ 提供了带兼容预检与失败回装的 updateBundle(name, version, options)；
  * 旧宿主没有这个方法，才退回 installBundle。判断只认方法存在性，不猜版本号。
  *
- * 只有 registry 形态的候选（npm 名 + 目录版本）才走官方更新：git/URL/路径形态的
- * spec 不在 updateBundle 的 registry 分支里，继续按原 spec 安装。
+ * 两种官方形态：
+ *  - registry：npm 名 + semver 版本（**不能传 options.spec**，官方 checkRegistryUpdate 会拒）；
+ *  - git：`bundle.update === 'git'` 的包，传钉到**完整 40 位 commit** 的 `gitSpec`
+ *    （官方 planGitUpdate 要求同一仓库目录且 pinned commit）。
+ *    没有完整 commit 时不退回 installBundle 绕过 updateRefusal，如实返回不支持。
  */
 function officialUpdateTarget(job) {
+  const gitSpec = optionalText(job.gitSpec)
+  if (gitSpec !== null) {
+    // 校验 # 后第一段是 40 位完整 commit（其余参数只允许一个 path:...）
+    const hashIdx = gitSpec.indexOf('#')
+    if (hashIdx < 0) return null
+    const parts = gitSpec.slice(hashIdx + 1).split('&')
+    const commits = parts.filter((part) => !part.startsWith('path:'))
+    const paths = parts.filter((part) => part.startsWith('path:'))
+    if (commits.length !== 1 || paths.length > 1 || !/^[0-9a-f]{40}$/i.test(commits[0])) return null
+    const name = optionalText(job.npm) ?? optionalText(job.name) ?? optionalText(job.bundleName)
+    const versionRaw = optionalText(job.expectedVersion)
+    if (name === null || versionRaw === null) return null
+    const version = versionRaw.replace(/^v/, '')
+    if (!SEMVER_LIKE.test(version)) return null
+    return { name, version, spec: gitSpec }
+  }
   const npm = optionalText(job.npm)
   const versionRaw = optionalText(job.expectedVersion)
   if (npm === null || versionRaw === null) return null
@@ -802,8 +848,10 @@ function updateResultShape(value) {
   const restore = outer.restore !== null && typeof outer.restore === 'object' ? outer.restore : null
   const failed = result !== null && typeof result === 'object'
     && (result.application === 'failed' || result.application === 'cancelled' || result.error !== undefined)
-  // 没有失败：普通成功/失败结果直接投影；stage/target 兜底来自外壳。
-  if (!failed) {
+  // 没有失败或没有回装（如 check 预检拒绝、用户取消、无 hmr 安装失败）：
+  // 普通结果直接投影（保留 cancelled 等原始 application）；只有「失败 + 回装」
+  // 才进入回滚语义，避免把没回滚的预检失败也说成「已执行回装」。
+  if (!failed || restore === null) {
     const shape = result !== null && typeof result === 'object' ? { ...result } : {}
     if (shape.stage === undefined && typeof outer.step === 'string') shape.stage = outer.step
     if (shape.target === undefined) shape.target = typeof outer.to === 'string' ? outer.to : (typeof outer.from === 'string' ? outer.from : undefined)
@@ -883,9 +931,12 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
    */
   const jobs = createInstallJobQueue({
     runJob: (job) => runInstallJob(job),
-    concurrency: Number.isSafeInteger(config?.installConcurrency) && config.installConcurrency > 0
+    // N7：并发数必须有上限。宿主 updateBundle/installBundle 虽有 withFileLock 串行化写
+    // profile，但每个并发作业还会并发跑 pnpm view 预检、listBundles 与前后差集扫描——
+    // 填 20 只会抢 CPU 和镜像网络。上限 4，非法值回落 1。
+    concurrency: Math.min(4, Number.isSafeInteger(config?.installConcurrency) && config.installConcurrency > 0
       ? config.installConcurrency
-      : 1
+      : 1)
   })
 
   /**
@@ -969,11 +1020,13 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
         const updateOptions = {}
         if (typeof requestId === 'string' && requestId !== '') updateOptions.requestId = requestId
         if (Array.isArray(approvedBuilds) && approvedBuilds.length > 0) updateOptions.approvedBuilds = approvedBuilds
+        if (typeof update.spec === 'string' && update.spec !== '') updateOptions.spec = update.spec
         result = updateResultShape(await manager.updateBundle(
           update.name,
           update.version,
           Object.keys(updateOptions).length > 0 ? updateOptions : undefined
         ))
+        if (result && result.error) result = { ...result, error: projectUpdateError(result.error) }
       } else {
         result = await manager.installBundle(spec, Object.keys(options).length > 0 ? options : undefined)
       }
@@ -1144,7 +1197,9 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
                 updated: cache.updated,
                 fetchedAt: cache.fetchedAt,
                 stale: cache.stale === true,
-                error: cache.error ?? null
+                error: cache.error ?? null,
+                // OPT-2：SWR 后台刷新是否正在进行（前端可据此显示「后台正在更新目录」）。
+                refreshing: typeof catalog.refreshing === 'function' ? catalog.refreshing() === true : false
               }
       })
     },
@@ -1336,6 +1391,7 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       const jobInput = {
         key: jobKey,
         name: requestedName ?? jobKey,
+        bundleName: requestedName ?? undefined,
         label: hit?.name ?? requestedName ?? jobKey,
         // npm 名与目录版本要随作业带上：verifyActivation 的候选身份与版本回读期望
         // 都取自**目录**（用户点的就是目录那条），而作业在后台跑时已经没有那个请求了。
@@ -1345,6 +1401,33 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
         kind,
         requestId: optionalText(payload.requestId) ?? undefined,
         approvedBuilds
+      }
+
+      // N6：git 来源更新（bundle.update === 'git'）走官方 updateBundle(name, version, { spec })。
+      // 官方要求 spec 钉到**同一仓库目录**的完整 40 位 commit，且 version 是比已装版本新的 semver。
+      // 前端传 gitSpec 时这里做两道闸：同源校验 + 版本格式校验，防它变成任意仓库安装器。
+      if (kind === 'update') {
+        const requestedGitSpec = optionalText(payload.gitSpec)
+        if (requestedGitSpec !== null) {
+          const originOf = (value) => {
+            const str = String(value)
+            const base = str.split('#')[0]
+              .replace(/^(github|gitlab|bitbucket|gist):/i, (m) => ({ github: 'https://github.com', gitlab: 'https://gitlab.com', bitbucket: 'https://bitbucket.org', gist: 'https://gist.github.com' }[m.slice(0, -1).toLowerCase()] + '/'))
+              .replace(/^git\+https:\/\//i, 'https://')
+              .replace(/\.git$/i, '')
+            return base
+          }
+          const expectedOrigin = originOf(spec)
+          const targetOrigin = originOf(requestedGitSpec)
+          if (originOf(hit?.url ?? '') !== expectedOrigin || targetOrigin !== expectedOrigin) {
+            sendError(res, 400, 'invalid-spec', {
+              message: 'Git 更新地址与目录里该插件的仓库不是同一个。',
+              hint: '请使用目录里同一个仓库下的 commit 地址。'
+            })
+            return
+          }
+          jobInput.gitSpec = requestedGitSpec
+        }
       }
 
       // 兼容路径：不显式要异步就等到底（行为与 v1.3.4 完全一致）。
@@ -1417,6 +1500,11 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
         // 让客户端把这一条从队列里拿掉而不是弹一个失败。
         if (verdict.code === 'job-finished') {
           sendJson(res, 200, { ok: true, status: 'already-finished', job: verdict.job })
+          return
+        }
+        // N7：removing / restoring 阶段不可中断——不是失败，是明确拒绝并说明原因。
+        if (verdict.code === 'cancel-not-allowed') {
+          sendJson(res, 200, { ok: true, status: 'not-cancellable', message: verdict.message, job: verdict.job })
           return
         }
         sendError(res, verdict.code === 'job-not-found' ? 404 : 502, verdict.code ?? 'cancel-failed', {
@@ -1637,6 +1725,13 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
         already: outcome.already === true,
         delayMs: RESTART_EXIT_DELAY_MS
       })
+    },
+
+    /** N7：官方 plugin-manager/update-state 事件 → 更新对应作业的 phase。
+     *  路由对象之外暴露给 apply() 用 ctx.on 订阅；事件形状为 `{ requestId, step }`。 */
+    noteUpdateState(progress) {
+      if (progress === null || typeof progress !== 'object') return false
+      return jobs.notePhase(progress.requestId, progress.step)
     }
   }
 
@@ -1673,13 +1768,36 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
     })
   }
 
-  /** 契约 §2.9：应用自更新（下载 → 三道校验 → 交给 pluginManager 安装，需重启 DSH 生效）。 */
+  /** 契约 §2.9：应用自更新（走官方 pluginManager.updateBundle；失败时由宿主回装旧版）。 */
   async function applySelfUpdate(req, res) {
     if (!requireSameOrigin(req, res)) return
-    const result = await selfUpdate.apply()
+    const body = await readJsonObject(req, res)
+    if (body.ok !== true) return
+    const approvedBuilds = Array.isArray(body.value.approvedBuilds)
+      ? body.value.approvedBuilds.filter((entry) => typeof entry === 'string' && entry !== '')
+      : []
+    const result = await selfUpdate.apply({ approvedBuilds })
     if (result.ok !== true) {
       // 完整性/自证不过与「宿主装不上」要分开说：前者是拒绝安装，后者可以重试。
       const code = result.code ?? 'internal'
+      // 更新失败但旧版已回装（N5.3）：这不是「什么都没发生」的通用失败，必须把
+      // restored / restoreFailed 带给客户端，否则界面会显示「没有改动已生效」的安慰话。
+      if (result.updated === false && (result.restored === true || result.restoreFailed === true)) {
+        sendJson(res, 200, {
+          ok: false,
+          application: 'failed',
+          from: result.from ?? null,
+          to: result.to ?? null,
+          requiresRestart: false,
+          updated: false,
+          restored: result.restored === true,
+          ...(result.restoreFailed === true ? { restoreFailed: true } : {}),
+          ...(typeof result.restoreApplication === 'string' ? { restoreApplication: result.restoreApplication } : {}),
+          error: result.error ?? { code, message: result.message ?? '' },
+          warnings: result.warnings ?? []
+        })
+        return
+      }
       sendError(res, 502, code, {
         message: result.message,
         hint: code === 'self-update-integrity'
@@ -1699,7 +1817,12 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       from: result.from ?? null,
       to: result.to ?? null,
       requiresRestart: result.requiresRestart === true,
+      updated: result.updated === true,
+      ...(result.restored === true ? { restored: true } : {}),
+      ...(result.restoreFailed === true ? { restoreFailed: true } : {}),
+      ...(typeof result.restoreApplication === 'string' ? { restoreApplication: result.restoreApplication } : {}),
       pendingRestart: restartPendingSnapshot(),
+      pendingBuilds: result.pendingBuilds ?? [],
       tarball: result.tarball ?? null,
       bytes: result.bytes ?? null,
       warnings: result.warnings ?? []
@@ -1717,7 +1840,7 @@ function summarizeAttempts(attempts) {
 
 function buildRoutes(ctx, catalog, selfUpdate, config) {
   const handlers = createHandlers(ctx, catalog, selfUpdate, config)
-  return createRouteTable()
+  const routes = createRouteTable()
     .on(`${ROUTE_PREFIX}/status`, ['GET'], handlers.status)
     .on(`${ROUTE_PREFIX}/catalog`, ['GET'], handlers.catalog)
     .on(`${ROUTE_PREFIX}/installed`, ['GET'], handlers.installed)
@@ -1729,10 +1852,36 @@ function buildRoutes(ctx, catalog, selfUpdate, config) {
     .on(`${ROUTE_PREFIX}/refresh`, ['POST'], handlers.refresh)
     .on(`${ROUTE_PREFIX}/self-update`, ['GET', 'POST'], handlers.selfUpdate)
     .on(`${ROUTE_PREFIX}/restart`, ['POST'], handlers.restart)
+  // N7：返回路由表，同时把 handlers 挂在不可枚举属性上，供 apply() 订阅官方进度事件。
+  Object.defineProperty(routes, '__handlers', { value: handlers, enumerable: false })
+  return routes
 }
 
 export const name = PLUGIN_NAME
 export const inject = ['webServer']
+
+// N7：按官方规范导出 Config schema（Standard Schema 接口，供 Cordis resolveConfig
+// 激活时校验，并被宿主 isNativeConfigSchema 识别为原生 Schemastery 配置）。
+// 本地无 node_modules 的源码测试环境下包尚未安装：加载失败时不导出 Config，
+// Cordis 的 resolveConfig 在没有 Config 时原样返回 config（与声明前行为完全一致）。
+function loadConfigSchema() {
+  try {
+    const req = createRequire(import.meta.url)
+    const mod = req('@deepseek-ai/schemastery')
+    const Schema = mod && typeof mod.object === 'function' ? mod : mod?.default
+    if (!Schema || typeof Schema.object !== 'function') return undefined
+    return Schema.object({
+      // 与 restart-policy.js 的 settings.allowRestart 读取保持一致：显式 false 关掉一键重启。
+      allowRestart: Schema.boolean(),
+      // 安装并发数：1–4，默认 1（代码里还有一层 Math.min(4, ...) 双保险）。
+      installConcurrency: Schema.number().min(1).max(4).default(1)
+    })
+  } catch {
+    return undefined
+  }
+}
+
+export const Config = loadConfigSchema()
 
 export function apply(ctx, config) {
   const webServer = resolveWebServer(ctx)
@@ -1746,6 +1895,11 @@ export function apply(ctx, config) {
   // 原样返回（`if (!runtime.Config) return config`），所以 `config` 可能就是 undefined
   // 或任意值——下面一律用可选访问，不假设它是对象。
   const routes = buildRoutes(ctx, catalog, selfUpdate, config)
+  // N7：订阅官方 updateBundle 的进度事件，把 requestId 映射到作业的 phase。
+  // 该监听器随市场 fiber 销毁（ctx.on 自带生命周期），不额外保存句柄。
+  if (typeof ctx.on === 'function' && routes.__handlers && typeof routes.__handlers.noteUpdateState === 'function') {
+    ctx.on('plugin-manager/update-state', (progress) => { routes.__handlers.noteUpdateState(progress) })
+  }
 
   // 擦掉上一次进程留下的热挂载输入。**必须在这里做**：那棵子树是运行期专用的，
   // 而它的输入文件是会在启动时被 loader 组装的——留一个下来，下一次启动就会把

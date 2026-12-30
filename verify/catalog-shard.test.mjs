@@ -441,6 +441,37 @@ await check('looksLikeShardManifestUrl 认 catalog.json，不误伤普通 plugin
   assert.equal(looksLikeShardManifestUrl('not a url'), false)
 })
 
+await check('缓存里该片 sha256 与清单不符（需重取）而服务端回 304 ⇒ 整体失败，绝不拿旧片冒充', async () => {
+  // OPT-2 的失败语义：清单 ETag 304 说明清单没变；若某片 sha256 变了却收到 304，
+  // 那是「服务端说没变、清单说变了」的矛盾，必须整体失败而不是悄悄复用旧片。
+  const items = makeItems({ ui: 3, tools: 2 })
+  const { shards } = splitShards(items, { targetBytes: 10 * 1024 * 1024 })
+  const manifest = manifestFor(shards)
+  const base = 'https://cdn.example/catalog/'
+  const shardCache = {}
+  const manifestCache = {}
+  const plain = fakeFetch(tableFor(base, manifest, shards))
+  await readCatalogFromShards({ fetch: plain, manifestUrl: `${base}catalog.json`, shardCache, manifestCache })
+  // 构造：缓存里 ui.1 的 sha256 被人为改掉（与清单不符）→ 需要重取；服务端却对该片回 304。
+  const uiKey = `${shards[0].id}.${shards[0].part}`
+  shardCache[uiKey] = { ...shardCache[uiKey], sha256: '0'.repeat(64), etag: '"ui-old"' }
+  const fetch304 = async (url, init) => {
+    const href = String(url)
+    if (href.endsWith('/catalog.json')) return { ok: true, status: 304, headers: { get: (n) => (String(n).toLowerCase() === 'etag' ? '"m1"' : null) }, body: null }
+    if (href.includes(`/${shards[0].id}.${shards[0].part}.json`)) {
+      assert.equal(init.headers['if-none-match'], '"ui-old"', '重取时带上次该片的 ETag')
+      return { ok: false, status: 304, headers: { get: () => null }, body: null }
+    }
+    return plain(url, init)
+  }
+  manifestCache.etag = '"m1"'
+  manifestCache.manifest = manifest
+  const out = await readCatalogFromShards({ fetch: fetch304, manifestUrl: `${base}catalog.json`, shardCache, manifestCache })
+  assert.equal(out.ok, false, '清单与分片互相矛盾必须整体失败')
+  assert.equal(out.kind, 'shard-integrity')
+  assert.equal(out.raw, undefined, '失败时绝不能返回部分目录')
+})
+
 console.log('\n[7] 与旧格式的关系：分片是传输形态，不是格式变更')
 
 await check('组装出的 raw 与单片 plugins.json 同形（下游 normalizeCatalog 不用改）', async () => {

@@ -63,6 +63,8 @@ export const HOT_MOUNT_TIMEOUT_MS = Number(process.env.DSHM_HOT_MOUNT_TIMEOUT_MS
 
 /** 已热挂载的包 → 子树句柄（只存在于当前进程）。 */
 const hotHandles = new Map()
+/** 包名 → 它的 hot-<pid>-<seq>.yml 输入文件路径（卸载时同步删磁盘文件）。 */
+const hotFiles = new Map()
 /** 需要 no-op shim 的包名（client-only）。 */
 const shimNames = new Set()
 let hotSequence = 0
@@ -440,6 +442,7 @@ export async function hotMount(ctx, profileDir, packageName, deps = {}) {
     }
 
     hotHandles.set(packageName, handle)
+    hotFiles.set(packageName, file)
     return { ok: true, reason: null, via: tree.via ?? null, file }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -472,6 +475,12 @@ export async function hotUnmount(packageName, deps = {}) {
   // 否则下一次挂载会复用已经处在销毁中的句柄。
   hotHandles.delete(key)
   shimNames.delete(key)
+  const inputFile = hotFiles.get(key)
+  hotFiles.delete(key)
+  // N8：热卸载同时删掉输入文件，不让 yml 留到重启（句柄已摘除，删文件安全）。
+  if (typeof inputFile === 'string') {
+    try { rmSync(inputFile, { force: true }) } catch { /* 删不掉只是留到下次 cleanHotDir */ }
+  }
   const label = key
   const timeoutMs = deps.timeoutMs ?? HOT_MOUNT_TIMEOUT_MS
   const disposal = Promise.resolve().then(() => handle?.dispose?.())
@@ -529,5 +538,6 @@ export async function disposeAllHotMounts(deps = {}) {
 export function resetHotStateForTests() {
   hotHandles.clear()
   shimNames.clear()
+  hotFiles.clear()
   hotSequence = 0
 }

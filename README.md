@@ -108,7 +108,7 @@ This repository **re-implements** the official plugin spec, taking catalog sourc
 - Install / uninstall / enable / disable go only through the host `pluginManager` — the same path and the same build-script approval rules as `dsh plugin add`.
 - Write operations only accept **same-origin POST** (64 KiB cap); no cross-origin requests, no GET that mutates state.
 - The market **refuses to uninstall itself**.
-- The self-update trust anchor is a manifest hash (three checks: path shape + `sha256` + artifact self-verification): new versions take `sha256` straight from the GitHub attachment `digest`, older ones from `index.json`; it stops corruption, truncation and single-point replacement, but not “manifest and artifact swapped together” — stated honestly in [API-CONTRACT §2.9](docs/API-CONTRACT.md), never masquerading as an independent signature.
+- Self-update checks and installs the public npm registry version through the host's official `updateBundle` (so a GitHub Release that precedes npm staged approval never triggers a doomed update). Integrity comes from npm SRI and the lockfile; failures roll back to the previous version and are reported as not updated. See [API-CONTRACT §2.9](docs/API-CONTRACT.md).
 
 [Design & security decisions](docs/PLUGIN-MARKET.md) · [Known limitations](docs/PLUGIN-MARKET.md#7-已知限制与后续工作) · [API contract](docs/API-CONTRACT.md)
 
@@ -127,7 +127,7 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-The gate auto-discovers `verify/*.test.mjs` (**currently 20 suites** — copy keys, state machines, install spec,
+The gate auto-discovers `verify/*.test.mjs` (**currently 46 suites** — copy keys, state machines, install spec,
 self-update channel, source classification, the OIDC/release-workflow regression…), and
 [`release-workflow.test.mjs`](verify/release-workflow.test.mjs) adds a **reverse assertion**: `pack-release.yml`
 must not contain `npm stage publish` — writing the publish steps a second time is exactly the bug that broke

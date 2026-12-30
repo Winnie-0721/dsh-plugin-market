@@ -93,7 +93,7 @@ function grab(src, sig) {
  * 看它到底把状态机推到哪、发了哪条回执。
  */
 function loadApplySelfUpdate(payload) {
-  const src = grab(clientSource, 'function applySelfUpdate()')
+  const src = grab(clientSource, 'function applySelfUpdate(')
   assert.ok(src !== '', '找不到 applySelfUpdate')
   const calls = { markSelfDone: 0, notice: null, phase: null, noteRestart: null }
   const state = {
@@ -183,8 +183,8 @@ await checkAsync('不带 application 的空结果 ⇒ 按 failed 处理（不许
   assert.equal(calls.markSelfDone, 0, '没有 application 说明宿主没确认过，不许当成功')
   assert.notEqual(calls.notice && calls.notice.kind, 'success')
 })
-check('源码形状：applySelfUpdate 必须读 payload.application（不能无条件成功）', () => {
-  const src = grab(clientSource, 'function applySelfUpdate()')
+  check('源码形状：applySelfUpdate 必须读 payload.application（不能无条件成功）', () => {
+  const src = grab(clientSource, 'function applySelfUpdate(')
   assert.ok(
     /application/.test(src),
     'applySelfUpdate 的 then 里必须判断 payload.application，否则失败会被渲染成成功'

@@ -32,13 +32,13 @@
  */
 
 import { Buffer } from 'node:buffer'
-import { createHash, timingSafeEqual } from 'node:crypto'
-import { mkdir, readdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { readdir, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-import { fileFromTarball } from './catalog-npm.js'
-import { fetchViaGithubRoutes, serviceForUrl, summarizeRouteAttempts, timeoutSignal } from './github-routes.js'
+import { DEFAULT_NPM_REGISTRIES, fileFromTarball } from './catalog-npm.js'
+import { fetchViaGithubRoutes, summarizeRouteAttempts, timeoutSignal } from './github-routes.js'
 import { changeResultOk, CHANGE_APPLICATIONS } from './http.js'
 
 /** 固定仓库与通道地址：换仓库要改的是这里与 docs/RELEASING.md。 */
@@ -269,29 +269,47 @@ async function getJson(fetchImpl, url, timeoutMs, service = null) {
   }
 }
 
-async function getBytes(fetchImpl, url, timeoutMs, service = null) {
-  // 产物同样多线路：本机实测直连 github.com 附件 10.5s 超时，而四个公共前缀
-  // 全部 200 且 sha256 与 GitHub 报的 digest **逐字节一致**（`_verify/asset-routes.mjs`）。
-  // 完整性由调用方按 sha256 判，所以「从哪条路取」不影响安全，只影响能不能取到。
-  //
-  // service 为 null 时**按 URL 自己判**是哪个服务：下载循环里混着 jsDelivr 地址与
-  // GitHub 附件地址，用同一张表会把 jsDelivr 的地址拼到 GitHub 前缀后面（纯错，
-  // 只会拿回前缀自己的错误页）。判主机这件事只有一个地方该做，就是 serviceForUrl。
-  const routed = await fetchViaGithubRoutes(service ?? serviceForUrl(url), url, {
-    fetchImpl,
-    accept: 'bytes',
-    timeoutMs,
-    headers: { accept: 'application/octet-stream' }
-  })
-  if (routed.ok !== true) {
-    return { ok: false, reason: summarizeRouteAttempts(routed.attempts) || '所有线路都失败', attempts: routed.attempts }
-  }
-  return { ok: true, bytes: routed.value, via: routed.viaLabel, attempts: routed.attempts }
-}
-
 /** 三个候选源，按「新鲜度」排序；每个都如实记录自己为什么失败。 */
 function buildSources() {
   return [
+    {
+      // N5.1：自更新走官方 updateBundle，它从 npm registry 取包；版本检测也必须以
+      // npm 公开版本为准。GitHub Release 与 jsDelivr 只是构建产物通道，npm 暂存发布
+      // 需人工批准，两者存在时间差——拿 GitHub tag 当「最新版」会在 npm 还没公开时
+      // 亮出更新按钮，点了必然失败。npm 源成功时它是权威答案，不再被更高 tag 覆盖。
+      id: 'npm-registry',
+      label: 'npm registry（公开版本）',
+      async read(fetchImpl) {
+        const reasons = []
+        for (const base of DEFAULT_NPM_REGISTRIES) {
+          const url = `${String(base).replace(/\/+$/, '')}/${MARKET_PACKAGE}/latest`
+          const res = await getJson(fetchImpl, url, METADATA_TIMEOUT_MS, null)
+          if (res.ok !== true) {
+            reasons.push(`${base}：${res.reason}`)
+            continue
+          }
+          const rawVersion = typeof res.raw?.version === 'string' ? res.raw.version.trim().replace(/^v/, '') : ''
+          if (parseVersion(rawVersion) === null) {
+            reasons.push(`${base}：version 不是可解析的版本号`)
+            continue
+          }
+          const version = parseVersion(rawVersion)
+          const entry = normalizeEntry({
+            version: rawVersion,
+            tag: `v${rawVersion}`,
+            versionCode: version.major * 10000 + version.minor * 100 + version.patch,
+            build: null,
+            tarball: null,
+            sha256: null,
+            bytes: null,
+            releasedAt: null
+          })
+          if (entry !== null) return { ok: true, version: rawVersion, tag: `v${rawVersion}`, entry, entryFromTag: false }
+          reasons.push(`${base}：条目字段不可用`)
+        }
+        return { ok: false, reason: reasons.length > 0 ? reasons.join('；') : 'npm registry 不可达' }
+      }
+    },
     {
       id: 'github-release',
       label: 'GitHub Releases API',
@@ -424,6 +442,7 @@ export function createSelfUpdater(options = {}) {
     // 这种「知道有新版但验不了」必须让整次检查失败，绝不能让更旧的候选把它盖成「已是最新」。
     // 用 Set 去重：多个源可能报同一个版本（实测 message 里出现过「1.1.6、1.1.6」）。
     const unverified = new Set()
+    let npmAuthoritative = false
     for (const source of buildSources()) {
       const res = await source.read(fetchImpl)
       if (res.ok !== true) {
@@ -440,6 +459,12 @@ export function createSelfUpdater(options = {}) {
       }
       attempts.push({ id: source.id, label: source.label, ok: true, reason: `v${resolved.entry.version}` })
       candidates.push({ source, entry: resolved.entry })
+      // npm 公开版本是安装源的真相：即使它不比当前版本新，也绝不再问 GitHub/镜像
+      // （否则暂存窗口里 GitHub 更高的 tag 会把「没有更新」重新说成「有更新」）。
+      if (source.id === 'npm-registry') {
+        npmAuthoritative = true
+        break
+      }
       if (current !== null && isNewer(resolved.entry.version, current) === true) break
     }
 
@@ -461,7 +486,7 @@ export function createSelfUpdater(options = {}) {
     // 而且那一版的清单就在同一个标签里。有界（最多 3 次）、确定性，不是盲目猜版本。
     // 如实标注：releases/ 目录下线后（v1.1.6 起）新版本的标签里没有清单，探测只会 404 并记档；
     // 它继续为 ≤v1.1.5 的标签、以及「第 1 源被限流但标签带清单」的情况补位。
-    if (best === null || current === null || isNewer(best.entry.version, current) !== true) {
+    if (!npmAuthoritative && (best === null || current === null || isNewer(best.entry.version, current) !== true)) {
       for (const candidateVersion of current === null ? [] : nextCandidates(current)) {
         if (best !== null && isNewer(candidateVersion, best.entry.version) !== true) continue
         const probe = await entryForTag(fetchImpl, `v${candidateVersion}`, candidateVersion, null)
@@ -519,7 +544,9 @@ export function createSelfUpdater(options = {}) {
       build: entry.build,
       releasedAt: entry.releasedAt,
       updateAvailable,
-      installable: updateAvailable && url !== null && entry.sha256 !== null,
+      // N5.2：走 npm registry 的 updateBundle 时不需要 GitHub tgz 与 sha256——
+      // 完整性由 pnpm 的 npm SRI 与 lockfile 保证。旧的 CDN 通道仍要求两者齐全。
+      installable: updateAvailable && (best.source.id === 'npm-registry' || (url !== null && entry.sha256 !== null)),
       channel: best.source.id,
       url,
       // 相对路径一并交出去：下载时要在标签地址之外再试 main 分支的同一路径。
@@ -534,110 +561,51 @@ export function createSelfUpdater(options = {}) {
   }
 
   /**
-   * 同一份 tarball 的候选地址，按顺序试：
-   *   1. `@<tag>/releases/<file>.tgz` —— CDN 上的规范地址（内容不可变、缓存永久）；
-   *   2. `@main/releases/<file>.tgz` —— 标签还没被 CDN 索引时顶上（实测会 404 一阵）；
-   *   3. GitHub Release 附件 —— 两条 CDN 路都不通时用；附件名是发布流程的约定（`<name>-<version>.tgz`）。
-   * 因为内容由 sha256 与产物自证负责，从哪条路取都不影响安全性。
-   */
-  function tarballUrls(entry) {
-    if (typeof entry.tarball !== 'string' || entry.tarball === '') return []
-    const relative = entry.tarball.split('/').map((segment) => encodeURIComponent(segment)).join('/')
-    const tag = typeof entry.latestTag === 'string' && entry.latestTag !== '' ? entry.latestTag : `v${entry.latest}`
-    const asset = `${MARKET_PACKAGE}-${entry.latest}.tgz`
-    return [...new Set([
-      `${CDN_BASE}@${encodeURIComponent(tag)}/${relative}`,
-      `${CDN_BASE}@main/${relative}`,
-      `https://github.com/${MARKET_REPO}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(asset)}`
-    ])]
-  }
-
-  /**
-   * 下载 + 三道校验 + 落盘；任何一道不过都返回失败，绝不把未校验的字节交给 pnpm。
-   * 参数就是 check() 的结果对象（它同时带 url / tarball / sha256 / bytes）。
+   * 把官方 updateBundle 的 `{ from, to, step, result, restore }` 收敛成自更新结果。
    *
-   * 两条正交的容错，**不要混淆**：
-   *   - **跨候选地址**（本函数的外层循环）：CDN 标签地址 → CDN main → GitHub Release 附件。
-   *     这是三个不同的东西，只有第一条是「内容不可变」的规范地址。
-   *   - **跨线路**（getBytes 内部）：同一个地址，直连或经某个加速前缀。
-   *   GitHub 附件是本机唯一真的能下到的那条（直连 github.com 10.5s 超时，
-   *   四个前缀都 200），所以它虽然排在最后，实际经常是决定成败的那一跳。
+   * N5.3：失败但回装成功绝不能当成成功——application 保持 failed、updated=false、
+   * restored=true；回装也失败时另设 restoreFailed。成功时只有宿主明说
+   * restart-required 才要求重启，不再无条件硬编码 requiresRestart:true。
    */
-  async function download(status) {
-    // 传输层失败（404/超时/断流）可以换下一条路；一旦拿到字节，哈希不符就是硬失败，不再试别的。
-    const urls = [...new Set([status.url, ...tarballUrls(status)])]
-    let res = null
-    let lastReason = ''
-    const attempts = []
-    for (const url of urls) {
-      const attempt = await getBytes(fetchImpl, url, TARBALL_TIMEOUT_MS)
-      if (attempt.attempts !== undefined) {
-        for (const entry of attempt.attempts) {
-          attempts.push({ ...entry, label: `${entry.label}（${url.includes('@main') ? 'main 分支' : '规范地址'}）` })
-        }
-      }
-      if (attempt.ok === true) {
-        res = attempt
-        break
-      }
-      lastReason = `${attempt.reason}`
+  function shapeUpdateOutcome(outcome) {
+    const outer = outcome !== null && typeof outcome === 'object' ? outcome : {}
+    const result = outer.result !== null && typeof outer.result === 'object' ? outer.result : outer
+    const restore = outer.restore !== null && typeof outer.restore === 'object' ? outer.restore : null
+    const failed = result !== null && typeof result === 'object'
+      && (result.application === 'failed' || result.application === 'cancelled' || result.error !== undefined)
+    // 失败但没有回装（restore 缺席）：原样投影，保留 application（cancelled 要能被客户端
+    // 渲染成「已取消」，不能被改写成 failed）；只有「失败 + 回装」才走下面的回滚语义。
+    if (!failed || restore === null) {
+      const shape = result !== null && typeof result === 'object' ? { ...result } : {}
+      if (shape.stage === undefined && typeof outer.step === 'string') shape.stage = outer.step
+      if (shape.target === undefined) shape.target = typeof outer.to === 'string' ? outer.to : (typeof outer.from === 'string' ? outer.from : undefined)
+      if (!failed) shape.updated = shape.application === 'applied' || shape.application === 'restart-required'
+      return shape
     }
-    if (res === null) return { ok: false, code: 'self-update-download', message: `下载失败：${lastReason}`, attempts }
-    const bytes = res.bytes
-    if (status.bytes !== null && bytes.length !== status.bytes) {
-      return { ok: false, code: 'self-update-integrity', message: `字节数与清单不符（清单 ${status.bytes}，实际 ${bytes.length}）。` }
+    const restoreOk = restore !== null && (restore.application === 'applied' || restore.application === 'restart-required')
+    const shape = {
+      application: 'failed',
+      changed: restoreOk || result.changed === true,
+      stage: typeof result.stage === 'string' ? result.stage : (typeof outer.step === 'string' ? outer.step : 'install'),
+      target: result.target ?? outer.to ?? MARKET_PACKAGE,
+      updated: false,
+      restored: restoreOk,
+      ...(restore !== null ? { restoreApplication: typeof restore.application === 'string' ? restore.application : 'failed' } : {}),
+      ...(restore !== null && !restoreOk ? { restoreFailed: true } : {}),
+      error: result.error ?? { code: 'operation-error', diagnostic: '更新未生效，已执行回装' },
+      ...(Array.isArray(result.pendingBuilds) ? { pendingBuilds: result.pendingBuilds } : {})
     }
-    const hash = verifySha256Hex(bytes, status.sha256)
-    if (hash.ok !== true) return { ok: false, code: 'self-update-integrity', message: `完整性校验失败：${hash.reason}。` }
-    const manifest = readArtifactManifest(bytes)
-    if (manifest.ok !== true) return { ok: false, code: 'self-update-integrity', message: `产物不可读：${manifest.reason}。` }
-    if (manifest.name !== MARKET_PACKAGE || manifest.version !== status.latest) {
-      return {
-        ok: false,
-        code: 'self-update-integrity',
-        message: `产物自证不符：清单声明 ${manifest.name ?? '?'}@${manifest.version ?? '?'}，期望 ${MARKET_PACKAGE}@${status.latest}。`
-      }
-    }
-    try {
-      await mkdir(downloadDir, { recursive: true })
-    } catch (error) {
-      return { ok: false, code: 'self-update-download', message: `创建下载目录失败：${shortError(error)}` }
-    }
-    const target = join(downloadDir, `${MARKET_PACKAGE}-${status.latest}.tgz`)
-    const partial = `${target}.part`
-    // 先写 .part 再改名：pnpm 永远不会读到写了一半的 tarball。
-    // 文件系统错误（目录被占、磁盘满、权限）在这里被归类成契约里的 self-update-download——
-    // 早先它们是裸 await，会从 apply() 冒出去变成 500 internal（客户端那条专用文案永远用不上）；
-    // 失败时顺手清掉 .part，不留半截文件。
-    try {
-      await writeFile(partial, bytes)
-      await rename(partial, target)
-    } catch (error) {
-      try { await unlink(partial) } catch { /* .part 本来就不存在：无需上报 */ }
-      return { ok: false, code: 'self-update-download', message: `写入下载产物失败：${shortError(error)}` }
-    }
-    return { ok: true, path: target, bytes: bytes.length }
+    return shape
   }
 
-  async function apply() {
+  async function apply(options = {}) {
     const status = await check({ force: true })
     if (status.ok !== true) return status
     if (status.updateAvailable !== true) {
       return { ok: true, application: 'up-to-date', current: status.current, latest: status.latest }
     }
-    if (status.url === null || status.sha256 === null) {
-      return {
-        ok: false,
-        code: 'self-update-unavailable',
-        message: `v${status.latest} 这一版没有可校验的发布产物。`,
-        hint: '这一版可能只发了 Release 附件；在终端按 Release 页面的命令升级。'
-      }
-    }
-    // managerOf 是宿主服务，读它本身也可能抛（注入式/自定义实现）。以前这里没有保护：
-    // 异常直接冒出 apply() → index.js 的外层 handler 把它变成 500 `internal` + 一句
-    // 「插件市场内部出错了」，而实际上这只是「拿不到 manager」——与下面 installBundle
-    // 抛错被折成 install-failed 的处理方式也不一致（同一类失败两种形状）。
-    // 折成 manager-unavailable，与「没有 pluginManager」走同一条文案与出口。
+    // N5.2：主路径走官方 updateBundle 从 npm 安装，完整性由 pnpm 的 npm SRI 与
+    // lockfile 保证；不再要求 GitHub Release 的 tgz 附件与 sha256（那只属于旧下载通道）。
     let manager
     try {
       manager = managerOf()
@@ -649,77 +617,53 @@ export function createSelfUpdater(options = {}) {
         hint: '当前进程可能拿不到 pluginManager；用终端 dsh plugin 升级，或重启 DSH 后重试。'
       }
     }
-    if (manager === null || (typeof manager.installBundle !== 'function' && typeof manager.updateBundle !== 'function')) {
-      return { ok: false, code: 'manager-unavailable' }
+    if (manager === null || typeof manager.updateBundle !== 'function') {
+      // N5.2：engines.dsh >=0.4.0-0 的宿主都有 updateBundle；没有它就是宿主过旧，
+      // 不再退回有缺陷的本地 tgz 安装路径。
+      return {
+        ok: false,
+        code: 'manager-unavailable',
+        message: '当前 DSH 版本过旧：pluginManager 没有 updateBundle，市场无法自更新。',
+        hint: '先升级 DSH，或在终端执行 dsh plugin add deepseek-harness-market@<版本>。'
+      }
     }
-    // 首选官方 updateBundle：它把 profile 依赖保持在 registry 的 name@version 轨道，
-    // 并且带兼容预检与失败回装。只有旧宿主没有 updateBundle 时才退回下载本地 tgz。
-    // 注意：updateBundle 只接受「比已装版本更新」的目标，latest 不大于 current 的情况
-    // 上面 updateAvailable 已拦住，不会走到这里。
-    let downloaded = null
+    const requestId = typeof options.requestId === 'string' && options.requestId !== ''
+      ? options.requestId
+      : randomUUID()
+    const updateOptions = { requestId }
+    if (Array.isArray(options.approvedBuilds) && options.approvedBuilds.length > 0) {
+      updateOptions.approvedBuilds = options.approvedBuilds.filter((item) => typeof item === 'string' && item !== '')
+    }
     let result
     try {
-      if (typeof manager.updateBundle === 'function') {
-        const outcome = await manager.updateBundle(MARKET_PACKAGE, status.latest)
-        const outer = outcome !== null && typeof outcome === 'object' ? outcome : {}
-        const inner = outer.result !== null && typeof outer.result === 'object' ? outer.result : outer
-        result = inner !== null && typeof inner === 'object' ? { ...inner } : {}
-        if (result.stage === undefined && typeof outer.step === 'string') result.stage = outer.step
-      } else {
-        downloaded = await download(status)
-        if (downloaded.ok !== true) return downloaded
-        result = await manager.installBundle(downloaded.path, { enabled: true })
-      }
+      result = shapeUpdateOutcome(await manager.updateBundle(MARKET_PACKAGE, status.latest, updateOptions))
     } catch (error) {
       return { ok: false, code: 'install-failed', message: `宿主安装失败：${shortError(error)}` }
     }
     const value = result !== null && typeof result === 'object' ? result : {}
     const failure = value.error ?? null
-    // application 先定，ok 再由它推——**不能只看 error**。宿主的 ChangeResult 里 error 是
-    // 可选的：`application:'failed'` 完全可能不带 error。只看 error 就会把一次失败的安装
-    // 报成 ok:true，HTTP 200 回给客户端，客户端据此亮绿色「更新到 vX」——一次**失败的
-    // 自更新被渲染成成功**。这条规则与 index.js 的 sendChangeResult 必须一致
-    //（那里 `cancelled` 单独放行：用户自己取消的，客户端要靠 application 渲染「已取消」，
-    //  ok:false 会让 requestJSON 直接抛错，那条文案就永远不可达）。
-    //
-    // v1.2.0 补齐两处与 sendChangeResult 的漂移（独立审计实测）：
-    //   ① `pendingBuilds` 非空也要放行——见 index.js:455 的长注释（批准构建脚本那条路径）。
-    //   ② 宿主回一个**空/非对象**结果（`{}` / `undefined`）时不能算 applied：
-    //      index.js 的 `optionalText(value.application) ?? 'failed'` 把它判成失败，
-    //      这里以前会写 applied → ok:true → 客户端亮绿灯，而宿主从没确认过这次安装。
     const pending = Array.isArray(value.pendingBuilds)
       ? value.pendingBuilds.filter((item) => typeof item === 'string' && item !== '')
       : []
-    // 空结果（宿主的 change() 没给出任何字段）：既没有 application 也没有 error，
-    // 无法证明装上了。application 直接判 'failed'（**与 index.js 的
-    // `optionalText(value.application) ?? 'failed'` 逐字一致**）——不能只在 ok 上收紧，
-    // 否则会出现「application:'applied' 但 ok:false」这种自相矛盾的结果，
-    // 客户端拿 application 渲染文案时又会回到「成功」。
     const confirmed = typeof value.application === 'string' || failure !== null
-    const application = typeof value.application === 'string'
-      ? value.application
-      : 'failed'
-    // 与 index.js 的 sendChangeResult / /toggle **共用同一条规则**（http.js changeResultOk）。
-    // 三处各自手写时已经漂移过一次（v1.2.0 审计就是量出这里少判 pendingBuilds 与空结果），
-    // 这次再收紧成封闭集合，如果不共用就会出现「HTTP 路径报失败、自更新路径报成功」。
+    const application = typeof value.application === 'string' ? value.application : 'failed'
+    // 回装成功时 application 已是 failed：changeResultOk 会算 false（hasError 或不在
+    // APPLIED_APPLICATIONS）；但 pendingBuilds 非空时放行，让客户端弹批准条。
     const ok = changeResultOk({
       application,
       hasError: failure !== null,
       pendingCount: pending.length,
       confirmed
     })
-    // 更新成功后清理历史 tarball（只删本包 release 产物与残留 .part，别的东西不动）：
-    // 旧实现每自更新一次就在下载目录多留一份 .tgz，长期堆积。
-    if (ok === true) {
+    const updated = ok === true && pending.length === 0 && value.updated !== false && value.restored !== true
+    // 更新成功后清理历史 tarball（只删本包 release 产物与残留 .part，别的东西不动）。
+    if (updated) {
       try {
         const names = await readdir(downloadDir)
-        const keep = downloaded === null ? null : downloaded.path
         for (const name of names) {
           const stale = name.endsWith('.part') || (name.startsWith(`${MARKET_PACKAGE}-`) && name.endsWith('.tgz'))
           if (!stale) continue
-          const full = join(downloadDir, name)
-          if (keep !== null && full === keep && name === `${MARKET_PACKAGE}-${status.latest}.tgz`) continue
-          try { await unlink(full) } catch { /* 删不掉只是占一点磁盘；下次再清 */ }
+          try { await unlink(join(downloadDir, name)) } catch { /* 删不掉只是占一点磁盘；下次再清 */ }
         }
       } catch { /* 目录不存在或无权限：不影响本次成功结论 */ }
     }
@@ -728,21 +672,14 @@ export function createSelfUpdater(options = {}) {
       application,
       from: status.current,
       to: status.latest,
-      // 宿主半在进程里被 Loader 缓存：新代码要重启 DSH 才生效（见 docs/RELEASING.md §5）。
-      requiresRestart: true,
-      tarball: downloaded === null ? null : downloaded.path,
-      bytes: downloaded === null ? null : downloaded.bytes,
-      // 宿主的 ManagementError 把**可读细节放在 `diagnostic`**、常常没有 `message`
-      //（index.js 的 projectChangeError 就是照这个形状投影的）。以前只抄 code+message：
-      // message 变空串、diagnostic 整个丢掉，用户只拿到一句「插件市场内部出错了」，
-      // 而真实原因是文件被占用 / 连不上源 —— 客户端那套按 code+diagnostic 选文案的逻辑
-      // （errorCopy）在自更新这条路上永远拿不到证据。两个字段都透传。
-      // 契约外的 application 且宿主没带 error：与 HTTP 路径合成同一条解释，
-      // 否则 index.js 的 applySelfUpdate 会用 `result.code ?? 'internal'` 兜底成
-      // 「插件市场内部出错了 / 稍后重试」——把「市场读不懂宿主」推给「你网络不好」。
-      // 用 install-failed 而不是新造一个码：自更新本质就是"安装市场自己的包"，
-      // 而 install-failed 已在契约 §1 清单与客户端 ERROR_PREFIXES 里各有正经文案；
-      // 新码会让界面显示一个没人翻译过的键名。
+      // 只有宿主明说 restart-required 才要求重启；applied（热生效）不再谎称需要重启。
+      requiresRestart: ok === true && application === 'restart-required',
+      updated,
+      restored: value.restored === true,
+      ...(value.restoreFailed === true ? { restoreFailed: true } : {}),
+      ...(typeof value.restoreApplication === 'string' ? { restoreApplication: value.restoreApplication } : {}),
+      tarball: null,
+      bytes: null,
       error: failure === null
         ? (ok === false && !CHANGE_APPLICATIONS.has(application)
           ? {
@@ -752,21 +689,17 @@ export function createSelfUpdater(options = {}) {
           }
           : null)
         : {
-        code: typeof failure.code === 'string' ? failure.code : 'install-failed',
-        message: typeof failure.message === 'string' ? failure.message : '',
-        ...(typeof failure.diagnostic === 'string' && failure.diagnostic !== ''
-          ? { diagnostic: failure.diagnostic }
-          : {})
-      },
+          code: typeof failure.code === 'string' ? failure.code : 'install-failed',
+          message: typeof failure.message === 'string' ? failure.message : '',
+          ...(typeof failure.diagnostic === 'string' && failure.diagnostic !== ''
+            ? { diagnostic: failure.diagnostic }
+            : {})
+        },
       pendingBuilds: pending,
-      // 顶层 `code`：index.js 的 applySelfUpdate 用 `result.code ?? 'internal'` 决定
-      // 回给客户端的错误码；不透传的话每次失败都变成「插件市场内部出错了」+「稍后重试」，
-      // 而真正该说的是「文件被占用，关掉占用的进程」。
       ...(failure !== null && typeof failure.code === 'string' ? { code: failure.code } : {}),
       warnings: Array.isArray(value.warnings) ? value.warnings.filter((item) => typeof item === 'string') : []
     }
   }
-
   /** 只给测试与诊断用：丢掉 10 分钟缓存。 */
   function reset() {
     cache = null

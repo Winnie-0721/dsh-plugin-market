@@ -112,7 +112,53 @@ await checkAsync('awaitJob 首次 running 后继续轮询，直到 succeeded 才
   }, 1300))
 })
 
-console.log('')
+
+console.log('\n[3] 进入「发现」页自动刷新目录（60s 冷却去重）')
+
+await checkAsync('首次进入触发 api.refresh 并重读目录；60s 内切回发现不重复打 /refresh', async () => {
+  const src = readFileSync(join(here, '..', 'plugin-market', 'lib', 'client.js'), 'utf8')
+  const marker = '      React.useEffect(function () {\n        if (tab !== "discover") return undefined;\n        var now = Date.now();'
+  const start = src.indexOf(marker)
+  assert.ok(start >= 0, '找不到自动刷新 effect')
+  const end = src.indexOf('      }, [tab]);', start) + '      }, [tab]);'.length
+  const effectSrc = src.slice(start, end)
+
+  const effects = []
+  let refreshCalls = 0
+  let bumpCalls = 0
+  let fakeNow = 1_000_000
+  const sandbox = {
+    React: { useEffect(fn) { effects.push(fn); return fn() }, useRef(v) { return { current: v } } },
+    Date: { now: () => fakeNow },
+    api: { refresh() { refreshCalls += 1; return Promise.resolve({ ok: true, count: 100 }) } },
+    bumpCatalog() { bumpCalls += 1 },
+  }
+  sandbox.tab = 'updates'
+  sandbox.autoRefreshSeqRef = { current: 0 }
+  sandbox.lastAutoCatalogRefreshMs = 0
+  vm.createContext(sandbox)
+  const runEffect = new vm.Script(effectSrc + '; true')
+  // 1) 当前不在发现页：不触发
+  runEffect.runInContext(sandbox)
+  assert.equal(refreshCalls, 0, '非发现页不触发自动刷新')
+  // 2) 切到发现页：触发一次并 bumpCatalog
+  sandbox.tab = 'discover'
+  try { runEffect.runInContext(sandbox) } catch (e) { console.log('RUN_ERR', e.message) }
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(refreshCalls, 1, '进入发现页应触发一次 /refresh')
+  assert.equal(bumpCalls, 1, '刷新完成后重读目录列表')
+  // 3) 10 秒后切回发现：60s 冷却期内不重复请求
+  fakeNow += 10_000
+  runEffect.runInContext(sandbox)
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(refreshCalls, 1, '60s 内不得重复自动全量抓目录')
+  // 4) 过了 60s 冷却：再次触发
+  fakeNow += 61_000
+  runEffect.runInContext(sandbox)
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(refreshCalls, 2, '冷却期过后再次进入应重新自动刷新')
+})
+
 if (failures.length > 0) {
   console.log(`awaitJob 轮询回归：${passed}/${passed + failures.length} 通过，${failures.length} 失败`)
   process.exit(1)

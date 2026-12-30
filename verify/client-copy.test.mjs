@@ -322,15 +322,14 @@ check('回执是悬浮气泡（Android toast）：fixed + 贴底居中 + 不占�
   assert.deepEqual(relative, [], '后面的规则不得写 position:relative 把 fixed 盖回文档流')
   assert.match(css, /@keyframes dshpm-toastin/, '气泡要有自己的入场动画 keyframes')
 })
-check('统一页头：发现页显示「刷新目录」，并提供「管理已安装」入口跳官方插件页', () => {
-  assert.equal(source.includes('dshpm-btn--updates'), false, '头部不重复放更新按钮')
-  assert.match(source, /refreshing \? t\("action\.refreshing"\) : t\("action\.refresh"\)/, '「刷新目录」在页头')
-  assert.match(source, /tab === "discover" \? el\("button"/, '刷新目录按钮只在发现页渲染')
-  assert.match(source, /openInstalledManager/, '页头提供管理已安装跳转（官方插件页）')
-  const actionsAt = source.indexOf('className: "dshpm-updatesActions"')
-  assert.ok(actionsAt > 0, '可更新页页头要有按钮区')
-  assert.match(source, /onUpdateAll: updateAll/, '一键更新按钮要接到 updateAll')
-  assert.match(source, /self\.available \? self\.onApply : self\.onCheck/, '检查市场更新要接到自更新状态机')
+check('页头只保留简洁元信息（不放管理已安装、刷新目录按钮），目录刷新仍可在过期横幅使用', () => {
+  assert.equal(source.includes('action.manageInstalled'), false, '页头管理已安装按钮已删除')
+  const headerAt = source.indexOf('简洁元信息行（不放管理已安装/刷新目录按钮')
+  const noticeAt = source.indexOf('notice\n          ? el(NoticeBar, {', headerAt)
+  assert.ok(headerAt > 0 && noticeAt > headerAt)
+  const headerBlock = source.slice(headerAt, noticeAt)
+  assert.equal(headerBlock.includes('refreshCatalog'), false, '页头不放刷新目录按钮')
+  assert.match(source, /onRefreshCatalog: refreshCatalog/, '目录过期横幅/错误重试仍可触发刷新目录')
 })
 check('已安装列表两个页签都会加载（角标与列表都依赖它）', () => {
   const at = source.indexOf('React.useEffect(function () {')

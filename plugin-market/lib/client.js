@@ -538,7 +538,6 @@ window.__ModuleLoader__.load({
         "tab.discover": "发现",
         "tab.updates": "可更新",
         "action.refresh": "刷新目录",
-        "action.refreshing": "刷新中…",
         "action.retry": "重试",
         "action.install": "安装",
         "action.installing": "安装中…",
@@ -662,7 +661,6 @@ window.__ModuleLoader__.load({
                 "config.channelDev": "开发预览（dev）",
                 "notice.lastDoorClosed": "至少要保留一个市场入口（官方插件页标签或独立侧边栏入口）。",
         "notice.prefsFailed": "保存插件市场设置失败，已恢复原设置。",
-        "action.manageInstalled": "管理已安装",
         "updates.installedCount": "已安装 {count} 个",
         "updates.manageHint": "已安装插件的启用、停用与卸载在官方插件页管理。",
         "notice.installDowngrade": "{name} 实装版本 v{installed} 低于安装前版本，疑似降级，请勿反复重试；请在终端确认安装来源。",
@@ -873,7 +871,6 @@ window.__ModuleLoader__.load({
         "action.updateAllCount": "一键更新（{count}）",
         "action.updatingAll": "更新中…",
         "self.available": "发现新版本 v{version}",
-        "self.linkNote": "安装会把本机的 link: 依赖替换为下载并校验过的本地包；要回到开发目录，再把这个路径 add 回来。",
         "updates.title": "可更新的插件",
         "updates.entryBadge": "{count} 个插件可更新",
         "updates.subtitle": "已安装 {installed} 个 · {count} 个有新版本",
@@ -966,7 +963,6 @@ window.__ModuleLoader__.load({
         "tab.discover": "Discover",
         "tab.updates": "Updates",
         "action.refresh": "Refresh catalog",
-        "action.refreshing": "Refreshing…",
         "action.retry": "Retry",
         "action.install": "Install",
         "action.installing": "Installing…",
@@ -1083,7 +1079,6 @@ window.__ModuleLoader__.load({
                 "config.channelDev": "Dev preview (dev)",
                 "notice.lastDoorClosed": "At least one market entry must stay enabled (either the Plugins tab or the sidebar entry).",
         "notice.prefsFailed": "Could not save plugin market settings; reverted.",
-        "action.manageInstalled": "Manage installed",
         "updates.installedCount": "{count} installed",
         "updates.manageHint": "Enable, disable, or uninstall installed plugins from the official Plugins page.",
         "notice.installDowngrade": "{name} installed at v{installed}, lower than the previous version (downgrade). Do not retry blindly; check the install source in a terminal.",
@@ -1281,7 +1276,6 @@ window.__ModuleLoader__.load({
         "action.updateAllCount": "Update all ({count})",
         "action.updatingAll": "Updating…",
         "self.available": "New version v{version} available",
-        "self.linkNote": "Installing replaces this machine's link: dependency with the verified local package; add the source path back to return to it.",
         "updates.title": "Plugin updates",
         "updates.entryBadge": "{count} plugins can update",
         "updates.subtitle": "{installed} installed · {count} have a newer version",
@@ -2641,15 +2635,6 @@ function errorCopy(error) {
     function ensureSearchScheduler() {
       if (!RUNTIME.search) RUNTIME.search = createSearchScheduler(RUNTIME.timer);
       return RUNTIME.search;
-    }
-
-    function openInstalledManager() {
-      var ctxObj = RUNTIME.ctx;
-      var nav = ctxObj && typeof readService === 'function' ? readService(ctxObj, 'pluginNavigation') : null;
-      if (nav && typeof nav.openList === 'function') {
-        try { nav.openList(); return; } catch (_) {}
-      }
-      if (RUNTIME.selectPanel) { try { RUNTIME.selectPanel('plugins'); } catch (_) {} }
     }
 
     function openMarketPanel() {
@@ -4415,6 +4400,7 @@ function errorCopy(error) {
 
     // ───────────────────────────── 市场主面板 ─────────────────────────────
     // 切走官方标签（plugins.tab 的 { only: tab } 会卸载非激活标签）再切回时，保留搜索/分类/页码与滚动位置。
+    var lastAutoCatalogRefreshMs = 0;
     var marketViewState = { tab: 'discover', queryInput: '', query: '', category: 'all', sort: 'top', page: 1, scrollTop: 0 };
     function persistViewField(field, value) {
       marketViewState[field] = value;
@@ -5149,6 +5135,24 @@ function errorCopy(error) {
       React.useEffect(function () {
         loadStatus();
       }, []);
+
+      // 进入「发现」页自动刷新目录：先照常渲染当前缓存（loadCatalog），同时后台调 /refresh 拉取上游最新目录。
+      // 60s 内重复进入不重复触发，避免来回切页签频繁全量抓目录；静默执行不弹 toast 打扰浏览。
+      var autoRefreshSeqRef = React.useRef(0);
+      React.useEffect(function () {
+        if (tab !== "discover") return undefined;
+        var now = Date.now();
+        if (now - lastAutoCatalogRefreshMs < 60000) return undefined;
+        lastAutoCatalogRefreshMs = now;
+        var seq = ++autoRefreshSeqRef.current;
+        api.refresh().then(function () {
+          if (seq !== autoRefreshSeqRef.current) return;
+          bumpCatalog();
+        }).catch(function () {
+          // 自动刷新失败不打断浏览：已有缓存照常展示，错误横幅按原规则提示。
+        });
+        return undefined;
+      }, [tab]);
 
       React.useEffect(function () {
         if (tab !== "discover") return undefined;
@@ -6075,7 +6079,6 @@ function errorCopy(error) {
             isBusyKey: isBusyKey,
             readOnly: readOnly,
             batch: batch,
-            onOpenInstalledManager: openInstalledManager,
             self: {
               phase: selfPhase,
               label: selfLabel,
@@ -6115,20 +6118,11 @@ function errorCopy(error) {
           "data-surface": embedded ? "embedded" : "standalone",
           "data-busy": job ? "true" : "false"
         },
-        // 统一页头（独立模式与官方插件页标签模式完全一致）：元信息 + 管理已安装 + 刷新目录。
-        el("div", { className: "dshpm-embeddedBar" },
-          el("div", { className: "dshpm-embeddedMeta" },
-            (version ? t("market.version", { version: version }) : ""),
-            metaText ? " · " + metaText : "",
-            allBundles.length > 0 ? " · " + t("updates.installedCount", { count: allBundles.length }) : ""),
-          selfAvailable ? el("span", { className: "dshpm-embeddedMeta" }, t("self.linkNote")) : null,
-          el("div", { className: "dshpm-headerActions" },
-            el("button", { type: "button", className: "dshpm-btn", onClick: openInstalledManager }, t("action.manageInstalled")),
-            tab === "discover" ? el("button", {
-              type: "button", className: "dshpm-btn", disabled: refreshing, "aria-busy": refreshing ? "true" : "false", onClick: refreshCatalog
-            }, refreshing ? el(IconSpinner, { size: 12 }) : el(IconRefresh, { size: 12 }),
-              refreshing ? t("action.refreshing") : t("action.refresh")) : null)
-        ),
+        // 简洁元信息行（不放管理已安装/刷新目录按钮：管理已安装在官方插件页，目录刷新走「刷新目录」菜单或过期横幅）。
+        el('div', { className: 'dshpm-embeddedMeta', style: { paddingBottom: '2px' } },
+          (version ? t("market.version", { version: version }) : ''),
+          metaText ? ' · ' + metaText : '',
+          allBundles.length > 0 ? ' · ' + t("updates.installedCount", { count: allBundles.length }) : ''),
         notice
           ? el(NoticeBar, {
             notice: withAutoDismiss(notice),

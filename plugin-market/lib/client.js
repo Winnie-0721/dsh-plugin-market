@@ -858,18 +858,11 @@ window.__ModuleLoader__.load({
         "meta.stars": "★ {count}",
         "meta.downloads": "↓ {count}",
         "meta.downloadsNoData": "↓ 未发布到 npm",
-        "action.checkUpdates": "检查更新",
-        "action.checkSelf": "插件市场更新",
-        "action.checkingSelf": "正在更新…",
-        "action.recheckSelf": "重新检查",
         // 右边那颗的就绪态：不能和左边的「重新检查」同文案——两颗黑按钮写一样的字会分不清。
-        "action.recheckSelfOnly": "再次检查",
         // 装完的短暂成功态：装完按钮会跳回「插件市场更新」，用户看不到「装好了」这一步。
         "action.selfDone": "更新成功",
         "action.updateSelf": "更新到 {version}",
         "action.updatingSelf": "正在更新…",
-        "action.updateAllCount": "一键更新（{count}）",
-        "action.updatingAll": "更新中…",
         "self.available": "发现新版本 v{version}",
         "updates.title": "可更新的插件",
         "updates.entryBadge": "{count} 个插件可更新",
@@ -899,10 +892,8 @@ window.__ModuleLoader__.load({
         "notice.installDisabled": "{name} 装上了，但处于停用状态；在「已安装」页把它启用。",
         "notice.installUnknown": "已安装 {name}，但这次没能回读装载状态，无法确认它是否已经在跑。",
         "notice.updatesNone": "全部都是最新版本。",
-        "notice.selfFound": "插件市场有新版本 v{version}：点「更新到 {version}」安装。",
         "notice.selfCurrent": "插件市场已是最新（v{version}）。",
         "notice.selfUpdated": "插件市场已更新到 v{version}；重启 DSH 后新代码才生效。",
-        "notice.selfNeedsRestart": "这个按钮要新的宿主半：请重启一次 DSH 再试（客户端半已经生效，宿主半还在进程里缓存着）。",
         "notice.restartQueued": "DSH 正在重启；宿主回来后页面会自动恢复。",
         "notice.restartTimeout": "等了一会儿宿主还没回来：手动刷新页面确认，仍不行就自己重启一次 DSH。",
         "restart.bannerTitle": "有改动待重启生效",
@@ -1259,20 +1250,13 @@ window.__ModuleLoader__.load({
         "meta.stars": "★ {count}",
         "meta.downloads": "↓ {count}",
         "meta.downloadsNoData": "↓ not on npm",
-        "action.checkUpdates": "Check for updates",
-        "action.checkSelf": "Plugin market update",
-        "action.checkingSelf": "Updating…",
-        "action.recheckSelf": "Re-check plugins",
         // Must differ from the left button's "Re-check plugins": two black buttons with the
         // same label are indistinguishable.
-        "action.recheckSelfOnly": "Check again",
         // Transient success state: without it the button jumps back to its idle label and the
         // user never sees that the install actually finished.
         "action.selfDone": "Updated",
         "action.updateSelf": "Update to {version}",
         "action.updatingSelf": "Updating…",
-        "action.updateAllCount": "Update all ({count})",
-        "action.updatingAll": "Updating…",
         "self.available": "New version v{version} available",
         "updates.title": "Plugin updates",
         "updates.entryBadge": "{count} plugins can update",
@@ -1299,10 +1283,8 @@ window.__ModuleLoader__.load({
         "notice.installDisabled": "{name} was installed but is disabled; enable it on the “Installed” tab.",
         "notice.installUnknown": "Installed {name}, but the load state could not be read back, so it is unconfirmed whether it is running.",
         "notice.updatesNone": "All plugins are up to date.",
-        "notice.selfFound": "Plugin market v{version} is available: click “Update to {version}”.",
         "notice.selfCurrent": "The plugin market is up to date (v{version}).",
         "notice.selfUpdated": "The plugin market was updated to v{version}; the new code applies after DSH restarts.",
-        "notice.selfNeedsRestart": "This button needs the new Host half: restart DSH once and try again (the client half is already live; the Host half is still cached in the running process).",
         "notice.restartQueued": "DSH is restarting; the page recovers on its own once the host is back.",
         "notice.restartTimeout": "The host has not come back yet: refresh the page to check, or restart DSH yourself.",
         "restart.bannerTitle": "Changes pending a restart",
@@ -4228,10 +4210,9 @@ function errorCopy(error) {
       // 「有更新时检查更新状态机应该为一键更新」）。
       // 所以主动作由**数据**决定，`checked` 只用来区分「没有更新时」显示「检查更新」还是
       // 「重新检查」——那个区分是有意义的（没检查过就不许谎称「已检查」），继续保留。
-      var checked = props.checkPhase === "checked";
-      var checking = state.phase === "loading";
-      var canUpdateAll = bundles.length > 0;
       var self = props.self || {};
+      var selfInstalling = self.phase === "installing";
+      var selfChecking = self.phase === "checking";
       var hasCatalog = props.catalogUpdated !== null && props.catalogUpdated !== undefined;
       var subtitle = batchRunning
         ? t("updates.batchProgress", { done: batch.done, total: batch.total })
@@ -4336,44 +4317,19 @@ function errorCopy(error) {
           el("div", { className: "dshpm-drawerHeading" },
             el("div", { className: "dshpm-drawerTitle" }, t("updates.title")),
             el("div", { className: "dshpm-drawerSubtitle" }, subtitle),
-            el("div", { className: "dshpm-rowMeta" }, t("updates.manageHint"))),
-          // 两个按钮（样式统一）：左边是合并后的状态机（检查更新 / 一键更新 / 重新检查），
-          // 右边管市场本体（插件市场更新，同一套「按下检查 → 有更新给更新、没更新给重新检查」）。
-          // 忙碌态与回执气泡就是从被删掉的那两个头部按钮上搬过来的。
-              el("div", { className: "dshpm-updatesActions" },
-            el("button", {
-              type: "button",
-              className: "dshpm-btn dshpm-btn--primary",
-              disabled: batchRunning || checking || (props.readOnly === true && canUpdateAll),
-              "aria-busy": (batchRunning || checking) ? "true" : "false",
-              title: props.readOnly && canUpdateAll ? t("readonly.body")
-                : batchRunning ? t("action.updatingAll")
-                  : canUpdateAll ? t("action.updateAllCount", { count: bundles.length })
-                    : checked ? t("action.recheckSelf") : t("action.checkUpdates"),
-              onClick: canUpdateAll ? props.onUpdateAll : props.onCheckUpdates
-            }, batchRunning || checking ? el(IconSpinner, { size: 13 })
-              : canUpdateAll ? el(IconUpgrade, { size: 13 }) : el(IconRefresh, { size: 13 }),
-              batchRunning ? t("action.updatingAll")
-                : canUpdateAll ? t("action.updateAllCount", { count: bundles.length })
-                  : checked ? t("action.recheckSelf") : t("action.checkUpdates")),
-            el("button", {
-              type: "button",
-              className: "dshpm-btn dshpm-btn--primary" + (self.available ? " dshpm-btn--pulse" : ""),
-              disabled: self.busy === true,
-              "aria-busy": self.busy ? "true" : "false",
-              "data-state": self.available ? "available" : self.phase,
-              title: self.title || t("action.checkSelf"),
-              onClick: self.available ? self.onApply : self.onCheck
-            }, self.busy ? el(IconSpinner, { size: 12 })
-              : self.available ? el(IconUpgrade, { size: 13 })
-                // ready/done 都是对勾态：检查完没有更新、装完成功——两处都得像「已确认」。
-                : (self.phase === "ready" || self.phase === "done") ? el(IconCheck, { size: 13 })
-                  : el(IconUpgrade, { size: 13 }),
-              self.label || t("action.checkSelf")))),
-        // 「逐个确认更稳（一次只改动一个依赖）；「一键更新」按顺序逐个跑，失败不影响其余。」
-        // 这行按用户要求删除（v1.4.2）：它只是解释「点单个 vs 点一键更新」的区别，
-        // 而按钮本身已经写清了动作（「更新到 x.y.z」/「一键更新（N）」），
-        // 多这一行只是在抽屉顶部占一行说明性文字。
+            el("div", { className: "dshpm-rowMeta" }, t("updates.manageHint")))),
+          // 自动检查到市场本体有新版本时给出轻量横幅与更新按钮（无新版本时不占位）。
+          self.available || selfInstalling || self.phase === "done"
+            ? el("div", { className: "dshpm-selfBanner", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "10px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.25))", borderRadius: "8px" } },
+                el("span", { className: "dshpm-rowMeta" }, selfInstalling ? t("action.updatingSelf") : t("self.available", { version: self.version || "" })),
+                el("button", {
+                  type: "button",
+                  className: "dshpm-btn dshpm-btn--primary",
+                  disabled: !self.available || self.busy,
+                  "aria-busy": self.busy ? "true" : "false",
+                  onClick: function () { if (self.onApply) self.onApply(); }
+                }, selfInstalling || selfChecking ? el(IconSpinner, { size: 12 }) : null, self.label))
+            : null,
         // 有旧数据且这次读取失败：列表还用旧的，但必须明说「这是旧的、这次没读到」，
         // 否则用户会以为看到的是刚才那次「检查更新」的结果。
         staleFailure !== null
@@ -4395,6 +4351,7 @@ function errorCopy(error) {
     // ───────────────────────────── 市场主面板 ─────────────────────────────
     // 切走官方标签（plugins.tab 的 { only: tab } 会卸载非激活标签）再切回时，保留搜索/分类/页码与滚动位置。
     var lastAutoCatalogRefreshMs = 0;
+    var lastAutoUpdatesCheckMs = 0;
     var marketViewState = { tab: 'discover', queryInput: '', query: '', category: 'all', sort: 'top', page: 1, scrollTop: 0 };
     function persistViewField(field, value) {
       marketViewState[field] = value;
@@ -5157,6 +5114,21 @@ function errorCopy(error) {
         };
       }, [tab, query, category, sort, page, catalogTick]);
 
+      // 进入「可更新」页自动检查：插件更新（重读已安装并给回执）+ 市场本体更新（检查，有新版页内出横幅）。
+      React.useEffect(function () {
+        if (tab !== "updates") return undefined;
+        var now = Date.now();
+        if (now - lastAutoUpdatesCheckMs < 30000) return undefined;
+        lastAutoUpdatesCheckMs = now;
+        loadInstalled({ announce: true });
+        try {
+          if (selfUpdate.phase !== "checking" && selfUpdate.phase !== "installing") {
+            runSelfCheck(function () {}, true);
+          }
+        } catch (_) {}
+        return undefined;
+      }, [tab]);
+
       // 成功/信息类提示自己收起（下面的进度线走完就是它消失的时刻）；
       // 警告与错误留着——它们要求用户先做决定。
       React.useEffect(function () {
@@ -5796,25 +5768,6 @@ function errorCopy(error) {
        * 「更新到 x.y.z」，没更新时留在初始态（用户报「第一次进入就是再次检查」）。宿主侧有
        * 10 分钟缓存，连点不会打爆 CDN；结果进回执气泡。
        */
-      function checkSelfUpdate() {
-        if (selfUpdate.phase === "checking" || selfUpdate.phase === "installing") return;
-        runSelfCheck(function (error, info) {
-          if (!mountedRef.current) return;
-          if (error) {
-            // 宿主半还是旧版本时这个端点根本不存在（404/405）。这句话比「请求没有完成」有用得多：
-            // 客户端半是热更新的，所以「按钮出现了但宿主没这接口」是升级过程中的正常中间态。
-            var staleHost = error.code === "not-found" || error.code === "method-not-allowed";
-            setNotice(staleHost ? { kind: "warn", text: t("notice.selfNeedsRestart") } : { kind: "error", error: error });
-            return;
-          }
-          setNotice(info.updateAvailable
-            ? { kind: "info", text: t("notice.selfFound", { version: info.latest }) }
-            // 没有新版本时说**本机**版本：远端 latest 可能低于本机（本机是 link 开发装），
-            // 报远端版本会出现「标题写着 1.1.4、提示却说已是最新 v1.1.3」这种自相矛盾。
-            : { kind: "success", text: t("notice.selfCurrent", { version: version || info.latest }) });
-        }, true);
-      }
-
       /** 「更新到 x.y.z」：下载 → 三道校验 → 交给宿主安装。宿主半要重启 DSH 才会换代码。 */
       function applySelfUpdate(approvedBuilds) {
         if (selfUpdate.phase === "installing") return;
@@ -5903,9 +5856,6 @@ function errorCopy(error) {
        * 按下重读已安装列表并**必定给一句话**回执；读完按钮切到 checked 态——
        * 有更新显示「一键更新（N）」，没有更新显示「重新检查」。
        */
-      function checkUpdates() {
-        loadInstalled({ announce: true, onDone: function () { setCheckPhase("checked"); } });
-      }
 
       /**
        * 打开「可更新」页签：页签本身就是反馈（内容整页出现），同时重读一次已安装列表，
@@ -6006,21 +5956,9 @@ function errorCopy(error) {
       // 按钮文字的状态机（用户定的四态）：初始「插件市场更新」→ 点击「正在更新…」→
       // 装完「更新成功」（停留 SELF_DONE_MS）→ 检查完没有更新「再次检查」。
       // 启动时的自动检查没更新不算「检查过」——首次进入停在初始态，见 runSelfCheck(manual)。
-      var selfLabel = selfPhase === "checking" ? t("action.checkingSelf")
-        : selfPhase === "installing" ? t("action.updatingSelf")
-          : selfPhase === "done" ? t("action.selfDone")
-            : selfAvailable ? t("action.updateSelf", { version: selfInfo.latest })
-              // 就绪且没有新版本 →「再次检查」（左边的「重新检查」是插件的，这颗是市场的，
-              // 两颗黑按钮写一样的字会分不清）。
-              : selfPhase === "ready" ? t("action.recheckSelfOnly")
-                : t("action.checkSelf");
-      var selfTitle = selfAvailable
-        ? t("self.available", { version: selfInfo.latest })
-        : selfPhase === "done"
-          ? t("action.selfDone")
-          : selfPhase === "ready"
-            ? t("notice.selfCurrent", { version: selfInfo && selfInfo.latest ? selfInfo.latest : version })
-            : t("action.checkSelf");
+      var selfLabel = selfPhase === "installing" || selfPhase === "checking" ? t("action.updatingSelf")
+        : selfPhase === "done" ? t("action.selfDone")
+          : t("action.updateSelf", { version: selfInfo && selfInfo.latest ? selfInfo.latest : "" });
       var selfBusy = selfPhase === "checking" || selfPhase === "installing";
 
       // ── 页签注册表：页签栏与页面渲染**都**从这里读，顺序与 id 只有这一处真相 ──
@@ -6074,18 +6012,16 @@ function errorCopy(error) {
             readOnly: readOnly,
             batch: batch,
             self: {
+              version: selfInfo && selfInfo.latest ? selfInfo.latest : "",
               phase: selfPhase,
               label: selfLabel,
-              title: selfTitle,
               busy: selfBusy,
               available: selfAvailable,
-              onCheck: checkSelfUpdate,
               onApply: applySelfUpdate
             },
             onUpdate: updateBundle,
             onUpdateAll: updateAll,
             checkPhase: checkPhase,
-            onCheckUpdates: checkUpdates,
             onReload: function () { loadInstalled({ announce: true }); },
             onRefreshCatalog: refreshCatalog
           });

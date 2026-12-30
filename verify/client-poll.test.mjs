@@ -159,6 +159,38 @@ await checkAsync('首次进入触发 api.refresh 并重读目录；60s 内切回
   assert.equal(refreshCalls, 2, '冷却期过后再次进入应重新自动刷新')
 })
 
+await checkAsync('进入「可更新」页自动同时检查插件更新与市场本体更新（30s 冷却去重）', async () => {
+  const src = readFileSync(join(here, '..', 'plugin-market', 'lib', 'client.js'), 'utf8')
+  const start = src.indexOf('      // 进入「可更新」页自动检查：')
+  assert.ok(start >= 0, '找不到可更新自动检查块')
+  const end = src.indexOf('      }, [tab]);', start) + '      }, [tab]);'.length
+  const blockSrc = src.slice(start, end)
+  let installedChecks = 0, selfChecks = 0, fakeNow = 2_000_000
+  const sandbox = {
+    React: { useEffect(fn) { return fn() } },
+    Date: { now: () => fakeNow },
+    selfUpdate: { phase: 'idle' },
+    loadInstalled(opts) { if (opts && opts.announce) installedChecks += 1 },
+    runSelfCheck(cb, manual) { selfChecks += 1; cb(null, {}) },
+  }
+  sandbox.tab = 'discover'
+  vm.createContext(sandbox)
+  sandbox.lastAutoUpdatesCheckMs = 0;
+  const run = new vm.Script(blockSrc)
+  run.runInContext(sandbox)
+  assert.equal(installedChecks, 0, '非可更新页不触发')
+  sandbox.tab = 'updates'
+  run.runInContext(sandbox)
+  assert.equal(installedChecks, 1, '进入可更新页立即检查插件更新')
+  assert.equal(selfChecks, 1, '进入可更新页立即检查市场本体更新')
+  fakeNow += 5_000
+  run.runInContext(sandbox)
+  assert.equal(installedChecks, 1, '30s 冷却期内来回切换不重复检查')
+  fakeNow += 26_000
+  run.runInContext(sandbox)
+  assert.equal(installedChecks, 2, '超过 30s 冷却期后再次进入重新检查')
+})
+
 if (failures.length > 0) {
   console.log(`awaitJob 轮询回归：${passed}/${passed + failures.length} 通过，${failures.length} 失败`)
   process.exit(1)

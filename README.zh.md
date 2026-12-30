@@ -8,11 +8,11 @@
   <a href="https://github.com/Winnie-0721/dsh-plugin-market/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/Winnie-0721/dsh-plugin-market" /></a>
   <a href="https://github.com/Winnie-0721/dsh-plugin-market/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Winnie-0721/dsh-plugin-market" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.4.x" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue" /></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.4.x" src="https://img.shields.io/badge/DeepSeek%20Harness-0.4.x-blue" /></a>
 </p>
 
 <p align="center"><strong>装进 DeepSeek Harness 里的插件市场。</strong></p>
-<p align="center">侧边栏底部一个入口：浏览、搜索社区目录，安装、更新、启用 / 停用、卸载，全程不离开 GUI。</p>
+<p align="center">侧边栏面板列表中的独立入口（排在已有面板之后、「更多」上方）：浏览、搜索社区目录，安装、更新、启用 / 停用、卸载，全程不离开 GUI。</p>
 
 <p align="center">
   <img src="docs/assets/market-discover.png" alt="插件市场：发现 / 已安装 / 可更新三个页签、搜索、分类与真实插件卡片" width="880" />
@@ -31,19 +31,19 @@
 **定位一句话：这是一个「像手机应用市场那样的」DeepSeek Harness 插件市场**——逛、看、装、更新、
 启用/停用、卸载，都在侧边栏里完成，和你在手机上装 App 是同一套心智。下面的每一条都是这个定位的落地：
 
-- **目录大，读得快。** 社区精选目录 [awesome-dsh-plugin](https://awesome-dsh-plugin.com/plugins.json) 4400+ 条（每日更新）；读取 **npm 镜像优先、官方源兜底**，抓取、缓存、重试、降级全在宿主进程，浏览器只读自家接口——列表始终秒开。
-- **更新每一步都看得见。** 左键是合并状态机「检查更新 → 一键更新（N）/ 重新检查」，行内逐条「更新到 x.y.z」；每条结果留在自己那行，跑完给一条**如实**的汇总回执（待重启计成功、失败原因原样写在那一行，不糊弄）。
-- **市场会更新自己。** 启动自动查一次本体更新，有新版本按钮直接亮「更新到 x.y.z」，四态齐全：插件市场更新 → 正在更新… → 更新成功 → 再次检查；按 npm 公开版本自检并走官方 updateBundle 更新，装完**不假装已生效**。
+- **目录大，读得快。** 社区精选目录 [awesome-dsh-plugin](https://awesome-dsh-plugin.com/plugins.json) 4400+ 条（每日更新）；按**分片清单优先、npm 镜像兜底、官方单体 URL 最后**的顺序读取，分片按 sha256 增量复用、支持 ETag 条件请求与缓存到期后台刷新（SWR），抓取、缓存、重试、降级全在宿主进程，浏览器只读自家接口。
+- **更新每一步都看得见。** 左键是合并状态机「检查更新 → 一键更新（N）/ 重新检查」，行内逐条「更新到 x.y.z」，走宿主官方 `updateBundle`（失败自动回装旧版，且**回装成功如实报「更新未生效」而不算成功**）。队列条订阅官方 `update-state` 实时显示阶段（预检 / 卸载旧版 / 安装新版 / 回装旧版），在卸载与回装阶段禁止中断；每条结果留在自己那行，跑完给一条**如实**的汇总回执。
+- **市场会更新自己（走 npm 轨道）。** 启动按 **npm 公开 registry 版本**自检（GitHub Release 先于 npm 暂存批准出现时不亮假「更新」按钮），走宿主官方 `updateBundle` 更新（npm SRI 与 lockfile 保证完整性，失败回装旧版，需要构建脚本批准时弹确认条），四态齐全；`requiresRestart` 按宿主结果返回，装完**不假装已生效**。
 - **「要重启」这件事如实说，而且刷新页面丢不掉。** 需要重启宿主的改动，面板不会悄悄变绿；记账在**宿主半**（`/status.pendingRestart`）而不是页面内存里，所以刷新只丢界面、丢不掉事实。`dsh web` / CLI 下还给一键**「重启 DSH」**（detached 等待、死透再拉起，探活先见过宿主死过一次才自动刷新页面）。**桌面端故意没有这颗按钮**——三条各自独立的理由（壳的 IPC 白名单里没有「请壳重启自己」这种消息、宿主一退出壳就当致命故障、那个「启动失败」框里有一颗「停用所有第三方插件」）写在 [API-CONTRACT §2.6](docs/API-CONTRACT.md)，桌面端改说「关掉窗口再打开」；见 [ROADMAP 第 6 条](docs/ROADMAP.md)。
 - **边界收得紧。** 只装目录内插件、只走宿主 `pluginManager`、写操作只收同源 POST（64 KiB）、目录包 `dist.integrity` 必校验、市场拒绝卸载自己。
 - **像宿主的一部分。** 颜色只用宿主 `--dsw-*` 主题 token 并带兜底值，文案 zh / en 跟随宿主语言；深色 / 浅色、窄屏、`prefers-reduced-motion` 都如实处理（e2e 逐条盯着）。
 
 ## 界面速览
 
-**入口在侧边栏底部、账号行上方，带可更新角标：**
+**入口在侧边栏面板列表（`sidebar.panellist`，`order: 30`，排在已有面板之后、「更多」上方），带可更新角标：**
 
 <p align="center">
-  <img src="docs/assets/market-entry-sidebar.png" alt="侧边栏底部的插件市场入口，带更新角标" width="640" />
+  <img src="docs/assets/market-entry-sidebar.png" alt="侧边栏面板列表中的插件市场入口，带更新角标" width="640" />
 </p>
 
 **「可更新」页：合并状态机（一键更新（2）/ 再次检查）、逐条「更新到 x.y.z」、行内结果与汇总回执**
@@ -59,7 +59,7 @@
 dsh plugin --profile web add deepseek-harness-market
 ```
 
-1. 装完重启一次 `dsh web`（或让桌面端重新组合），刷新页面——入口出现在侧边栏**底部**、账号行上方。
+1. 装完重启一次 `dsh web`（或让桌面端重新组合），刷新页面——入口出现在**侧边栏面板列表**（`sidebar.panellist`），紧邻「更多」上方。
 2. **发现**页搜索、按分类挑插件 → 点「安装」；**已安装**页管启用 / 停用与卸载。
 3. **可更新**页带计数角标：左键「检查更新 → 一键更新（N）」按顺序逐个跑，一条失败不影响其余；右键管市场自己的更新（「插件市场更新 / 再次检查」）。
 4. Windows 一键安装（含 profile 备份与回滚）：
@@ -84,8 +84,8 @@ dsh plugin --profile web add deepseek-harness-market
 
 一个 npm 包同时带两半，按官方插件规范装进宿主：
 
-- **host 半（仓库进程）**：只 named-export `name` / `inject` / `apply` 的 Cordis function plugin；`ctx.webServer` 注册一条 prefix 路由，`ctx.get('pluginManager')` 可选桥接安装能力。目录抓取、缓存、重试、校验、自更新下载都在这里——**浏览器不碰网络与文件系统**。
-- **client 半（浏览器）**：`lib/client.js` 单文件 bundle，经 `window.__ModuleLoader__.load({ id, factory })` 注册，除 `require("react")` 外零依赖。
+- **host 半（宿主进程）**：named-export `name` / `inject` / `apply` 并声明 `Config` schema（`allowRestart` 可选布尔、`installConcurrency` 1–4 默认 1，基于 `@deepseek-ai/schemastery`）的 Cordis function plugin；`ctx.webServer` 注册一条 prefix 路由，`ctx.on('plugin-manager/update-state')` 跟踪升级阶段，`ctx.get('pluginManager')` 桥接安装与更新能力。目录抓取、增量缓存与自更新检查都在这里——**浏览器不碰文件系统，也不直接请求第三方 registry**。
+- **client 半（浏览器）**：`lib/client.js` 单文件 bundle，经 `window.__ModuleLoader__.load({ id, factory, meta })` 注册；只依赖平台模块（`react`，以及可选的 `@deepseek-ai/dsh-client-ui-primitives`——拿不到时退回原生 `title`），样式通过 `meta.stylesheets` 交给宿主 renderer 托管。
 - **席位与声明**：入口注册官方 `sidebar.panellist`（排在已有面板之后、紧邻「更多」之上），面板注册 `main` 的 `plugin-market` 键，导航走 `ctx.layout.selectPanel`；`package.json` 声明 `dsh.bundle.patch`（bundle 补丁层）与 `dsh.client`（`platform: web` + `./client` 导出）。
 - **接口是冻结的**：host ↔ client 的端点、响应与错误码以 [docs/API-CONTRACT.md](docs/API-CONTRACT.md) 为准，改契约先改文档与回归测试；与官方规范的逐条对照见 [docs/PLUGIN-MARKET.md](docs/PLUGIN-MARKET.md)。
 
@@ -93,10 +93,11 @@ dsh plugin --profile web add deepseek-harness-market
 
 | 顺序 | 来源 | 地址 | 本机实测 |
 |---|---|---|---|
-| 1 | **npm 镜像（首选）** | `dsh-plugin-catalog` 包 | **289 ms** |
-| 2 | 官方 URL（兜底） | `awesome-dsh-plugin.com/plugins.json` | 25–93 s（超时） |
+| 1 | **分片清单（首选）** | `awesome-dsh-plugin.com/catalog.json` + `shards/*.json`（每片 sha256） | 未变分片按哈希复用，只下载变化的分片 |
+| 2 | **npm 镜像（兜底）** | `dsh-plugin-catalog` 包（npmmirror → npmjs） | **289 ms**（早期实测） |
+| 3 | 官方单体 URL（最后兜底） | `awesome-dsh-plugin.com/plugins.json` | GitHub Pages 不可达时较慢（仅兜底） |
 
-兜底是必要的：DSH 只认 `HTTP(S)_PROXY` 环境变量、不读 Windows 系统代理，而官方源挂在 GitHub Pages 上。
+分片模式只下载并解析变化的分片；缓存超过 TTL 后请求立即拿到旧快照、后台异步刷新（SWR），`ETag` 条件请求在内容未变时直接返回 304。npm 镜像兜底仍然必要：DSH 只认 `HTTP(S)_PROXY` 环境变量、不读 Windows 系统代理。
 默认地址可用 `DSHM_REGISTRY_URL` / `DSHM_NPM_MIRROR` 覆盖。
 
 本仓库按官方插件规范**重新实现**，参考了 [dsh-market](https://github.com/dsh-market/dsh-market) 的目录来源与产品取舍，但不是它的拷贝：功能面收敛到「在侧边栏装 / 管插件」这一个闭环。
@@ -121,8 +122,9 @@ pwsh -File verify\ui-check.ps1
 pwsh -File scripts\release.ps1 -LocalOnly
 
 # 正式发版（本地只到这里）：门禁 → 递增 → 提交 → 打标签 → 推送
-# 推上去的标签触发 GitHub Actions：打包 → GitHub Release 附件 → npm，
-# 其中 npm 发布只有 publish-npm.yml 一份实现（真因见 docs/RELEASING.md §4.2.1）
+# 推上去的标签并列触发两个 GitHub Actions 工作流：
+# pack-release.yml（门禁 → 打包 → GitHub Release）与 publish-npm.yml（npm stage publish，需人工 2FA 批准）
+# 两者不通过 workflow_call 互相调用（真因见 docs/RELEASING.md §4.2.1）
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
@@ -139,7 +141,7 @@ pwsh -File scripts\release.ps1 -Bump patch
 | 路径 | 内容 |
 |---|---|
 | [plugin-market/](plugin-market/README.zh.md) | 插件包本体：host 半（`lib/index.js` / `catalog.js` / `catalog-npm.js` / `http.js` / `self-update.js` / `restart*.js`）+ web client 半（`lib/client.js` 单文件 bundle）+ `cordis.patch.yml` |
-| [.github/workflows/](.github/workflows/publish-npm.yml) | `pack-release.yml`（标签 → 门禁 → 打包 → 建 Release）与 `publish-npm.yml`（**唯一**的 npm 发布实现，经 `workflow_call` 被复用） |
+| [.github/workflows/](.github/workflows/publish-npm.yml) | `pack-release.yml`（标签 → 门禁 → 打包 → 建 Release）与 `publish-npm.yml`（**唯一**的 npm 发布实现，标签并列触发、走暂存发布——不经 `workflow_call`） |
 | [docs/API-CONTRACT.md](docs/API-CONTRACT.md) | host ↔ client 的冻结接口契约（端点、响应约定、目录抓取策略） |
 | [docs/PLUGIN-MARKET.md](docs/PLUGIN-MARKET.md) | 设计与官方规范逐条对照、数据源决策、安全决定、限制、验收结论 |
 | [docs/RELEASING.md](docs/RELEASING.md) | 版本规则、发布链路、npm 发布三次翻车的真因、分发路径 |

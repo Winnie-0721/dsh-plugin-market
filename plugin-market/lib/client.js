@@ -877,8 +877,6 @@ window.__ModuleLoader__.load({
         "updates.subtitleEmpty": "已安装 {installed} 个 · 全部最新",
         "updates.batchProgress": "一键更新中 {done}/{total}…",
         "updates.loading": "正在读取已安装列表…",
-        "updates.empty.title": "全部都是最新",
-        "updates.empty.body": "已安装的插件都没有可用更新。目录数据更新于 {updated}。",
         "updates.failed.title": "拿不到可更新列表",
         "updates.failed.body": "读取已安装列表失败：{reason}。稍后重试。",
         "updates.noCatalog.title": "目录还没就绪",
@@ -1282,8 +1280,6 @@ window.__ModuleLoader__.load({
         "updates.subtitleEmpty": "{installed} installed · all up to date",
         "updates.batchProgress": "Updating {done}/{total}…",
         "updates.loading": "Reading installed plugins…",
-        "updates.empty.title": "Everything is up to date",
-        "updates.empty.body": "No installed plugin has a newer version. Catalog data is from {updated}.",
         "updates.failed.title": "The update list is unavailable",
         "updates.failed.body": "Reading the installed list failed: {reason}. Try again later.",
         "updates.noCatalog.title": "The catalog is not ready",
@@ -4291,10 +4287,8 @@ function errorCopy(error) {
           });
         }
         if (bundles.length === 0) {
-          return el(EmptyState, {
-            title: t("updates.empty.title"),
-            body: t("updates.empty.body", { updated: props.catalogUpdated || "?" })
-          });
+          // 全部最新时不再重复渲染「全部都是最新」空态卡片——上方副标题已经说明，避免重复文案。
+          return null;
         }
         return el("div", { className: "dshpm-drawerList" }, bundles.map(function (bundle, index) {
           var key = bundle.name;

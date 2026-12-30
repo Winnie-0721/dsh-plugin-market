@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.5.0
+
+- **本次版本汇总：升级链路全面对齐官方 `updateBundle`、自更新改走 npm 同源轨道、异步轮询与回滚语义修复，并带来分片增量缓存与样式托管优化。**
+
+  本轮修复基于两轮只读审计复查，全部对照 DSH 0.4.1-alpha.1 宿主源码逐条核实：
+
+  **P0 升级断链修复**
+  - 补齐客户端缺失的 `installPollDelay`，修复异步轮询第一次执行即抛 `ReferenceError`、批量更新卡死的问题，新增原样执行 `awaitJob` 的行为测试；
+  - 修复异步安装作业队列丢失 `npm` 与 `expectedVersion`，导致界面「更新」退回 `installBundle` 而不进官方 `updateBundle` 的问题（同步与异步新增端到端队列测试）。
+
+  **升级语义、来源与回滚保护（P1/P2）**
+  - 更新失败但回装旧版成功不再被记为成功或触发「已装过」去重：统一保留 `application:'failed'`，附 `updated:false` / `restored` / `restoreFailed` 并给出明确文案；异步作业补齐 `result`、失败详情与 `pendingRestart` 记账；
+  - 市场自更新以 **npm registry 公开版本**为权威检测源（避免 GitHub Release 先于 npm 暂存批准出现时的假更新），主路径走官方 `updateBundle`（带 `requestId` 与 `approvedBuilds`），解析 `restore` 回装结果，`requiresRestart` 不再硬编码 `true`；宿主过旧无 `updateBundle` 时明确报错，不再退回本地 tgz 安装；修复回装响应 `ok:false` 经 `requestJSON` reject 时提示丢失的问题；
+  - `projectBundle` 透传官方 `update` / `source` / `availability` / `official` 字段，更新按钮只在 `bundle.update` 为 `registry`/`git` 时亮起；支持同源 pinned commit 的 git 更新走 `updateBundle`；预检 `invalid-spec` 按诊断信息给出准确文案，补齐 `unexpected-package` 映射；
+  - 订阅官方 `plugin-manager/update-state` 事件，队列条实时显示 `checking`/`removing`/`installing`/`restoring` 阶段，在 `removing`/`restoring` 阶段禁止取消；`installConcurrency` 双层钳制 1–4 并新增 `Config` schema（`@deepseek-ai/schemastery`）；
+  - 热挂载启动清理全部旧 PID 的 `hot-*.yml`，市场卸载统一 `dispose` 热挂载子树并在热卸载时删除输入文件。
+
+  **性能优化**
+  - 搜索改为按条目 `WeakMap` 预折叠字段 + 单次分词，`joinInstalled` 保持数组引用稳定，消除全局折叠缓存反复清空导致的 150ms 级抖动（`synthetic-20000` 档查询中位 3.45 ms）；
+  - 分片目录支持 sha256 增量复用、ETag / If-None-Match 条件请求与 TTL 到期 SWR（stale-while-revalidate）后台刷新，全分片命中跳过 `normalizeCatalog`；
+  - 合并并发的 `/install-jobs` 请求为单次在飞请求；样式切换到官方 `meta.stylesheets` 托管并移除 `MutationObserver`；侧栏角标迁移到官方 `sidebar.panellist.trailing` 槽位，不再遮挡图标。
+
+  **工程与文档**
+  - 新增 `Config` schema 声明与 `dependencies` 中的 `@deepseek-ai/schemastery`，保持无 `node_modules` 测试环境下的容错；
+  - README（中英）与 `API-CONTRACT.md §2.9` 同步现行行为，重拍三张真实界面截图，修正过时的徽标、席位与并列发布工作流描述；
+  - 回归门禁扩至 46 套全通过。
+
 ## 1.4.9
 
 - **chore(ui)：插件信息汉化 —— 「插件 - 已安装」里的 deepseek-harness-market 显示中文标题、中文说明与中文详情。**

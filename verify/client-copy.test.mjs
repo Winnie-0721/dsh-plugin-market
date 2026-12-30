@@ -287,25 +287,24 @@ check('prefers-reduced-motion 里同时关掉 animation 与 transition', () => {
 })
 
 console.log('\n[3] 新增 UI 的标记与位置')
-check('样式表定义了新增组件：面板、角标、倒计时线', () => {
-  for (const selector of ['.dshpm-updatesPanel', '.dshpm-entryBadge', '.dshpm-count', '.dshpm-noticeTimer', '.dshpm-updateRow', '.dshpm-selfNote']) {
+check('样式表定义了新增组件：面板、角标（提示条倒计时粗线已随内联改版移除）', () => {
+  for (const selector of ['.dshpm-updatesPanel', '.dshpm-entryBadge', '.dshpm-count', '.dshpm-updateRow', '.dshpm-selfNote']) {
     assert.ok(css.includes(selector), `样式表缺少 ${selector}`)
   }
   // 顶部黑条进度条已删（截图反馈：标题上方那条黑杠不要了）；进度改由按钮 spinner + aria-busy + toast 承担。
   assert.equal(css.includes('.dshpm-progress'), false, '顶部进度条样式应已删除')
   assert.equal(source.includes('dshpm-progress'), false, '顶部进度条节点应已删除')
 })
-check('回执是悬浮气泡（Android toast）：fixed + 贴底居中 + 不占文档流', () => {
+check('回执是内联轻提示条：细边框圆角、常规字重、无悬浮阴影与粗绿边', () => {
   const rules = css.match(/\.dshpm-notice\s*\{[^}]*\}/g) || []
   const base = rules.find((rule) => /position:/.test(rule))
-  assert.ok(base, '应当有一条带 position 的 .dshpm-notice 基础规则')
-  assert.match(base, /position:\s*fixed/, '气泡必须是 fixed 定位（不占文档流，出现时不推挤布局）')
-  assert.match(base, /bottom:\s*\d+px/, '气泡要贴视口底部')
-  assert.match(base, /margin:\s*0 auto/, '气泡要水平居中')
-  assert.match(base, /max-width:/, '气泡要有最大宽度，长文案换行而不是撑满整屏')
-  const relative = rules.filter((rule) => /position:\s*relative/.test(rule))
-  assert.deepEqual(relative, [], '后面的规则不得写 position:relative 把 fixed 盖回文档流')
-  assert.match(css, /@keyframes dshpm-toastin/, '气泡要有自己的入场动画 keyframes')
+  assert.ok(base, '应当有一条 .dshpm-notice 基础规则')
+  assert.match(base, /position:\s*relative/, '内联提示条用 relative 定位')
+  assert.equal(/position:\s*fixed/.test(base), false, '不再浮在屏幕底部的 fixed 弹窗')
+  assert.match(base, /border:1px solid/, '使用 1px 细边框贴合宿主卡片')
+  assert.equal(/border-left-width:\s*3px/.test(base), false, '去掉 3px 左侧粗色条')
+  assert.match(base, /font-weight:400/, '正文常规字重，不加粗')
+  assert.equal(css.includes('.dshpm-noticeTimer'), false, '倒计时进度线已移除')
 })
 check('页头只保留简洁元信息（不放管理已安装、刷新目录按钮），目录刷新仍可在过期横幅使用', () => {
   assert.equal(source.includes('action.manageInstalled'), false, '页头管理已安装按钮已删除')
@@ -385,7 +384,8 @@ check('回执气泡有退场：先 data-open=false 沉下去，200ms 后才卸�
   assert.match(css, /\.dshpm-notice\[data-open="false"\][^}]*opacity:0/, '退场态规则')
   assert.match(source, /dismissNotice\(\)/, '关闭必须走 dismissNotice，而不是直接 setNotice(null)')
   assert.match(source, /open: noticeClosing \? false : true/, '渲染时把退场态传给气泡')
-  assert.match(css, /backdrop-filter:blur/, '气泡加了毛玻璃质感')
+    const inlineBase = css.match(/\.dshpm-notice\s*\{[^}]*\}/g).find(r => /padding:8px 12px/.test(r)) || ''
+  assert.equal(inlineBase.includes('backdrop-filter'), false, '内联提示条不带毛玻璃')
 })
 check('内部页签统一为两个：发现 | 可更新（已安装页已移除，不再出现）', () => {
   const tabsAt = source.indexOf('var MARKET_TABS =')

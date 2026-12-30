@@ -204,19 +204,19 @@ var STYLES = `
 /* ── 回执气泡（Android toast 那种）：position:fixed 悬在视口**底部居中**，不占文档流——
    出现或消失都不推动布局，也不用滚动才看得见。旧版是页内提示条：挤在头部下面一格，
    还得靠根节点滚到那一页才看得见。kind 仍用 data-kind 表达，图标配色不变。 */
-.dshpm-notice { position:fixed; left:0; right:0; bottom:24px; z-index:60; display:flex; align-items:flex-start; gap:8px; box-sizing:border-box; width:fit-content; max-width:min(560px, calc(100vw - 32px)); margin:0 auto; padding:10px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left-width:3px; border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-2,#fff); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); box-shadow:var(--dsw-elevation-panel,0 0 0 .5px #00000029, 0 3px 8px 0 #00000008, 0 0 16px 0 #00000005); font-size:.86em; line-height:1.5; transition:opacity .2s ease, transform .2s ease; }
+.dshpm-notice { position:relative; display:flex; align-items:flex-start; gap:8px; box-sizing:border-box; width:100%; margin:0; padding:8px 12px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,8px); background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; font-weight:400; line-height:1.5; overflow:hidden; transition:opacity .2s ease, transform .2s ease; }
 /* 退场：先沉下去再卸载（由 data-open 翻转触发，200ms 后组件才真正消失）。 */
 .dshpm-notice[data-open="false"] { opacity:0; transform:translateY(10px) scale(.97); }
-.dshpm-notice[data-kind="success"] { border-left-color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-notice[data-kind="warn"] { border-left-color:var(--dsw-alias-state-warn-primary,#f59e0b); }
-.dshpm-notice[data-kind="error"] { border-left-color:var(--dsw-alias-state-error-primary,#ec1313); }
-.dshpm-notice[data-kind="info"] { border-left-color:var(--dsw-alias-state-idle-primary,#d4d4d4); }
-.dshpm-noticeIcon { flex:none; display:inline-flex; margin-top:1px; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-notice[data-kind="success"] { background:color-mix(in srgb, var(--dsw-alias-state-success-primary,#22c55e) 6%, transparent); }
+.dshpm-notice[data-kind="warn"] { background:color-mix(in srgb, var(--dsw-alias-state-warn-primary,#f59e0b) 8%, transparent); }
+.dshpm-notice[data-kind="error"] { background:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ec1313) 6%, transparent); }
+.dshpm-notice[data-kind="info"] { background:var(--dsw-alias-bg-layer-2,#fff); }
+.dshpm-noticeIcon { flex:none; display:inline-flex; margin-top:2px; color:var(--dsw-alias-label-secondary,#61666b); }
 .dshpm-notice[data-kind="success"] .dshpm-noticeIcon { color:var(--dsw-alias-state-success-primary,#22c55e); }
 .dshpm-notice[data-kind="warn"] .dshpm-noticeIcon { color:var(--dsw-alias-state-warn-primary,#f59e0b); }
 .dshpm-notice[data-kind="error"] .dshpm-noticeIcon { color:var(--dsw-alias-state-error-primary,#ec1313); }
 .dshpm-noticeBody { flex:1 1 auto; min-width:0; }
-.dshpm-noticeTitle { font-weight:600; }
+.dshpm-noticeTitle { font-weight:400; color:inherit; }
 .dshpm-banner { display:flex; flex-direction:column; gap:6px; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left-width:3px; border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); font-size:.86em; }
 .dshpm-banner[data-kind="warn"] { border-left-color:var(--dsw-alias-state-warn-primary,#f59e0b); }
 .dshpm-banner[data-kind="error"] { border-left-color:var(--dsw-alias-state-error-primary,#ec1313); }
@@ -377,7 +377,7 @@ var STYLES = `
 .dshpm-tab[data-active="true"] { border-bottom-color:transparent; }
 .dshpm-tab::after { content:""; position:absolute; left:10px; right:10px; bottom:0; height:2px; border-radius:2px; background:var(--dsw-alias-brand-primary,#4176e6); transform:scaleX(0); transform-origin:right center; transition:transform .18s cubic-bezier(.4,0,.2,1); }
 .dshpm-tab[data-active="true"]::after { transform:scaleX(1); transform-origin:left center; }
-.dshpm-notice { animation:dshpm-toastin .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-notice { animation:dshpm-fade .18s ease backwards; }
 /* 安装队列条（v1.3.5）：常驻状态，不是一次性回执——所以不用 toast 的定位与自动消失。 */
 .dshpm-queue { display:flex; align-items:flex-start; gap:8px; margin:0 0 10px; padding:9px 12px; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left-width:3px; border-left-color:var(--dsw-alias-brand-primary); border-radius:var(--dsw-radius-md,10px); background:var(--dsw-alias-bg-layer-1,#fff); font-size:.86em; line-height:1.45; }
 .dshpm-queueIcon { display:flex; align-items:center; flex:0 0 auto; margin-top:2px; color:var(--dsw-alias-brand-primary); }
@@ -408,7 +408,6 @@ var STYLES = `
 /* overflow 只为那条倒计时线服务（线贴底、要被圆角裁掉）。定位写在上面的基础规则里：fixed。
    注意别再给它写 position:relative——后面的规则会盖掉 fixed，气泡就掉回文档流里了。 */
 .dshpm-notice { overflow:hidden; }
-.dshpm-noticeTimer { position:absolute; left:0; right:0; bottom:0; height:2px; background:currentColor; opacity:.3; transform-origin:left center; animation:dshpm-countdown 4.6s linear forwards; }
 @keyframes dshpm-countdown { from { transform:scaleX(1); } to { transform:scaleX(0); } }
 @keyframes dshpm-shimmer { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
 @keyframes dshpm-spin { 0% { transform:rotate(0deg); } 100% { transform:rotate(360deg); } }
@@ -417,7 +416,6 @@ var STYLES = `
 @keyframes dshpm-fade { from { opacity:0; } to { opacity:1; } }
 @keyframes dshpm-expand { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
 @keyframes dshpm-slidein { from { opacity:0; transform:translateX(14px); } to { opacity:1; transform:none; } }
-@keyframes dshpm-toastin { from { opacity:0; transform:translateY(16px) scale(.96); } to { opacity:1; transform:none; } }
 @keyframes dshpm-pop { 0% { transform:scale(.82); } 60% { transform:scale(1.06); } 100% { transform:scale(1); } }
 @keyframes dshpm-breathe { 0%, 100% { opacity:1; } 50% { opacity:.62; } }
 @keyframes dshpm-glow { 0%, 100% { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); } 50% { box-shadow:var(--dsw-elevation-soft,0 0 0 .5px #00000029, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008); } }
@@ -3029,10 +3027,6 @@ function errorCopy(error) {
         props.onDismiss
           ? el("button", { type: "button", className: "dshpm-iconBtn", onClick: props.onDismiss, "aria-label": t("action.clear"), title: t("action.clear") },
             el(IconClose, { size: 12 }))
-          : null,
-        // 会自动收起的那两类（成功/信息）带一条走完即收的进度线，让「它自己会消失」可见。
-        notice.autoDismiss
-          ? el("span", { className: "dshpm-noticeTimer", "aria-hidden": "true" })
           : null
       );
     }

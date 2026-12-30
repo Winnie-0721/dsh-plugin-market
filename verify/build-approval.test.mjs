@@ -1,3 +1,4 @@
+import { redact as realRedact } from '../plugin-market/lib/redact.js'
 /**
  * 行为回归：宿主「构建脚本待批准」这条路径。
  *
@@ -129,8 +130,8 @@ function loadSendChangeResult() {
     // noteRestartFromResult 读写的模块级记账变量（本套件不测它，占位即可）。
     const restartPending = { names: [], marketVersion: null, at: 0 }
   `
-  const sandbox = new Function(`${tables}\n${helpers}\n${fnSource}\nreturn sendChangeResult`)
-  return sandbox()
+  const sandbox = new Function('redact', `${tables}\n${helpers}\n${fnSource}\nreturn sendChangeResult`)
+  return sandbox(realRedact)
 }
 
 // sendChangeResult 直接写 res：用假 res 捕获它发出的 JSON。

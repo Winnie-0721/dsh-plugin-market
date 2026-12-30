@@ -1,0 +1,35 @@
+# CI：PR 与 push 到 main 的离线测试门禁（P1-3）
+# 借鉴 dsh-market ci.yml 的精简版：不做 18 个 DSH 版本矩阵，跑 release.ps1 -LocalOnly 全量离线门禁 + preflight。
+# 用 windows-latest 与 release.ps1 -CiPack 同一环境，避免 Windows 专属路径/重启策略断言在 Linux 上假红。
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+
+      - name: 包一致性 preflight（包名/模块 id/icon 契约）
+        run: node scripts/preflight.mjs
+
+      - name: 离线回归门禁（不递增、不打包、不发布）
+        run: pwsh -NoProfile -File scripts/release.ps1 -LocalOnly

@@ -197,6 +197,62 @@ await check('fetchInstallJobsShared 并发调用只触发一次底层 api.instal
   assert.equal(calls, 2, '在飞请求结束后下一次调用应正常重新拉取')
 })
 
+
+console.log('\n[4] P0-1/P0-2：官方 install-state/install-log 事件 → 队列 attempt 与脱敏诊断')
+
+await check('install-state 更新 attempt；install-log 入缓冲已脱敏；/diagnostics 不含凭据与本机路径', async () => {
+  const os = await import('node:os')
+  let captured = null
+  let finishUpdate
+  const manager = {
+    async listBundles() { return [BUNDLE] },
+    async updateBundle(name, version, options) {
+      captured = { requestId: options.requestId }
+      return new Promise((resolve) => { finishUpdate = resolve })
+    },
+    async installBundle() { return { application: 'applied' } }
+  }
+  const handlers = {}
+  const route = { handler: null }
+  const catalogServer = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ count: 1, plugins: [{ id: 'o/demo', name: 'demo-plugin', npm: 'demo-plugin', version: '2.0.0' }] })) })
+  await new Promise((r) => catalogServer.listen(0, '127.0.0.1', r))
+  process.env.DSHM_REGISTRY_URL = 'http://127.0.0.1:' + catalogServer.address().port + '/plugins.json'
+  const ctx = {
+    get(name) {
+      if (name === 'webServer') return { register(r) { route.handler = r.handler; return () => {} } }
+      if (name === 'pluginManager') return manager
+      return undefined
+    },
+    effect(fn) { fn(); return () => {} },
+    on(event, cb) { (handlers[event] ??= []).push(cb) }
+  }
+  const mod = await import(entry + '?probe=' + Math.random())
+  mod.apply(ctx)
+  assert.ok((handlers['plugin-manager/install-state'] || []).length === 1, '应订阅 install-state')
+  assert.ok((handlers['plugin-manager/install-log'] || []).length === 1, '应订阅 install-log')
+  const server = http.createServer((req, res) => { void route.handler(req, res) })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  try {
+    const port = server.address().port
+    const sub = await request(port, 'POST', '/plugin-market/install', { name: 'demo-plugin', spec: 'demo-plugin', kind: 'update', async: true })
+    await new Promise((r) => setTimeout(r, 80))
+    const rid = captured.requestId
+    for (const cb of handlers['plugin-manager/install-state']) cb({ requestId: rid, phase: 'installing', attempt: { registry: 'https://registry.npmjs.org/', index: 2, total: 3 } })
+    for (const cb of handlers['plugin-manager/install-log']) cb({ requestId: rid, text: 'Downloading from https://user:topsecret@registry.example.com/\nresolving token=npm_' + 'a'.repeat(30) + '\npath ' + os.homedir() + '\\.dsh' })
+    const list = await request(port, 'GET', '/plugin-market/install-jobs')
+    const job = list.json.active.find((j) => j.id === sub.json.job.id)
+    assert.equal(job.phase, 'installing')
+    assert.equal(job.attempt.index, 2)
+    assert.equal(job.attempt.total, 3)
+    assert.ok(job.logTail.length >= 2, '日志尾部应入缓冲')
+    assert.ok(!JSON.stringify(job.logTail).includes('topsecret'), 'URL 密码不得进 logTail')
+    assert.ok(!JSON.stringify(job.logTail).includes(os.homedir()), '本机 home 不得进 logTail')
+    const diag = await request(port, 'GET', '/plugin-market/install-jobs/diagnostics?id=' + sub.json.job.id)
+    assert.equal(diag.json.ok, true)
+    assert.ok(!diag.json.text.includes('topsecret') && !diag.json.text.includes(os.homedir()))
+    finishUpdate({ from: '1.0.0', to: '2.0.0', step: 'install', result: { application: 'applied', changed: true } })
+  } finally { server.close(); catalogServer.close() }
+})
 console.log('')
 if (failures.length > 0) {
   console.log(`更新预检/git/合并轮询回归：${passed}/${passed + failures.length} 通过，失败：${failures.map((f) => f.name).join('；')}`)

@@ -638,6 +638,11 @@ window.__ModuleLoader__.load({
         "jobs.phase.removing": "卸载旧版（不可中断）",
         "jobs.phase.installing": "安装新版",
         "jobs.phase.restoring": "正在回装旧版（不可中断）",
+        "jobs.phase.cancelling": "正在取消安装…",
+        "jobs.phase.applying": "正在应用插件变更…",
+        "jobs.attemptHint": "（正在尝试第 {index}/{total} 个镜像源）",
+        "jobs.copyDiag": "复制诊断",
+        "notice.diagCopied": "已复制脱敏诊断信息（已去除本机路径与令牌），可直接发给开发者。",
         "jobs.cancelLockedHint": "正在替换或恢复插件文件，为保证依赖完整不可中断",
         "jobs.cancelling": "取消中…",
         "notice.installCancelLocked": "正在替换或恢复插件文件，为保证依赖完整不可中断，请等这一步完成。",
@@ -1045,6 +1050,11 @@ window.__ModuleLoader__.load({
         "jobs.phase.removing": "Removing old version (cannot interrupt)",
         "jobs.phase.installing": "Installing new version",
         "jobs.phase.restoring": "Restoring previous version (cannot interrupt)",
+        "jobs.phase.cancelling": "Cancelling install…",
+        "jobs.phase.applying": "Applying plugin changes…",
+        "jobs.attemptHint": " (trying registry {index}/{total})",
+        "jobs.copyDiag": "Copy diagnostics",
+        "notice.diagCopied": "Redacted diagnostics copied (local paths and tokens removed); you can paste them to the developer.",
         "jobs.cancelLockedHint": "Replacing or restoring plugin files; cannot interrupt to keep dependencies intact",
         "jobs.cancelling": "Cancelling…",
         "notice.installCancelLocked": "Plugin files are being replaced or restored and cannot be interrupted; wait for this step to finish.",
@@ -1667,6 +1677,9 @@ window.__ModuleLoader__.load({
       },
       cancelInstallJob: function (id) {
         return requestJSON("/install-jobs/cancel", { method: "POST", body: { id: id } });
+      },
+      installJobDiagnostics: function (id) {
+        return requestJSON("/install-jobs/diagnostics" + (id ? "?id=" + encodeURIComponent(id) : ""));
       },
       remove: function (name) {
         return requestJSON("/remove", { method: "POST", body: { name: name } });
@@ -4732,6 +4745,20 @@ function errorCopy(error) {
        * 宿主还可能回 `too-late`（应用阶段已开始）——那时如实说「已经停不下来了」，
        * 而不是从队列里划掉假装取消成功（那会让用户以为没装，实际装上了）。
        */
+      function copyJobDiagnostics(id) {
+        api.installJobDiagnostics(id).then(function (payload) {
+          var text = payload && payload.text ? String(payload.text) : "";
+          var done = function () { if (mountedRef.current) setNotice({ kind: "success", text: t("notice.diagCopied") }); };
+          if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            navigator.clipboard.writeText(text).then(done, function () { done(); });
+          } else {
+            done();
+          }
+        }).catch(function (error) {
+          if (mountedRef.current) setNotice({ kind: "error", error: error });
+        });
+      }
+
       function cancelJob(id) {
         api.cancelInstallJob(id).then(function (verdict) {
           if (!mountedRef.current) return;
@@ -5958,9 +5985,13 @@ function errorCopy(error) {
                   var phaseText = phaseKey === "jobs.phase.checking" ? t("jobs.phase.checking")
                     : phaseKey === "jobs.phase.removing" ? t("jobs.phase.removing")
                     : phaseKey === "jobs.phase.installing" ? t("jobs.phase.installing")
-                    : phaseKey === "jobs.phase.restoring" ? t("jobs.phase.restoring") : "";
+                    : phaseKey === "jobs.phase.restoring" ? t("jobs.phase.restoring")
+                    : phaseKey === "jobs.phase.cancelling" ? t("jobs.phase.cancelling")
+                    : phaseKey === "jobs.phase.applying" ? t("jobs.phase.applying") : "";
+                  var attemptText = entry.attempt && Number.isFinite(entry.attempt.index) && Number.isFinite(entry.attempt.total) && entry.attempt.total > 1
+                    ? t("jobs.attemptHint", { index: entry.attempt.index, total: entry.attempt.total }) : "";
                   var stateText = entry.state === "running"
-                    ? (phaseText || (elapsed > 0 ? t("jobs.runningFor", { seconds: elapsed }) : t("jobs.running")))
+                    ? ((phaseText || (elapsed > 0 ? t("jobs.runningFor", { seconds: elapsed }) : t("jobs.running"))) + attemptText)
                     : t("jobs.queuedHint");
                   var lockedPhase = entry.phase === "removing" || entry.phase === "restoring";
                   var cancelDisabled = lockedPhase || entry.cancelRequested === true;
@@ -5968,6 +5999,11 @@ function errorCopy(error) {
                     // 排队 ≠ 安装中：排队的那几个 pnpm 根本还没启动（宿主侧靠文件锁串行），
                     // 把两者画成一模一样会让用户以为「三个都在装，怎么这么慢」。
                     el("span", { className: "dshpm-queueState" }, stateText),
+                    el("button", {
+                      type: "button",
+                      className: "dshpm-btn dshpm-btn--quiet dshpm-queueCancel",
+                      onClick: function () { copyJobDiagnostics(entry.id); }
+                    }, t("jobs.copyDiag")),
                     el("button", {
                       type: "button",
                       className: "dshpm-btn dshpm-btn--quiet dshpm-queueCancel",

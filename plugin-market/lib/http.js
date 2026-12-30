@@ -7,6 +7,7 @@
  */
 
 import { Buffer } from 'node:buffer'
+import { redact } from './redact.js'
 
 /** 契约 §1：请求体上限 64 KiB。 */
 export const MAX_BODY_BYTES = 64 * 1024
@@ -138,11 +139,17 @@ export function sendJson(res, status, payload, extraHeaders = {}) {
  */
 export function sendError(res, status, code, overrides = {}) {
   const fallback = ERROR_TEXT[code] ?? { message: code, hint: undefined }
-  const message = typeof overrides.message === 'string' && overrides.message !== '' ? overrides.message : fallback.message
-  const hint = typeof overrides.hint === 'string' && overrides.hint !== '' ? overrides.hint : fallback.hint
+  const rawMessage = typeof overrides.message === 'string' && overrides.message !== '' ? overrides.message : fallback.message
+  const rawHint = typeof overrides.hint === 'string' && overrides.hint !== '' ? overrides.hint : fallback.hint
+  // P0-2：出 HTTP 前统一脱敏（本机用户目录、URL 凭据、token 前缀、控制字符）。
+  // 注意：只对 message/hint 做单行化；diagnostic 也走 redact（限长放宽到 4000，保留可读诊断尾部）。
+  const message = redact(rawMessage, { maxChars: 2000 })
+  const hint = typeof rawHint === 'string' ? redact(rawHint, { maxChars: 1000 }) : rawHint
   const error = { code, message }
   if (typeof hint === 'string' && hint !== '') error.hint = hint
-  if (typeof overrides.diagnostic === 'string' && overrides.diagnostic !== '') error.diagnostic = overrides.diagnostic
+  if (typeof overrides.diagnostic === 'string' && overrides.diagnostic !== '') {
+    error.diagnostic = redact(overrides.diagnostic, { maxChars: 4000 })
+  }
   sendJson(res, status, { ok: false, error }, overrides.headers ?? {})
 }
 

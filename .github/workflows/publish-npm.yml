@@ -162,6 +162,20 @@ jobs:
         run: node scripts/run-tests.mjs
         working-directory: .
 
+      - name: 发布前一致性 preflight（包名/模块 id/icon 契约）
+        run: node scripts/preflight.mjs
+        working-directory: .
+
+      # P0-3：预发布 tag（如 v1.6.0-beta.1）必须走 --tag beta，绝不能进 latest，
+      # 否则人工 2FA 批准后普通用户 @latest 会装到 beta 版。
+      - name: 计算 npm dist-tag
+        id: tag
+        run: |
+          TAG=$(node scripts/resolve-dist-tag.mjs)
+          echo "dist_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "npm dist-tag: $TAG"
+        working-directory: .
+
       # 幂等闸门（从原来 pack-release.yml 里那个重复 job 搬过来的，别丢）：
       # 版本已在 npm 上就跳过——否则 pack-release 补跑 / workflow_dispatch 重跑时
       # `npm stage publish` 会因版本已存在而失败，把整个 Pack and Release 弄红。
@@ -187,7 +201,7 @@ jobs:
       # 所以走暂存发布；之后需人工批准（`npm stage approve <id>`，要 2FA）才公开。
       - name: Stage publish to npm
         if: steps.guard.outputs.skip == 'false'
-        run: npm stage publish --access public
+        run: npm stage publish --access public --tag ${{ steps.tag.outputs.dist_tag }}
 
       - name: 提示下一步（暂存发布需人工批准）
         if: steps.guard.outputs.skip == 'false'

@@ -108,6 +108,7 @@ dsh plugin --profile web add deepseek-harness-market
 - 安装 / 卸载 / 启用 / 停用只走宿主 `pluginManager`——与 `dsh plugin add` 同一条路径、同一套构建脚本审批规则。
 - 写操作只收**同源 POST**（64 KiB 上限），不接受跨源、不拿 GET 改状态。
 - 市场**拒绝卸载自己**。
+- 所有出前端的错误诊断与安装日志统一经 `lib/redact.js` 脱敏（用户目录替换为 `~`、URL 内嵌凭据/token 前缀打码、剥离控制字符、限长环形缓冲），并提供「复制诊断」按钮一键导出脱敏上下文。
 - 自更新的版本源与安装源都是 npm 公开 registry（避免 GitHub Release 先建、npm 暂存未批的时间差）：走宿主官方 `updateBundle` 更新，完整性由 pnpm 的 npm SRI 与 lockfile 保证，失败由宿主回装旧版并如实标为「更新未生效」，见 [API-CONTRACT §2.9](docs/API-CONTRACT.md)。
 
 [设计与安全决定](docs/PLUGIN-MARKET.md) · [已知限制](docs/PLUGIN-MARKET.md#7-已知限制与后续工作) · [接口契约](docs/API-CONTRACT.md)
@@ -128,7 +129,7 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-门禁**自动发现** `verify/*.test.mjs`（当前 **46 套**：文案键、状态机、安装 spec、自更新通道、
+门禁**自动发现** `verify/*.test.mjs`（当前 **47 套**：文案键、状态机、安装 spec、自更新通道、
 来源判定、发布工作流回归……），逐套跑。其中
 [`release-workflow.test.mjs`](verify/release-workflow.test.mjs) 有一条**反向断言**：
 `pack-release.yml` 里不得出现 `npm stage publish`——把发布步骤再写一遍正是**吃过两次**的那个 bug

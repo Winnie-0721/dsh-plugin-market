@@ -39,6 +39,7 @@ import { RESTART_EXIT_DELAY_MS, spawnRestartHelper } from './restart.js'
 import { restartDecision, restartReachableFrom, trustedRestartRequest } from './restart-policy.js'
 import { cleanHotDir, disposeAllHotMounts, hotMount, hotUnmount, isHotMounted, listHotMounts } from './hot-mount.js'
 import { createInstallJobQueue } from './install-jobs.js'
+import { redact, createRedactedRing } from './redact.js'
 
 const PLUGIN_NAME = 'deepseek-harness-market'
 /**
@@ -333,11 +334,11 @@ function projectChangeError(error) {
   const code = optionalText(error.code) ?? 'operation-error'
   const projected = {
     code,
-    message: optionalText(error.message) ?? MANAGEMENT_MESSAGE.get(code) ?? '宿主拒绝了这个操作。'
+    message: redact(optionalText(error.message) ?? MANAGEMENT_MESSAGE.get(code) ?? '宿主拒绝了这个操作。', { maxChars: 2000 })
   }
   const hint = optionalText(error.hint) ?? MANAGEMENT_HINT.get(code) ?? null
-  if (hint !== null) projected.hint = hint
-  if (optionalText(error.diagnostic) !== null) projected.diagnostic = optionalText(error.diagnostic)
+  if (hint !== null) projected.hint = redact(hint, { maxChars: 1000 })
+  if (optionalText(error.diagnostic) !== null) projected.diagnostic = redact(error.diagnostic, { maxChars: 4000 })
   if (error.incompatible !== undefined) projected.incompatible = error.incompatible
   return projected
 }
@@ -929,6 +930,21 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
    * 而 runInstallJob 用到 ctx / catalog / 热挂载这些闭包状态。作业**只活在当前进程**，
    * 宿主重启后清空——重启后 pnpm 子进程已不归我们管，把旧作业说成"还在跑"就是撒谎。
    */
+  function buildDiagnosticsText(jobId) {
+    const list = jobs.list()
+    const all = [...(list.active ?? []), ...(list.finished ?? [])]
+    const targets = typeof jobId === 'string' && jobId !== '' ? all.filter((j) => j.id === jobId) : all.slice(0, 5)
+    const lines = [
+      `plugin: ${PLUGIN_NAME}@${PLUGIN_VERSION}`,
+      `host: ${JSON.stringify(hostInfo(ctx))}`,
+      `manager: ${JSON.stringify({ available: hasMethod(managerOf(ctx), 'installBundle') })}`
+    ]
+    for (const j of targets) {
+      lines.push(`job ${j.id} (${j.label ?? j.name ?? j.key}): state=${j.state} phase=${j.phase ?? 'n/a'}`, ...((j.logTail ?? []).slice(-20)))
+    }
+    return redact(lines.join('\n'), { maxChars: 12000 })
+  }
+
   const jobs = createInstallJobQueue({
     runJob: (job) => runInstallJob(job),
     // N7：并发数必须有上限。宿主 updateBundle/installBundle 虽有 withFileLock 串行化写
@@ -1475,6 +1491,12 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       sendJson(res, 200, { ok: true, ...list })
     },
 
+    /** P0-2：导出脱敏诊断信息（纯只读、已脱敏）。 */
+    async installJobDiagnostics(req, res, url) {
+      const id = optionalText(url?.searchParams?.get('id'))
+      sendJson(res, 200, { ok: true, text: buildDiagnosticsText(id ?? undefined) })
+    },
+
     /**
      * 契约 §2.11 —— 取消一个安装作业。
      *
@@ -1729,10 +1751,17 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
 
     /** N7：官方 plugin-manager/update-state 事件 → 更新对应作业的 phase。
      *  路由对象之外暴露给 apply() 用 ctx.on 订阅；事件形状为 `{ requestId, step }`。 */
-    noteUpdateState(progress) {
-      if (progress === null || typeof progress !== 'object') return false
-      return jobs.notePhase(progress.requestId, progress.step)
-    }
+   noteUpdateState(progress) {
+     if (progress === null || typeof progress !== 'object') return false
+     return jobs.notePhase(progress.requestId, progress.step)
+    },
+
+    /** P0-1/P0-2：官方 install-state / install-log 事件 → 队列 attempt 与脱敏日志缓冲。 */
+    noteInstallState(progress) { jobs.noteInstallState(progress) },
+    noteInstallLog(chunk) { jobs.noteInstallLog(chunk) },
+
+    /** P0-2：导出某条作业或全部活动的脱敏诊断文本。 */
+    exportDiagnostics(jobId) { return buildDiagnosticsText(jobId) }
   }
 
   /** 契约 §2.8：只读检查（会打一次网络，但有 10 分钟缓存）。 */
@@ -1847,6 +1876,7 @@ function buildRoutes(ctx, catalog, selfUpdate, config) {
     .on(`${ROUTE_PREFIX}/install`, ['POST'], handlers.install)
     .on(`${ROUTE_PREFIX}/install-jobs`, ['GET'], handlers.installJobs)
     .on(`${ROUTE_PREFIX}/install-jobs/cancel`, ['POST'], handlers.cancelInstallJob)
+    .on(`${ROUTE_PREFIX}/install-jobs/diagnostics`, ['GET'], handlers.installJobDiagnostics)
     .on(`${ROUTE_PREFIX}/remove`, ['POST'], handlers.remove)
     .on(`${ROUTE_PREFIX}/toggle`, ['POST'], handlers.toggle)
     .on(`${ROUTE_PREFIX}/refresh`, ['POST'], handlers.refresh)
@@ -1899,6 +1929,11 @@ export function apply(ctx, config) {
   // 该监听器随市场 fiber 销毁（ctx.on 自带生命周期），不额外保存句柄。
   if (typeof ctx.on === 'function' && routes.__handlers && typeof routes.__handlers.noteUpdateState === 'function') {
     ctx.on('plugin-manager/update-state', (progress) => { routes.__handlers.noteUpdateState(progress) })
+    if (typeof routes.__handlers.noteInstallState === 'function') ctx.on('plugin-manager/install-state', (p) => { routes.__handlers.noteInstallState(p) })
+    if (typeof routes.__handlers.noteInstallLog === 'function') ctx.on('plugin-manager/install-log', (c) => { routes.__handlers.noteInstallLog(c) })
+    ctx.on('plugin-manager/operation', (operation) => {
+      if (operation && operation.phase === 'settled' && typeof catalog.invalidate === 'function') catalog.invalidate()
+    })
   }
 
   // 擦掉上一次进程留下的热挂载输入。**必须在这里做**：那棵子树是运行期专用的，

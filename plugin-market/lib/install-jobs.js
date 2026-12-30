@@ -30,6 +30,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { createRedactedRing } from './redact.js'
 
 /** 作业状态机：queued → running → (succeeded | failed | cancelled)。 */
 export const INSTALL_JOB_STATES = new Set(['queued', 'running', 'succeeded', 'failed', 'cancelled'])
@@ -136,6 +137,8 @@ export function createInstallJobQueue(options = {}) {
       // N7：官方 update-state 事件映射出的阶段（checking/removing/installing/restoring）；
       // 没有收到事件时为 null。取消按钮据此禁用「不可中断」的两个阶段。
       phase: job.phase ?? null,
+      attempt: job.attempt ?? null,
+      logTail: job.logs ? job.logs.tail(30) : [],
       // 已批准的构建脚本要随作业带上：页面刷新后重新订阅这个作业时，
       // 收尾逻辑要靠它判断「是带批准重提的还是首次提交」（见 handleInstallResult）。
       approvedBuilds: job.approvedBuilds,
@@ -313,6 +316,8 @@ export function createInstallJobQueue(options = {}) {
       finishedAtMs: null,
       cancelRequested: false,
       phase: null,
+      attempt: null,
+      logs: createRedactedRing({ size: 200, maxChars: 600 }),
       payload: null,
       error: null
     }
@@ -390,5 +395,37 @@ export function createInstallJobQueue(options = {}) {
     running = 0
   }
 
-  return { submit, list, get, cancel, notePhase, reset, config: { concurrency, finishedTtlMs, maxFinished, maxActive } }
+  /** P0-1：处理官方 plugin-manager/install-state 事件。 */
+  function noteInstallState(progress) {
+    if (progress === null || typeof progress !== 'object' || typeof progress.requestId !== 'string') return false
+    for (const job of jobs.values()) {
+      if (job.requestId !== progress.requestId || job.state !== 'running') continue
+      if (typeof progress.phase === 'string' && progress.phase !== '') job.phase = progress.phase
+      if (progress.attempt !== null && typeof progress.attempt === 'object') {
+        job.attempt = {
+          ...(typeof progress.attempt.registry === 'string' ? { registry: progress.attempt.registry } : {}),
+          ...(Number.isFinite(progress.attempt.index) ? { index: progress.attempt.index } : {}),
+          ...(Number.isFinite(progress.attempt.total) ? { total: progress.attempt.total } : {})
+        }
+      }
+      return true
+    }
+    return false
+  }
+
+  /** P0-1 + P0-2：处理官方 plugin-manager/install-log 事件（先脱敏入环形缓冲）。 */
+  function noteInstallLog(chunk) {
+    if (chunk === null || typeof chunk !== 'object' || typeof chunk.requestId !== 'string') return false
+    if (typeof chunk.text !== 'string' || chunk.text.trim() === '') return false
+    for (const job of jobs.values()) {
+      if (job.requestId !== chunk.requestId || (job.state !== 'running' && job.state !== 'queued')) continue
+      for (const line of chunk.text.split(/\r?\n/)) {
+        if (line.trim() !== '') job.logs.push(line)
+      }
+      return true
+    }
+    return false
+  }
+
+  return { submit, list, get, cancel, notePhase, noteInstallState, noteInstallLog, reset, config: { concurrency, finishedTtlMs, maxFinished, maxActive } }
 }

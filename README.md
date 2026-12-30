@@ -15,7 +15,7 @@
 <p align="center">A “Plugin market” tab inside the built-in “Plugins” page (sidebar entry optional): browse and search the community catalog, install, update, enable / disable, uninstall — all without leaving the GUI.</p>
 
 <p align="center">
-  <img src="docs/assets/market-discover.png" alt="Plugin market: Discover / Installed / Updates tabs, search, categories and real plugin cards" width="880" />
+  <img src="docs/assets/market-discover.png" alt="Plugin market: Discover and Updates tabs inside the official Plugins page, with search and categories" width="880" />
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ dsh plugin --profile web add deepseek-harness-market
 ```
 
 1. After installing, restart `dsh web` once (or let the desktop app recompose) and refresh — open the built-in **Plugins** panel and click the **Plugin market** tab at the top (or choose “Browse the plugin market” in the “Add plugin” dropdown). To use a standalone sidebar entry instead, turn it on in the market settings card on the market bundle page (at least one entry must stay enabled).
-2. On **Discover**, search or filter by category → click “Install”; the **Installed** tab manages enable / disable and uninstall.
+2. On **Discover**, search or filter by category → click “Install”; **Updates** manages updates and the market itself. Enable / disable / uninstall of installed plugins lives in the host’s official Plugins page — click “Manage installed” in the market header to jump straight there.
 3. The **Updates** tab carries a count badge: “Check for updates” re-reads installed bundles and switches to “Update all (N)”, which updates sequentially through `updateBundle` — one failure never blocks the rest; the right button (“Update the market / Check again”) manages the market's own updates.
 4. One-shot Windows install (with profile backup and rollback):
 

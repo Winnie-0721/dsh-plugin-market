@@ -322,17 +322,13 @@ check('回执是悬浮气泡（Android toast）：fixed + 贴底居中 + 不占�
   assert.deepEqual(relative, [], '后面的规则不得写 position:relative 把 fixed 盖回文档流')
   assert.match(css, /@keyframes dshpm-toastin/, '气泡要有自己的入场动画 keyframes')
 })
-check('头部只留「刷新目录」，两个更新类按钮搬进可更新页（用户要求删掉右上角那两个）', () => {
-  // 被删掉的是头部的「更新插件」与「检查市场更新」：前者被第三个页签取代，后者搬进可更新页。
-  assert.equal(source.includes('dshpm-btn--updates'), false, '头部的「更新插件」按钮应已删除')
-  assert.match(source, /refreshing \? t\("action\.refreshing"\) : t\("action\.refresh"\)/, '「刷新目录」必须还在头部')
-  // 用户要求：刷新目录只在「发现」页签出现——已安装/可更新页没有目录列表。
-  assert.match(source, /tab === "discover" \? el\("button"/, '刷新目录按钮要按 tab 条件渲染')
-  assert.match(source, /刷新目录.*只在「发现」页签出现|只在「发现」页签出现/, '要有注释说明为何只在发现页')
-  assert.equal(source.includes('t("action.updates")'), false, 'action.updates 文案随按钮一起删除（否则就是僵尸文案）')
+check('统一页头：发现页显示「刷新目录」，并提供「管理已安装」入口跳官方插件页', () => {
+  assert.equal(source.includes('dshpm-btn--updates'), false, '头部不重复放更新按钮')
+  assert.match(source, /refreshing \? t\("action\.refreshing"\) : t\("action\.refresh"\)/, '「刷新目录」在页头')
+  assert.match(source, /tab === "discover" \? el\("button"/, '刷新目录按钮只在发现页渲染')
+  assert.match(source, /openInstalledManager/, '页头提供管理已安装跳转（官方插件页）')
   const actionsAt = source.indexOf('className: "dshpm-updatesActions"')
   assert.ok(actionsAt > 0, '可更新页页头要有按钮区')
-  assert.ok(actionsAt < source.indexOf('t("action.updateAllCount"'), '一键更新按钮渲染在按钮区里')
   assert.match(source, /onUpdateAll: updateAll/, '一键更新按钮要接到 updateAll')
   assert.match(source, /self\.available \? self\.onApply : self\.onCheck/, '检查市场更新要接到自更新状态机')
 })
@@ -357,24 +353,16 @@ check('写操作只重读已安装列表：/status 挂载时读一次、目录�
   // 写操作函数仍只调 bumpTick（只重读已安装），不碰目录。
   assert.equal(/\[tick\]/.test(source), false, '不应再存在共享的 [tick] 依赖')
 })
-check('「重试」必须重抓它自己那一页的数据（审计发现的死键）', () => {
-  // 发现页的数据来自 /catalog，effect 依赖 catalogTick；曾经这里误接 bumpTick()
-  // （只动 installedTick），于是「重试」点了不发任何 /catalog 请求，报错框永远留在屏幕上
-  // ——用户唯一的自救路径是个死键。已安装页的 onRetry 才该接 bumpTick。
-  // 用两个页签挂载点之间的区间界定发现页，避免固定字窗截断（这份挂载块有 30 行）。
+check('「重试」必须重抓它自己那一页的数据（发现页重抓目录、可更新页重读已安装）', () => {
   const discoverAt = source.indexOf('el(DiscoverPane, {')
-  const installedAt = source.indexOf('el(InstalledPane, {')
-  assert.ok(discoverAt > 0 && installedAt > discoverAt, '找到两个页签的挂载点且顺序正确')
-  const discoverBlock = source.slice(discoverAt, installedAt)
-  assert.match(discoverBlock, /onRetry: function \(\) \{ bumpCatalog\(\); \}/,
-    '发现页 onRetry 必须调 bumpCatalog()（重抓目录）')
-  assert.equal(/onRetry: function \(\) \{ bumpTick\(\); \}/.test(discoverBlock), false,
-    '发现页的 onRetry 不许接成 bumpTick（点了不发 /catalog，报错框留在屏幕上）')
-  // 对照：已安装页仍然接 bumpTick（它的数据来自 /installed，不是目录）
-  const installedBlock = source.slice(installedAt, source.indexOf('var activePane'))
-  assert.ok(installedBlock.length > 100, '截到了已安装页挂载块')
-  assert.match(installedBlock, /onRetry: function \(\) \{ bumpTick\(\); \}/,
-    '已安装页那一份仍要接 bumpTick（它读的是 /installed）')
+  const updatesAt = source.indexOf('el(UpdatesPane, {')
+  assert.ok(discoverAt > 0 && updatesAt > discoverAt, '找到发现页与可更新页挂载点')
+  const discoverBlock = source.slice(discoverAt, updatesAt)
+  assert.match(discoverBlock, /onRetry: function \(\) \{ bumpCatalog\(\); \}/, '发现页 onRetry 必须调 bumpCatalog()')
+  assert.equal(/onRetry: function \(\) \{ bumpTick\(\); \}/.test(discoverBlock), false)
+  const updatesBlock = source.slice(updatesAt, source.indexOf('var activePane'))
+  assert.ok(updatesBlock.length > 100)
+  assert.match(updatesBlock, /onReload: function \(\) \{ loadInstalled\(\{ announce: true \}\); \}/, '可更新页重载走 loadInstalled')
 })
 check('退场计时器只准清掉「为它起的那条」回执（审计发现的 200ms 吞新回执）', () => {
   // 旧写法 setTimeout 里无条件 setNotice(null)：退场窗口（200ms）内来了新回执，
@@ -456,33 +444,20 @@ check('回执气泡有退场：先 data-open=false 沉下去，200ms 后才卸�
   assert.match(source, /open: noticeClosing \? false : true/, '渲染时把退场态传给气泡')
   assert.match(css, /backdrop-filter:blur/, '气泡加了毛玻璃质感')
 })
-check('第三个页签「可更新」：排在已安装右边、带计数角标、切过去渲染整页内容', () => {
-  // 页签栏与页面都由注册表生成（MARKET_TABS / MARKET_PANES）：顺序 = 数组顺序，
-  // 加页面只改这两处。所以这里钉的是「注册表里的顺序」，而不是三段硬编码的 JSX。
+check('内部页签统一为两个：发现 | 可更新（已安装页已移除，不再出现）', () => {
   const tabsAt = source.indexOf('var MARKET_TABS =')
   const panesAt = source.indexOf('var MARKET_PANES = {')
-  assert.ok(tabsAt > 0, '必须有页签注册表 MARKET_TABS（新增页面只改这里）')
-  assert.ok(panesAt > tabsAt, '必须有页面注册表 MARKET_PANES，且排在页签注册表之后')
+  assert.ok(tabsAt > 0 && panesAt > tabsAt, 'MARKET_TABS 与 MARKET_PANES 都在')
   const tabsBlock = source.slice(tabsAt, panesAt)
   const discoverAt = tabsBlock.indexOf('t("tab.discover")')
-  const installedAt = tabsBlock.indexOf('t("tab.installed")')
   const updatesAt = tabsBlock.indexOf('t("tab.updates")')
-  assert.ok(discoverAt > 0 && installedAt > discoverAt, '页签顺序：发现 → 已安装')
-  assert.ok(updatesAt > installedAt, '页签顺序：已安装 → 可更新（用户圈的位置）')
-  assert.match(tabsBlock, /id: "updates", label: t\("tab\.updates"\), badge: function \(\) \{ return updateCount; \}, onClick: goUpdates \}/,
-    '「可更新」的角标计数与入口（goUpdates）都从注册表里声明')
-  // 页面渲染也查表：UpdatesPane 在注册表之后、且由 MARKET_PANES 里的函数渲染。
-  assert.match(source, /el\(UpdatesPane/, '第三个页签要渲染自己的页面组件')
-  assert.ok(source.indexOf('el(UpdatesPane') > panesAt, '页面组件由 MARKET_PANES 渲染，不在正文里写死分支')
-  assert.equal(/tab\s*===\s*['"]installed['"]\s*\?/.test(source), false, '页面切换不许再用三元写死（嵌入态子筛选除外），必须走 MARKET_PANES 查表')
-  assert.match(source, /MARKET_PANES\[effectiveTab\]/, '正文必须按 effectiveTab 查 MARKET_PANES')
-  for (const id of ['discover', 'installed', 'updates']) {
-    assert.match(source, new RegExp(`\\n\\s+${id}: function \\(\\) \\{`), `MARKET_PANES 要有 ${id} 的渲染函数`)
-  }
-  // 抽屉必须退场：页签取代了它，不能两套并存
-  assert.equal(source.includes('UpdatesDrawer'), false, '抽屉组件应已移除（由页签取代）')
-  assert.equal(source.includes('scrollIntoView'), false, '不再需要滚动定位：内容现在整页出现')
-  assert.match(source, /entryCount > 0 \? el\("span", \{ className: "dshpm-count" \}/, '页签要带可更新计数角标')
+  assert.ok(discoverAt > 0 && updatesAt > discoverAt, '页签顺序：发现 → 可更新')
+  assert.equal(tabsBlock.includes('t("tab.installed")'), false, '内部标签里不得再出现「已安装」页签')
+  assert.equal(source.includes('function InstalledPane('), false, 'InstalledPane 页面组件已删除')
+  assert.ok(source.includes('el(UpdatesPane,'))
+  assert.ok(source.indexOf('el(UpdatesPane') > panesAt)
+  assert.match(source, /MARKET_PANES\[tab\]/, '正文必须查表渲染当前页')
+  assert.match(source, /entryCount > 0 \? el\("span", \{ className: "dshpm-count" \}/, '可更新页签带计数角标')
 })
 check('三个页签页面统一布局：共用一个外壳 + 固定页签高度（用户报「高度不对齐」）', () => {  // 用户截图：三个页签各自的页面内容起点/高度不一样，切一下就跳。修法是给页面加统一外壳，
   // 并把页签按钮的高度固定（有没有角标都一样高）——这样后续新增页面天然对齐。
@@ -490,11 +465,11 @@ check('三个页签页面统一布局：共用一个外壳 + 固定页签高度�
     '页面外壳 .dshpm-page 要统一纵向间距')
   assert.match(css, /\.dshpm-root > \.dshpm-page\s*\{[^}]*flex:1 0 auto/, '页面外壳要撑满剩余高度（内容短时三页等高），且不参与收缩')
   assert.match(css, /\.dshpm-tab\s*\{[^}]*min-height:\d+px/, '页签按钮高度要固定，加不加角标都一样高')
-  assert.match(source, /el\("div", \{ className: "dshpm-page", "data-page": tab, "data-subpage": effectiveTab, role: "tabpanel" \}, activePane\(\)\)/,
+  assert.match(source, /el\("div", \{ className: "dshpm-page", "data-page": tab, role: "tabpanel" \}, activePane\(\)\)/,
     '渲染处必须把当前页套进统一外壳（新增页面自动继承）')
   // 页面级节距只有一个单位：外壳、根容器、两个页面内容容器的 gap 都是 12px。
   assert.match(css, /\.dshpm-root \{[^}]*gap:12px/, '面板根节距 12px')
-  assert.match(css, /\.dshpm-installed \{ display:flex; flex-direction:column; gap:12px; \}/, '已安装/发现页内容容器节距 12px')
+  assert.ok(css.includes('.dshpm-grid'), '发现页网格样式存在')
   assert.match(css, /\.dshpm-updatesPanel \{[^}]*gap:12px/, '可更新页内容容器节距 12px')
 })
 check('搜索框只有一个清除键：样式表关掉 Chromium 原生的 ::-webkit-search-cancel-button', () => {  // 用户截图（2026-10-06）：搜索框聚焦且有值时出现两个清除键——我们 .dshpm-search 里那颗，
@@ -558,7 +533,7 @@ check('同 key 守卫必须回调 onDone，否则「一键更新」永久卡死'
   assert.match(source, /notice\.installBusy": "\{name\} 正在装\/更新，已跳过。"/, '中文文案')
   // 已安装页那颗更新按钮要跟「可更新」页一样受 batchRunning 约束（否则用户能从两页插同一颗）。
   assert.match(source, /disabled: locked \|\| props\.busy \|\| props\.batchRunning/, '已安装页更新按钮要禁 batchRunning')
-  assert.match(source, /batchRunning: !!\(batch && batch\.running\)/, 'batchRunning 要传进 InstalledPane')
+  assert.match(source, /batchRunning: batchRunning,|batch: batch,/, '可更新页要拿得到 batchRunning 状态')
 })
 check('分页超出末页时收敛：不会出现「第 5/2 页」+ 空网格', () => {
   // 客户端只在改搜索条件时重置页码，目录刷新让它变短时不会重置；

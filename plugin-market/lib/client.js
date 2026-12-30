@@ -522,7 +522,6 @@ window.__ModuleLoader__.load({
     var STRINGS = {
       zh: {
         "market.title": "插件市场",
-        "market.subtitle": "浏览、安装并管理 DSH 插件",
         "market.version": "版本 {version}",
         "market.catalogMeta": "{count} 个插件 · 目录更新于 {updated}",
         "market.catalogMetaUnknown": "目录共 {count} 个插件",
@@ -537,9 +536,6 @@ window.__ModuleLoader__.load({
         "crash.copied": "已复制",
         "crash.details": "技术详情",
         "tab.discover": "发现",
-        "tab.discoverEmbedded": "发现插件",
-        "tab.manageEmbedded": "更新与安装",
-        "tab.installed": "已安装",
         "tab.updates": "可更新",
         "action.refresh": "刷新目录",
         "action.refreshing": "刷新中…",
@@ -564,7 +560,6 @@ window.__ModuleLoader__.load({
         "action.firstPage": "第一页",
         "action.backTop": "回到顶部",
         "action.clear": "清空",
-        "action.goDiscover": "去发现页",
         "search.placeholder": "搜索插件名、作者或描述…",
         "search.label": "搜索插件",
         "filter.category": "分类",
@@ -585,7 +580,6 @@ window.__ModuleLoader__.load({
         "pager.prev": "上一页",
         "pager.next": "下一页",
         "state.loadingCatalog": "正在加载插件目录…",
-        "state.loadingInstalled": "正在读取已安装插件…",
         "state.loadingHint": "首次加载要从目录源抓取数据，通常需要一两秒。",
         "catalog.stale.title": "目录数据可能已过期",
         "catalog.stale.body": "目录源上次抓取失败（{reason}），下面显示的是 {updated} 的缓存。安装前建议先刷新目录。",
@@ -595,9 +589,6 @@ window.__ModuleLoader__.load({
         "readonly.body": "宿主没有提供插件管理服务（pluginManager），因此只能浏览。请在桌面版 DSH 中使用本页，或在终端执行 dsh plugin 命令。",
         "status.error.title": "无法读取宿主状态",
         "status.error.body": "市场仍可浏览目录，但无法确认宿主是否支持安装。",
-        "installed.empty.title": "没有可管理的插件",
-        "installed.empty.body": "这个 profile 还没有装过市场目录里的插件。去发现页看看，或先在终端安装一个。",
-        "installed.count": "{count} 个已安装包",
         "installed.rows": "{count} 个装载行",
         "installed.plugins": "运行中的插件条目",
         "installed.noPlugins": "没有运行中的插件条目",
@@ -630,9 +621,6 @@ window.__ModuleLoader__.load({
         "installed.noEntryId": "宿主没给出这个条目的 id，无法在这里开关",
         // v1.3.0：整卡不渲染（开关和卸载都做不到）时的两句话。
         // 「一个都没剩」与「部分被藏」必须分开说——前者不是"没装插件"，是"这页没有可操作的项"。
-        "installed.hiddenCount": "（另有 {count} 个已隐藏：它们既不能开关也不能卸载）",
-        "installed.allHidden.title": "这一页没有可操作的插件",
-        "installed.allHidden.body": "这个 profile 装了 {count} 个插件，但它们既不能在这里开关、也不能在这里卸载（由宿主基础设施管理或无法定位），所以市场不显示它们。要看清单请在终端执行 dsh plugin list。",
         "updates.staleFailure": "下面这份列表是上次读到的，这次读取失败：{reason}",
         "pending.title": "该插件需要执行构建脚本",
         "pending.body": "安装 {name} 前，包管理器要执行这些构建脚本：{builds}。它们会在你的机器上运行。确认后市场会带着你的批准重新提交安装。",
@@ -674,6 +662,9 @@ window.__ModuleLoader__.load({
                 "config.channelDev": "开发预览（dev）",
                 "notice.lastDoorClosed": "至少要保留一个市场入口（官方插件页标签或独立侧边栏入口）。",
         "notice.prefsFailed": "保存插件市场设置失败，已恢复原设置。",
+        "action.manageInstalled": "管理已安装",
+        "updates.installedCount": "已安装 {count} 个",
+        "updates.manageHint": "已安装插件的启用、停用与卸载在官方插件页管理。",
         "notice.installDowngrade": "{name} 实装版本 v{installed} 低于安装前版本，疑似降级，请勿反复重试；请在终端确认安装来源。",
         "notice.installMirrorLag": "{name} 已装入 v{installed}（目标 v{expected}）：镜像同步延迟或供应链观察期策略导致暂未取得目标版，稍后可重新检查。",
         "action.openOfficialDetail": "管理",
@@ -958,7 +949,6 @@ window.__ModuleLoader__.load({
       },
       en: {
         "market.title": "Plugin Market",
-        "market.subtitle": "Browse, install, and manage DSH plugins",
         "market.version": "Version {version}",
         "market.catalogMeta": "{count} plugins · catalog updated {updated}",
         "market.catalogMetaUnknown": "{count} plugins in the catalog",
@@ -974,9 +964,6 @@ window.__ModuleLoader__.load({
         "crash.copied": "Copied",
         "crash.details": "Technical details",
         "tab.discover": "Discover",
-        "tab.discoverEmbedded": "Discover",
-        "tab.manageEmbedded": "Updates & installs",
-        "tab.installed": "Installed",
         "tab.updates": "Updates",
         "action.refresh": "Refresh catalog",
         "action.refreshing": "Refreshing…",
@@ -1001,7 +988,6 @@ window.__ModuleLoader__.load({
         "action.firstPage": "First page",
         "action.backTop": "Back to top",
         "action.clear": "Clear",
-        "action.goDiscover": "Go to Discover",
         "search.placeholder": "Search name, author, or description…",
         "search.label": "Search plugins",
         "filter.category": "Category",
@@ -1022,7 +1008,6 @@ window.__ModuleLoader__.load({
         "pager.prev": "Previous",
         "pager.next": "Next",
         "state.loadingCatalog": "Loading the plugin catalog…",
-        "state.loadingInstalled": "Reading installed plugins…",
         "state.loadingHint": "The first load fetches the catalog; it usually takes a second or two.",
         "catalog.stale.title": "Catalog data may be out of date",
         "catalog.stale.body": "The last catalog fetch failed ({reason}), so this is the cache from {updated}. Refresh the catalog before installing.",
@@ -1032,9 +1017,6 @@ window.__ModuleLoader__.load({
         "readonly.body": "The host provides no pluginManager service, so browsing is all the market can do. Use this page in the DSH desktop app, or run dsh plugin in a terminal.",
         "status.error.title": "Cannot read host status",
         "status.error.body": "The market can still browse the catalog, but cannot tell whether installing is supported.",
-        "installed.empty.title": "No manageable plugins",
-        "installed.empty.body": "This profile has no plugins from the market catalog yet. Check Discover, or install one in a terminal first.",
-        "installed.count": "{count} installed packages",
         "installed.rows": "{count} load rows",
         "installed.plugins": "Running plugin entries",
         "installed.noPlugins": "No running plugin entries",
@@ -1060,9 +1042,6 @@ window.__ModuleLoader__.load({
         "readonlyReason.unaddressable": "The host cannot address this package, so the market cannot change it",
         "readonlyReason.not-removable": "This package cannot be removed, so the market cannot change it",
         "installed.noEntryId": "The host did not provide an id for this entry, so it cannot be toggled here",
-        "installed.hiddenCount": "({count} more hidden: they can be neither toggled nor removed)",
-        "installed.allHidden.title": "No actionable plugins on this tab",
-        "installed.allHidden.body": "This profile has {count} plugins, but none of them can be toggled or removed here (they are managed by host infrastructure or cannot be located), so the market does not list them. Run dsh plugin list in a terminal to see them.",
         "updates.staleFailure": "This list was read earlier; the latest read failed: {reason}",
         "pending.title": "This plugin needs install scripts",
         "pending.body": "Before installing {name}, the package manager wants to run these install scripts: {builds}. They run on your machine. Approve to resubmit the install with your approval.",
@@ -1104,6 +1083,9 @@ window.__ModuleLoader__.load({
                 "config.channelDev": "Dev preview (dev)",
                 "notice.lastDoorClosed": "At least one market entry must stay enabled (either the Plugins tab or the sidebar entry).",
         "notice.prefsFailed": "Could not save plugin market settings; reverted.",
+        "action.manageInstalled": "Manage installed",
+        "updates.installedCount": "{count} installed",
+        "updates.manageHint": "Enable, disable, or uninstall installed plugins from the official Plugins page.",
         "notice.installDowngrade": "{name} installed at v{installed}, lower than the previous version (downgrade). Do not retry blindly; check the install source in a terminal.",
         "notice.installMirrorLag": "{name} installed at v{installed} (target v{expected}): registry mirror lag or release-age policy kept this version for now. Re-check later.",
         "action.openOfficialDetail": "Manage",
@@ -2661,6 +2643,15 @@ function errorCopy(error) {
       return RUNTIME.search;
     }
 
+    function openInstalledManager() {
+      var ctxObj = RUNTIME.ctx;
+      var nav = ctxObj && typeof readService === 'function' ? readService(ctxObj, 'pluginNavigation') : null;
+      if (nav && typeof nav.openList === 'function') {
+        try { nav.openList(); return; } catch (_) {}
+      }
+      if (RUNTIME.selectPanel) { try { RUNTIME.selectPanel('plugins'); } catch (_) {} }
+    }
+
     function openMarketPanel() {
       var pref = effectivePrefs();
       if (pref.sidebarEntry && RUNTIME.selectPanel) {
@@ -4058,90 +4049,6 @@ function errorCopy(error) {
       return !caps.toggle && !caps.remove;
     }
 
-    function InstalledPane(props) {
-      var state = props.state;
-      if (state.phase === "loading" && !state.data) {
-        return el(LoadingState, { text: t("state.loadingInstalled") });
-      }
-      if (state.phase === "error" && !state.data) {
-        return el(ErrorState, { error: state.error, onRetry: props.onRetry });
-      }
-      var payload = state.data || {};
-      var bundles = payload.bundles || [];
-      var plugins = payload.plugins || [];
-      // **顺序要紧：先报错，再判空**。原来只有 `if (!bundles.length) return EmptyState`，
-      // 而失败路径会保留上一次的数据（`{phase:"error", data:{bundles:[]}}`）——
-      // 于是「本来就没装插件 + 这次刷新失败」会走到空列表分支，界面写
-      // 「这个 profile 还没有装过市场目录里的插件」+「去发现页」，**把断网说成没装插件**，
-      // 而且没有重试入口。真正的错误分支（下面的 ErrorState）在有数据时才可达。
-      if (state.phase === "error" && bundles.length === 0) {
-        return el(ErrorState, { error: state.error, onRetry: props.onRetry });
-      }
-      if (!bundles.length) {
-        return el(EmptyState, {
-          title: t("installed.empty.title"),
-          body: t("installed.empty.body"),
-          actionLabel: t("action.goDiscover"),
-          onAction: props.onDiscover
-        });
-      }
-      // 整卡不渲染的用户要求（见 shouldHideInstalledCard）：先算出**这一页真正要画的**那些，
-      // 因为摘要计数与"空页"判断都得分依据**可见的**行，否则界面会自相矛盾——
-      // 「共 3 个插件」下面一行都没有，正是那种"数字在说谎"。
-      var visible = bundles.filter(function (bundle) {
-        return !shouldHideInstalledCard(bundle, props.readOnly);
-      });
-      if (!visible.length) {
-        // 全都被藏掉了：**不能回落到"空列表"**。那不是"没装东西"，是"这一页没有可操作的项"，
-        // 两者对用户的意义完全不同（一个该去发现页装，一个该去终端/别处管）。
-        return el(EmptyState, {
-          title: t("installed.allHidden.title"),
-          body: t("installed.allHidden.body", { count: bundles.length }),
-          actionLabel: t("action.goDiscover"),
-          onAction: props.onDiscover
-        });
-      }
-      return el("div", { className: "dshpm-installed" },
-        el("div", { className: "dshpm-summary" },
-          el("span", null, t("installed.count", { count: visible.length })),
-          // 藏了东西就把差额如实说出来：不说的话，"共 N 个"与列表长度对不上，
-          // 用户会以为界面漏了东西（或以为有 bug）。
-          visible.length < bundles.length
-            ? el("span", null, t("installed.hiddenCount", { count: bundles.length - visible.length }))
-            : null,
-          state.phase === "loading" ? el("span", null, t("list.updating")) : null),
-        state.phase === "error" && state.data
-          ? el(ErrorState, { error: state.error, onRetry: props.onRetry })
-          : null,
-        visible.map(function (bundle, index) {
-          var key = bundle.name;
-          return el(BundleRow, {
-            key: key,
-            index: index,
-            bundle: bundle,
-            entries: entriesForBundle(plugins, bundle),
-            expanded: !!props.expanded[key],
-            confirming: props.confirming === key,
-            readOnly: props.readOnly,
-            busy: typeof props.isBusyKey === "function"
-              ? (props.isBusyKey("remove:" + key) || props.isBusyKey("toggle:" + key) || props.isBusyKey("install:" + key))
-              : (props.busyKey === "remove:" + key || props.busyKey === "toggle:" + key || props.busyKey === "install:" + key),
-            busyKind: props.busyKey === "remove:" + key ? "remove" : props.busyKey === "install:" + key ? "update" : null,
-            batchRunning: props.batchRunning === true,
-            entryBusyKey: props.busyKey,
-            onToggle: function () { props.onToggleBundle(bundle); },
-            onUpdate: function () { props.onUpdateBundle(bundle); },
-            onAskRemove: function () { props.onAskRemove(key); },
-            onCancelRemove: function () { props.onAskRemove(null); },
-            onRemove: function () { props.onRemoveBundle(bundle); },
-            onToggleDetails: function () { props.onToggleDetails(key); },
-            onToggleEntry: props.onToggleEntry,
-            onOpenOfficial: typeof props.onOpenOfficial === 'function' ? function () { props.onOpenOfficial(bundle.name); } : null
-          });
-        })
-      );
-    }
-
     // ───────────────────────────── 结果提示 ─────────────────────────────
     /** applied：这次调用到底**装上没有**——回执行不行、批量计成功还是失败，都看它，
      * 与气泡的严重级别（success/warn/info）解耦。restart-required 是「装好了，重启 DSH
@@ -4449,11 +4356,12 @@ function errorCopy(error) {
           el("span", { className: "dshpm-drawerIcon" }, el(IconLayers, { size: 15 })),
           el("div", { className: "dshpm-drawerHeading" },
             el("div", { className: "dshpm-drawerTitle" }, t("updates.title")),
-            el("div", { className: "dshpm-drawerSubtitle" }, subtitle)),
+            el("div", { className: "dshpm-drawerSubtitle" }, subtitle),
+            el("div", { className: "dshpm-rowMeta" }, t("updates.manageHint"))),
           // 两个按钮（样式统一）：左边是合并后的状态机（检查更新 / 一键更新 / 重新检查），
           // 右边管市场本体（插件市场更新，同一套「按下检查 → 有更新给更新、没更新给重新检查」）。
           // 忙碌态与回执气泡就是从被删掉的那两个头部按钮上搬过来的。
-          el("div", { className: "dshpm-updatesActions" },
+              el("div", { className: "dshpm-updatesActions" },
             el("button", {
               type: "button",
               className: "dshpm-btn dshpm-btn--primary",
@@ -4517,7 +4425,7 @@ function errorCopy(error) {
       useChangeTick();
       ensureStyles();
 
-      var tabState = React.useState(function () { var t = marketViewState.tab; return t === "installed" || t === "updates" ? (embedded ? t : t) : t; });
+      var tabState = React.useState(function () { return marketViewState.tab === "updates" ? "updates" : "discover"; });
       var tab = tabState[0];
       var rawSetTab = tabState[1];
       function setTab(value) {
@@ -6122,26 +6030,12 @@ function errorCopy(error) {
       // 页签按钮、计数角标、页面外壳（.dshpm-page：统一的间距与高度）都自动套上，渲染循环不用改。
       // badge: 取计数的函数，返回 0/undefined 时不画角标——页签高度由 CSS 的 min-height 固定，
       // 所以「有没有角标」不会影响任何一页的起始位置。
-      var embeddedSubState = React.useState(marketViewState.embeddedSub || 'updates');
-      var embeddedSub = embeddedSubState[0];
-      var rawSetEmbeddedSub = embeddedSubState[1];
-      function setEmbeddedSub(next) { persistViewField('embeddedSub', next); rawSetEmbeddedSub(next); }
-      function resolveEffectiveTab() {
-        if (!embedded || tab !== 'installed') return tab;
-        return embeddedSub === 'all' ? 'installed' : 'updates';
-      }
-      function showEmbeddedSubFilter() { return embedded && tab === 'installed'; }
-      var effectiveTab = resolveEffectiveTab();
-      var MARKET_TABS = embedded
-        ? [
-          { id: "discover", label: t("tab.discoverEmbedded"), badge: null, onClick: function () { setTab("discover"); } },
-          { id: "installed", label: t("tab.manageEmbedded"), badge: function () { return updateCount; }, onClick: function () { setTab("installed"); } }
-        ]
-        : [
-          { id: "discover", label: t("tab.discover"), badge: null, onClick: function () { setTab("discover"); } },
-          { id: "installed", label: t("tab.installed"), badge: null, onClick: function () { setTab("installed"); } },
-          { id: "updates", label: t("tab.updates"), badge: function () { return updateCount; }, onClick: goUpdates }
-        ];
+      // 统一的内部视图切换（所有入口完全一致）：发现 | 可更新。
+      // 已安装插件的启停/卸载交给官方「插件 → 我的」页管理，这里不再内置「已安装」页。
+      var MARKET_TABS = [
+        { id: 'discover', label: t("tab.discover"), badge: null, onClick: function () { setTab('discover'); } },
+        { id: 'updates', label: t("tab.updates"), badge: function () { return updateCount; }, onClick: goUpdates }
+      ];
       var MARKET_PANES = {
         discover: function () {
           return el(DiscoverPane, {
@@ -6166,34 +6060,7 @@ function errorCopy(error) {
             onInstall: installItem,
             onToggleDetails: toggleDetails,
             onCopy: copyCommand,
-            // 「重试」必须重抓**目录**：这一页的数据来自 /catalog，而 bumpTick 只动
-            // installedTick，目录 effect 依赖的是 catalogTick——接错的话按钮点了没反应，
-            // 报错框永远留在屏幕上（用户唯一的自救路径变成死键）。只有下面「已安装」页
-            // 的 onRetry 才该接 bumpTick。
             onRetry: function () { bumpCatalog(); }
-          });
-        },
-        installed: function () {
-          return el(InstalledPane, {
-            state: installed,
-            expanded: expanded,
-            confirming: confirming,
-            readOnly: readOnly,
-            busyKey: busyKey,
-            isBusyKey: isBusyKey,
-            // 一键更新在跑时禁止从这一页插更新（与「可更新」页行内按钮口径一致）。
-            batchRunning: !!(batch && batch.running),
-            onDiscover: function () { setTab("discover"); },
-            onOpenOfficial: props && props.hostProps && typeof props.hostProps.openPackage === "function"
-              ? function (name) { props.hostProps.openPackage(name); }
-              : null,
-            onToggleBundle: toggleBundle,
-            onUpdateBundle: updateBundle,
-            onAskRemove: setConfirming,
-            onRemoveBundle: removeBundle,
-            onToggleDetails: toggleDetails,
-            onToggleEntry: toggleEntry,
-            onRetry: function () { bumpTick(); }
           });
         },
         updates: function () {
@@ -6208,7 +6075,7 @@ function errorCopy(error) {
             isBusyKey: isBusyKey,
             readOnly: readOnly,
             batch: batch,
-            // 头部搬来的自更新按钮：状态机在模块级，这里只给它读写入口。
+            onOpenInstalledManager: openInstalledManager,
             self: {
               phase: selfPhase,
               label: selfLabel,
@@ -6220,7 +6087,6 @@ function errorCopy(error) {
             },
             onUpdate: updateBundle,
             onUpdateAll: updateAll,
-            // 合并后的单按钮状态机：idle → 检查更新 → checked（一键更新 / 重新检查）。
             checkPhase: checkPhase,
             onCheckUpdates: checkUpdates,
             onReload: function () { loadInstalled({ announce: true }); },
@@ -6229,7 +6095,7 @@ function errorCopy(error) {
         }
       };
       // 当前页：未知 id 退回第一页（受控 prop 不可能凭空变成别的值，这里只是防御）。
-      var activePane = MARKET_PANES[effectiveTab] || MARKET_PANES[MARKET_TABS[0].id];
+      var activePane = MARKET_PANES[tab] || MARKET_PANES.discover;
 
       // 是否有写操作正在进行（安装 / 更新 / 开关 / 一键更新整轮）。
       // **必须声明在 return 之前**：`el(...)` 的参数列表里不能放 `var` 语句（写了就是
@@ -6249,38 +6115,19 @@ function errorCopy(error) {
           "data-surface": embedded ? "embedded" : "standalone",
           "data-busy": job ? "true" : "false"
         },
-        // 嵌入官方 plugins.tab 时：不重复画 <h2> 大标题，副标题压成一行小字 + 刷新目录并入紧凑工具条。
-        embedded
-          ? el("div", { className: "dshpm-embeddedBar" },
-              el("div", { className: "dshpm-embeddedMeta" },
-                (version ? t("market.version", { version: version }) : ""),
-                metaText ? " · " + metaText : ""),
-              tab === "discover" ? el("button", {
-                type: "button", className: "dshpm-btn", disabled: refreshing, "aria-busy": refreshing ? "true" : "false", onClick: refreshCatalog
-              }, refreshing ? el(IconSpinner, { size: 12 }) : el(IconRefresh, { size: 12 }), refreshing ? t("action.refreshing") : t("action.refresh")) : null)
-          : el("div", { className: "dshpm-header" },
-          el("div", { className: "dshpm-headerMain" },
-            el("h2", { className: "dshpm-title" }, t("market.title")),
-            el("div", { className: "dshpm-subtitle" },
-              t("market.subtitle"),
-              version ? " · " + t("market.version", { version: version }) : "",
-              metaText ? " · " + metaText : ""),
-            // 自更新会把本机 link: 依赖换成下载下来的包，动手前先把这件事说出来。
-            selfAvailable
-              ? el("div", { className: "dshpm-selfNote" }, el(IconInfo, { size: 12 }), el("span", null, t("self.linkNote")))
-              : null),
+        // 统一页头（独立模式与官方插件页标签模式完全一致）：元信息 + 管理已安装 + 刷新目录。
+        el("div", { className: "dshpm-embeddedBar" },
+          el("div", { className: "dshpm-embeddedMeta" },
+            (version ? t("market.version", { version: version }) : ""),
+            metaText ? " · " + metaText : "",
+            allBundles.length > 0 ? " · " + t("updates.installedCount", { count: allBundles.length }) : ""),
+          selfAvailable ? el("span", { className: "dshpm-embeddedMeta" }, t("self.linkNote")) : null,
           el("div", { className: "dshpm-headerActions" },
-            // 「刷新目录」只在「发现」页签出现：已安装/可更新页没有目录列表，刷它没意义。
-            // 头部其余按钮早已搬走（更新插件→页签、插件市场更新→可更新页）。
+            el("button", { type: "button", className: "dshpm-btn", onClick: openInstalledManager }, t("action.manageInstalled")),
             tab === "discover" ? el("button", {
-              type: "button",
-              className: "dshpm-btn",
-              disabled: refreshing,
-              "aria-busy": refreshing ? "true" : "false",
-              onClick: refreshCatalog
+              type: "button", className: "dshpm-btn", disabled: refreshing, "aria-busy": refreshing ? "true" : "false", onClick: refreshCatalog
             }, refreshing ? el(IconSpinner, { size: 12 }) : el(IconRefresh, { size: 12 }),
-              refreshing ? t("action.refreshing") : t("action.refresh")) : null
-          )
+              refreshing ? t("action.refreshing") : t("action.refresh")) : null)
         ),
         notice
           ? el(NoticeBar, {
@@ -6427,18 +6274,7 @@ function errorCopy(error) {
           })),
         // 页面内容：同一时刻只渲染当前页（切走即卸载），并且统一套一层 .dshpm-page 外壳——
         // 三页共享同一套间距与高度，新增页面也自动对齐。
-        showEmbeddedSubFilter()
-          ? el("div", { className: "dshpm-subFilter", role: "group", "aria-label": t("tab.manageEmbedded") },
-              el("button", {
-                type: "button", className: "dshpm-subFilterBtn", "data-active": embeddedSub !== "all" ? "true" : "false",
-                onClick: function () { setEmbeddedSub("updates"); }
-              }, t("updates.title"), updateCount > 0 ? " (" + updateCount + ")" : ""),
-              el("button", {
-                type: "button", className: "dshpm-subFilterBtn", "data-active": embeddedSub === "all" ? "true" : "false",
-                onClick: function () { setEmbeddedSub("all"); }
-              }, t("tab.installed")))
-          : null,
-        el("div", { className: "dshpm-page", "data-page": tab, "data-subpage": effectiveTab, role: "tabpanel" }, activePane())
+        el("div", { className: "dshpm-page", "data-page": tab, role: "tabpanel" }, activePane())
         ),
         // 重启询问弹窗：装完主动问一次「立即重启 / 稍后重启」（v1.2.0）。
         restartAsk

@@ -2,17 +2,17 @@
 
 ## 1.4.9
 
-- **chore(ui)：插件说明汉化 —— 「插件 - 已安装」里的 deepseek-harness-market 显示中文说明。**
+- **chore(ui)：插件信息汉化 —— 「插件 - 已安装」里的 deepseek-harness-market 显示中文标题、中文说明与中文详情。**
 
-  官方插件管理页的说明来自包内 `locale/<语言>.json` 的 `meta.description`，
-  经 `exports` 的 `./locale/*.json` 解析；此前本包没有 locale 文件，只能显示
-  `package.json` 里的英文 description。
+  官方插件管理页的展示信息来自包内 `locale/<语言>.json` 的 `meta.*`：
+  `meta.title` 是条目名，`meta.description` 是说明，`meta.detail` 是「概述」页正文。
+  此前本包没有 locale 文件，只能显示英文 description，也没有中文详情文档。
 
   **改动**：
-  - 新增 `locale/en.json` / `locale/zh.json`（`meta.description`，不声明 title，保留包名作为条目名）；
-  - `package.json` 的 `exports` 暴露 `./locale/*.json`，`files` 收录 `locale`；
-  - `meta.detail` 按语言指向 `README.zh.md` / `README.md`（详情页正文随界面语言切换）；
-  - 新增门禁 `verify/plugin-locale.test.mjs`（8 条断言）。
+  - 新增 `locale/zh.json`（标题「插件市场」、中文说明、`detail: docs/DETAIL.zh.md`）与 `locale/en.json`（`Plugin Market`、`detail: docs/DETAIL.md`）；
+  - 新增 `docs/DETAIL.zh.md` 中文详情文档（功能概览、它怎么工作、注意事项、更多信息）与对应英文 `docs/DETAIL.md`；
+  - `package.json` 的 `exports` 暴露 `./locale/*.json`，`files` 收录 `locale` 与两份详情文档；
+  - 门禁 `verify/plugin-locale.test.mjs` 扩到 11 条断言（含细节文档存在性与中文内容检查）。
 
   门禁 41/41。
 

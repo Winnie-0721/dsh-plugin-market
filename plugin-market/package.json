@@ -50,6 +50,8 @@
     "README.md",
     "README.zh.md",
     "LICENSE",
-    "locale"
+    "locale",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md"
   ]
 }

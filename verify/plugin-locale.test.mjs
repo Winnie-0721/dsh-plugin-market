@@ -45,12 +45,13 @@ check('zh 说明确实是中文（不能是英文原文）', () => {
   assert.match(zh, /[\u4e00-\u9fff]/, 'zh 说明里必须有中文')
   assert.notEqual(zh, readLocale('en').meta.description, 'zh 与 en 不能是同一段文字')
 })
-check('title 若声明则必须非空（缺省则保留包名）', () => {
+check('en/zh title 都非空且中文 title 是中文', () => {
   for (const lang of ['en', 'zh']) {
     const title = readLocale(lang).meta.title
     if (title === undefined) continue
     assert.ok(title.trim().length > 0, `${lang} title 不能为空`)
   }
+  assert.match(readLocale('zh').meta.title, /[\u4e00-\u9fff]/, 'zh title 必须含中文')
 })
 
 console.log('\n[2] 包清单必须把 locale 暴露给宿主')
@@ -70,6 +71,21 @@ for (const lang of ['en', 'zh']) {
     assert.ok(existsSync(join(pkgDir, detail)), `${lang}: meta.detail=${detail} 不存在`)
   })
 }
+check('meta.detail 指向 docs/DETAIL*.md，不是整份 README', () => {
+  assert.equal(readLocale('zh').meta.detail, 'docs/DETAIL.zh.md')
+  assert.equal(readLocale('en').meta.detail, 'docs/DETAIL.md')
+})
+check('中文详情文档是中文内容且包含核心章节', () => {
+  const doc = readFileSync(join(pkgDir, 'docs', 'DETAIL.zh.md'), 'utf8')
+  assert.match(doc, /[\u4e00-\u9fff]/, '详情文档必须有中文')
+  assert.match(doc, /功能概览/, '要有功能概览章节')
+  assert.match(doc, /注意事项/, '要有注意事项章节')
+})
+check('files 纳入两份详情文档（发布包里要带上）', () => {
+  for (const f of ['docs/DETAIL.md', 'docs/DETAIL.zh.md']) {
+    assert.ok(pkg.files.includes(f), `files 必须含 ${f}`)
+  }
+})
 
 console.log('')
 if (failures.length > 0) {

@@ -1,6 +1,7 @@
 {
   "meta": {
+    "title": "插件市场",
     "description": "DeepSeek Harness 插件市场：在侧边栏中浏览和搜索社区插件目录，无需离开界面即可安装、更新、启用、停用和卸载插件。同一个包同时提供宿主端与 Web 客户端。",
-    "detail": "README.zh.md"
+    "detail": "docs/DETAIL.zh.md"
   }
 }

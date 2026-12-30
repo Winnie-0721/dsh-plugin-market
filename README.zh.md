@@ -43,7 +43,7 @@
 **入口在侧边栏面板列表（`sidebar.panellist`，`order: 30`，排在已有面板之后、「更多」上方），带可更新角标：**
 
 <p align="center">
-  <img src="docs/assets/market-entry-sidebar.png" alt="侧边栏面板列表中的插件市场入口，带更新角标" width="640" />
+  <img src="docs/assets/market-entry-sidebar.png" alt="侧边栏面板列表中的插件市场入口，带更新角标" width="480" />
 </p>
 
 **「可更新」页：合并状态机（一键更新（2）/ 再次检查）、逐条「更新到 x.y.z」、行内结果与汇总回执**

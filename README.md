@@ -44,7 +44,7 @@ mental model you already have from installing apps on your phone. Everything bel
 **The entry sits in the sidebar panel list (`sidebar.panellist`, `order: 30` — after existing panels, right above “More”), with an updates badge:**
 
 <p align="center">
-  <img src="docs/assets/market-entry-sidebar.png" alt="Plugin market entry in the sidebar panel list, with an updates badge" width="640" />
+  <img src="docs/assets/market-entry-sidebar.png" alt="Plugin market entry in the sidebar panel list, with an updates badge" width="480" />
 </p>
 
 **The “Updates” page: merged state machine (Update all (2) / Check again), per-row “Update to x.y.z”, inline results and the summary**

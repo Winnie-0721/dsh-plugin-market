@@ -29,24 +29,21 @@ var STYLES = `
  */
 .dshpm-panelGlyph { position:relative; display:inline-flex; align-items:center; justify-content:center; color:inherit; }
 .dshpm-panelBadge {
-  position:absolute;
-  /* 贴图标右上角：往上、往右各让 1/3 个字号，视觉上压在图标拐角，但不遮住图形主体。 */
-  top:-5px; right:-7px;
+  /* 挂在官方 sidebar.panellist.trailing 槽位里：宽栏排在标题右侧（不压图标），
+     收起栏由官方 .panelTrailing 规则自动浮到行右上角（top:5px; right:5px），本节点保持流内相对定位。 */
+  position:relative;
   display:inline-flex; align-items:center; justify-content:center;
-  min-width:14px; height:14px; padding:0 3px;
+  min-width:16px; height:16px; padding:0 4px; box-sizing:border-box;
   border-radius:999px;
   /* 角标要能从图标笔画里分离出来：用 outline 做一圈"与行底同色"的描边，
      而不是 box-shadow —— 样式门禁要求阴影一律走官方海拔令牌，描边不属于阴影。 */
-  outline:1.5px solid var(--dsw-alias-bg-layer-1,#fff);
   background:var(--dsw-alias-state-warn-primary,#f59e0b);
   color:var(--dsw-alias-label-primary-foreground,#fff);
-  font-size:.71em; font-weight:600; line-height:1;
+  font-size:10px; font-weight:600; line-height:1;
   /* 角标不是文字流的一部分，别让它参与行高计算。 */
   pointer-events:none;
 }
-/* 收起态（窄栏只有图标）：官方那一格更小，角标再收一点，免得压到相邻行。
-   选择器只认我们自己的根节点，不依赖官方类名（它可能改名）。 */
-.dshpm-panelGlyph[data-compact="true"] .dshpm-panelBadge { top:-4px; right:-5px; min-width:12px; height:12px; padding:0 2px; }
+.dshpm-panelBadge[data-compact="true"] { position:absolute; top:5px; right:5px; min-width:14px; height:14px; padding:0 3px; font-size:9px; }
 .dshpm-entryIcon { flex:none; display:inline-flex; align-items:center; justify-content:center; }
 .dshpm-entryLabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dshpm-root { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:16px clamp(16px,3vw,32px) 32px; color:var(--dsw-alias-label-primary,#0f1115); background:var(--dsw-alias-bg-base,#fff); }
@@ -2633,21 +2630,29 @@ function errorCopy(error) {
       return el("span", {
         className: "dshpm-panelGlyph",
         "data-available": available ? "true" : "false",
-        "data-hasUpdates": updates.known && updates.count > 0 ? "true" : "false",
-        // 官方收起侧栏时只画图标、空间更小；角标要跟着缩（见 CSS 的 data-compact 规则）。
-        // 官方给我们的 props 里没有 collapsed，所以按"有没有拿到非零 size"来近似：
-        // 官方传 size: wide ? 16 : 18 —— 18 就是窄栏。
-        "data-compact": size >= 18 ? "true" : "false"
-      },
-        el(IconMarket, { size: size }),
-        // 角标与官方行并存：只补一个数字，不重复标题。
-        updates.known && updates.count > 0
-          ? el("span", {
-            className: "dshpm-panelBadge",
-            "aria-label": t("updates.entryBadge", { count: updates.count })
-          }, String(updates.count))
-          : null
-      );
+        "data-hasUpdates": updates.known && updates.count > 0 ? "true" : "false"
+      }, el(IconMarket, { size: size }));
+    }
+
+    /**
+     * 侧栏数字角标：挂在官方 sidebar.panellist.trailing 槽位（官方 PanelRow 为每个面板
+     * 预留的行尾区域）。宽栏显示在「插件市场」文字右侧，不遮图标；收起栏官方 CSS
+     * 把 .panelTrailing 定位到行右上角，这里只负责胶囊外观。
+     */
+    function MarketPanelBadge(props) {
+      useChangeTick();
+      var updates = updateCountSnapshot();
+      React.useEffect(function () {
+        ensureUpdateCount(false);
+        return undefined;
+      }, []);
+      if (!updates.known || updates.count <= 0) return null;
+      var wide = props && props.wide === false ? false : true;
+      return el("span", {
+        className: "dshpm-panelBadge",
+        "data-compact": wide ? "false" : "true",
+        "aria-label": t("updates.entryBadge", { count: updates.count })
+      }, String(updates.count > 99 ? "99+" : updates.count));
     }
 
     function MarketEntry(props) {
@@ -6190,6 +6195,11 @@ function errorCopy(error) {
         // **必须是只画图标的组件**：这一格是官方 `span.panelGlyph` 的内容，
         // 文字由官方用上面的 `label` 渲染（见 MarketPanelIcon 的注释）。
         withCrashBoundary(MarketPanelIcon, "entry", "sidebar.panellist")
+      ));
+      // 数字角标走官方预留的 sidebar.panellist.trailing 槽位（id 与面板一致即挂到对应行尾）。
+      ctx.slots.inject("sidebar.panellist.trailing", () => ctx.slots.register(
+        { name: "sidebar.panellist.trailing", id: PANEL_KEY },
+        withCrashBoundary(MarketPanelBadge, "entry", "sidebar.panellist.trailing")
       ));
     };
 

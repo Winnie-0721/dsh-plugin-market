@@ -463,7 +463,7 @@ check('apply 在不给 slots/layout/locale 的空 ctx 上仍然不抛（降级�
   assert.doesNotThrow(() => exports.apply({ get() { return undefined }, effect: () => {}, on: () => {}, slots: undefined }))
 })
 
-check('带 slots 的 ctx 上两个 slot 都注册，且注册的是函数组件', () => {
+check('带 slots 的 ctx 上主面板、图标与行尾角标三个 slot 都注册，且为函数组件', () => {
   const entries = []
   const slots = {
     inject(key, factory) { factory() },
@@ -474,10 +474,11 @@ check('带 slots 的 ctx 上两个 slot 都注册，且注册的是函数组件'
     effect: () => {}, on: () => {}, slots,
   }
   assert.doesNotThrow(() => exports.apply(ctx))
-  assert.equal(entries.length, 2, '应注册两个 slot')
+  assert.equal(entries.length, 3, '应注册 main + sidebar.panellist + sidebar.panellist.trailing 三个 slot')
   for (const e of entries) assert.equal(typeof e.component, 'function', '注册的必须是组件函数')
   const keys = entries.map((e) => e.options.key || e.options.id).sort()
-  assert.deepEqual(keys, ['plugin-market', 'plugin-market'])
+  assert.deepEqual(keys, ['plugin-market', 'plugin-market', 'plugin-market'])
+  assert.ok(entries.some((e) => e.options.name === 'sidebar.panellist.trailing'), '角标应注册在官方 sidebar.panellist.trailing 槽位')
 })
 
 
@@ -498,13 +499,14 @@ check('CSS 里不能出现字面量反斜杠-n（会把两个选择器粘成一�
     'STYLES 里出现了字面量反斜杠-n（不是真换行）：它会把相邻两个选择器拼成一行，样式规则整条失效')
 })
 
-check('MarketPanelIcon 读更新数并渲染角标（v1.4.4 把它丢了）', () => {
-  const body = grab('function MarketPanelIcon(')
+check('MarketPanelBadge 读更新数并渲染角标（挂在官方 trailing 槽位，不占图标格）', () => {
+  const body = grab('function MarketPanelBadge(')
   assert.ok(body.includes('updateCountSnapshot()'), '必须读更新数')
   assert.ok(body.includes('dshpm-panelBadge'), '必须渲染角标')
-  assert.ok(/updates\.count > 0/.test(body), '角标只在有更新时出现')
-  // 不能又把标题画进来（那是 v1.4.4 修过的重复问题）
-  assert.equal(body.includes('market.title'), false, '图标格里不得再渲染标题文字')
+  assert.ok(/updates\.count > 0|updates\.count <= 0/.test(body), '角标只在有更新时出现')
+  assert.equal(body.includes('market.title'), false, '角标里不得渲染标题文字')
+  const iconBody = grab('function MarketPanelIcon(')
+  assert.equal(iconBody.includes('dshpm-panelBadge'), false, '图标格里不再叠放数字角标（改由官方 trailing 槽位承载）')
 })
 
 check('MarketPanelIcon 保留宿主可用性判定（layout 服务缺失时不该装作可点）', () => {
@@ -516,7 +518,7 @@ check('MarketPanelIcon 保留宿主可用性判定（layout 服务缺失时不�
 check('角标样式有定义（否则角标不可见）', () => {
   assert.ok(source.includes('.dshpm-panelBadge'), '必须有 .dshpm-panelBadge 规则')
   const rule = source.slice(source.indexOf('.dshpm-panelBadge'))
-  assert.ok(rule.includes('position:absolute'), '角标要绝对定位在图标角上')
+  assert.ok(rule.includes('position:relative'), '宽栏角标在官方 trailing 行内流式排列（relative），不遮图标')
   assert.ok(rule.includes('border-radius:999px'), '角标是胶囊形（与市场其它角标一致）')
 })
 
@@ -557,41 +559,33 @@ function cssRule(selector) {
   return { selector, body: source.slice(start, end) }
 }
 
-check('panelGlyph 不得用 width/height:100% 撑满（否则角标跑到整行右上角）', () => {
-  // 真实事故：官方把组件放进 span.panelGlyph，那一格是「图标大小」；
-  // 我们的根节点若 width:100%/height:100%，就把 position:relative 的定位框
-  // 撑成整个按钮（36px 高、整行宽），角标于是贴到行边界外、压住图标（用户截图）。
+check('panelGlyph 只包住图标（不得用 width/height:100% 撑满行）', () => {
   const rule = cssRule('.dshpm-panelGlyph')
   assert.ok(rule !== null, '找不到 .dshpm-panelGlyph 规则')
   assert.doesNotMatch(rule.body, /width:\s*100%/, 'panelGlyph 不得 width:100%（会把角标锚点撑到整行）')
   assert.doesNotMatch(rule.body, /height:\s*100%/, 'panelGlyph 不得 height:100%（同上）')
-  assert.match(rule.body, /position:\s*relative/, 'panelGlyph 必须是角标的定位父级')
   assert.match(rule.body, /inline-flex/, 'panelGlyph 应为 inline-flex：只包住图标、自然尺寸')
 })
 
-check('角标相对图标盒定位，且不参与行高（不许把行撑高）', () => {
+check('宽栏角标在官方 trailing 行内流式排列，不压图标', () => {
   const rule = cssRule('.dshpm-panelBadge')
   assert.ok(rule !== null, '找不到 .dshpm-panelBadge 规则')
-  assert.match(rule.body, /position:\s*absolute/, '角标必须绝对定位（相对图标盒）')
-  // top/right 必须是负值：角标要压在图标拐角上，不是排在图标下方。
-  assert.match(rule.body, /top:\s*-\d/, '角标 top 必须为负值（压在图标上沿）')
-  assert.match(rule.body, /right:\s*-\d/, '角标 right 必须为负值（压在图标右侧）')
+  assert.match(rule.body, /position:\s*relative/, '宽栏角标用 position:relative 参与官方 trailing 布局（不在图标上叠放）')
+  assert.doesNotMatch(rule.body, /top:\s*-/, '不得在图标上沿负偏移叠放')
   assert.match(rule.body, /pointer-events:\s*none/, '角标不该拦截点击（点它应该点到行）')
 })
 
-check('收起态角标规则只作用于我们自己的节点（不依赖官方可能改名的类）', () => {
-  // 第一版写了 [data-wide="false"] .dshpm-panelBadge —— 属性选择器过于宽泛，
-  // 而且 .dshpm-entry 是旧入口的类，现在这个组件压根不带它。
+check('收起态角标规则只作用于我们自己的角标节点（data-compact）', () => {
   assert.doesNotMatch(source, /\[data-wide="false"\]\s*\.dshpm-panelBadge/,
     '不得用裸属性选择器定位角标（会命中别的元素）')
-  assert.match(source, /\.dshpm-panelGlyph\[data-compact="true"\]\s*\.dshpm-panelBadge/,
-    '收起态必须挂在 .dshpm-panelGlyph[data-compact] 下')
+  assert.match(source, /\.dshpm-panelBadge\[data-compact="true"\]/,
+    '收起态必须挂在 .dshpm-panelBadge[data-compact="true"] 下')
 })
 
-check('组件把收起态写进 data-compact（否则上面的规则永不生效）', () => {
-  const body = grab('function MarketPanelIcon(')
+check('角标组件把收起态写进 data-compact（否则上面的规则永不生效）', () => {
+  const body = grab('function MarketPanelBadge(')
   assert.match(body, /"data-compact"/, '组件必须输出 data-compact')
-  assert.match(body, /size\s*>=\s*18/, 'data-compact 依据官方 size 契约（wide 16 / 窄栏 18）')
+  assert.match(body, /props\.wide/, 'trailing 槽位官方传入 wide 布尔值（与官方 ReviewNavCount 同契约）')
 })
 
 

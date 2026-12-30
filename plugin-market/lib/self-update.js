@@ -33,7 +33,7 @@
 
 import { Buffer } from 'node:buffer'
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { mkdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -649,15 +649,27 @@ export function createSelfUpdater(options = {}) {
         hint: '当前进程可能拿不到 pluginManager；用终端 dsh plugin 升级，或重启 DSH 后重试。'
       }
     }
-    if (manager === null || typeof manager.installBundle !== 'function') {
+    if (manager === null || (typeof manager.installBundle !== 'function' && typeof manager.updateBundle !== 'function')) {
       return { ok: false, code: 'manager-unavailable' }
     }
-    const downloaded = await download(status)
-    if (downloaded.ok !== true) return downloaded
-
+    // 首选官方 updateBundle：它把 profile 依赖保持在 registry 的 name@version 轨道，
+    // 并且带兼容预检与失败回装。只有旧宿主没有 updateBundle 时才退回下载本地 tgz。
+    // 注意：updateBundle 只接受「比已装版本更新」的目标，latest 不大于 current 的情况
+    // 上面 updateAvailable 已拦住，不会走到这里。
+    let downloaded = null
     let result
     try {
-      result = await manager.installBundle(downloaded.path, { enabled: true })
+      if (typeof manager.updateBundle === 'function') {
+        const outcome = await manager.updateBundle(MARKET_PACKAGE, status.latest)
+        const outer = outcome !== null && typeof outcome === 'object' ? outcome : {}
+        const inner = outer.result !== null && typeof outer.result === 'object' ? outer.result : outer
+        result = inner !== null && typeof inner === 'object' ? { ...inner } : {}
+        if (result.stage === undefined && typeof outer.step === 'string') result.stage = outer.step
+      } else {
+        downloaded = await download(status)
+        if (downloaded.ok !== true) return downloaded
+        result = await manager.installBundle(downloaded.path, { enabled: true })
+      }
     } catch (error) {
       return { ok: false, code: 'install-failed', message: `宿主安装失败：${shortError(error)}` }
     }
@@ -696,6 +708,21 @@ export function createSelfUpdater(options = {}) {
       pendingCount: pending.length,
       confirmed
     })
+    // 更新成功后清理历史 tarball（只删本包 release 产物与残留 .part，别的东西不动）：
+    // 旧实现每自更新一次就在下载目录多留一份 .tgz，长期堆积。
+    if (ok === true) {
+      try {
+        const names = await readdir(downloadDir)
+        const keep = downloaded === null ? null : downloaded.path
+        for (const name of names) {
+          const stale = name.endsWith('.part') || (name.startsWith(`${MARKET_PACKAGE}-`) && name.endsWith('.tgz'))
+          if (!stale) continue
+          const full = join(downloadDir, name)
+          if (keep !== null && full === keep && name === `${MARKET_PACKAGE}-${status.latest}.tgz`) continue
+          try { await unlink(full) } catch { /* 删不掉只是占一点磁盘；下次再清 */ }
+        }
+      } catch { /* 目录不存在或无权限：不影响本次成功结论 */ }
+    }
     return {
       ok,
       application,
@@ -703,8 +730,8 @@ export function createSelfUpdater(options = {}) {
       to: status.latest,
       // 宿主半在进程里被 Loader 缓存：新代码要重启 DSH 才生效（见 docs/RELEASING.md §5）。
       requiresRestart: true,
-      tarball: downloaded.path,
-      bytes: downloaded.bytes,
+      tarball: downloaded === null ? null : downloaded.path,
+      bytes: downloaded === null ? null : downloaded.bytes,
       // 宿主的 ManagementError 把**可读细节放在 `diagnostic`**、常常没有 `message`
       //（index.js 的 projectChangeError 就是照这个形状投影的）。以前只抄 code+message：
       // message 变空串、diagnostic 整个丢掉，用户只拿到一句「插件市场内部出错了」，

@@ -677,6 +677,13 @@ check('客户端会用 /status 的 pendingRestart 水合横幅（两侧接上，
   assert.equal(/maybeAskRestart\(/.test(fn), false, '水合路径不许弹窗')
 })
 
+check('package.json 声明 engines.dsh（宿主安装预检能拦截不兼容版本）', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../plugin-market/package.json', import.meta.url), 'utf8'))
+  assert.ok(pkg.engines && typeof pkg.engines.dsh === 'string' && pkg.engines.dsh.trim() !== '', 'engines.dsh 必须是非空范围字符串')
+  assert.ok(pkg.engines.dsh.includes('0.4.'), '范围要覆盖当前宿主 0.4.x')
+  assert.ok(pkg.peerDependencies && typeof pkg.peerDependencies['@deepseek-ai/cordis'] === 'string', '要声明 cordis peer 范围')
+})
+
 console.log('')
 if (failures.length > 0) {
   console.log(`host 契约回归：${passed}/${passed + failures.length} 通过，${failures.length} 失败`)

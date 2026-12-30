@@ -140,6 +140,28 @@ jobs:
           print("OIDC 身份正确：job_workflow_ref 与 workflow_ref 都是 publish-npm.yml，npm 会认。")
           PY
 
+      # **发布前闸门 1：标签必须等于 package.json 版本**（审计 P0-4）。
+      # 标签触发时必须 v<tag> == package.json.version，否则 npm 会把错误的版本送进
+      # 暂存发布或直接跳过，两种都不会给明确报错。手动 dispatch 的 ref 是分支名，
+      # 没有标签可比，这一步自动跳过（由下方测试门禁与人工复核兜底）。
+      - name: 断言 tag 与 package.json 版本一致
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          echo "tag=$TAG_VERSION package.json=$PKG_VERSION"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error title=版本不一致::标签 $GITHUB_REF_NAME 与 package.json 的 $PKG_VERSION 不一致，拒绝发布。"
+            exit 1
+          fi
+
+      # **发布前闸门 2：离线测试门禁必须通过**（审计 P0-4）。
+      # 原工作流只有 OIDC 自检与 npm 幂等查询，从未跑过任何测试；任意一套失败时
+      # 发布必须在这里变红，而不是等到人工 2FA 批准后才发现。测试执行器在仓库根目录。
+      - name: 发布前跑离线测试门禁
+        run: node scripts/run-tests.mjs
+        working-directory: .
+
       # 幂等闸门（从原来 pack-release.yml 里那个重复 job 搬过来的，别丢）：
       # 版本已在 npm 上就跳过——否则 pack-release 补跑 / workflow_dispatch 重跑时
       # `npm stage publish` 会因版本已存在而失败，把整个 Pack and Release 弄红。

@@ -443,8 +443,10 @@ check('入口与反馈：页签是入口，两个新按钮各带忙碌态 + 回�
   assert.match(source, /outcome && outcome\.pending/, '卡在「要批准构建脚本」时必须暂停批量')
   // 自动检查规则（用户定的）：启动查一次本体更新，之后每小时查一次插件更新
   assert.match(source, /PLUGIN_CHECK_INTERVAL_MS = 60 \* 60 \* 1000/, '每小时检查一次插件更新')
-  assert.match(source, /startUpdateScheduler\(\);/, 'apply 里要启动调度')
-  assert.match(source, /if \(schedulerStarted\) return;/, '调度必须有守卫，不能重复建定时器')
+  assert.match(source, /var stopScheduler = startUpdateScheduler\(\);/, 'apply 里要启动调度并拿到清理函数')
+  assert.match(source, /if \(schedulerStarted\) return function \(\) \{\};/, '调度必须有守卫，不能重复建定时器')
+  assert.match(source, /registerDisposer\(stopScheduler, "update scheduler"\)/, '定时器清理必须接入 ctx.effect')
+  assert.match(source, /registerDisposer\(wireLocale\(locale\), "locale subscription"\)/, '语言订阅退订必须接入 ctx.effect')
   assert.match(source, /runSelfCheck\(\);/, '启动时检查一次本体更新')
 })
 check('回执气泡有退场：先 data-open=false 沉下去，200ms 后才卸载', () => {

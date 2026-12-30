@@ -245,18 +245,20 @@ await check('entryArtifactExists：exports 条件对象 / main / index.js 三种
   }
 })
 
-await check('cleanHotDir：只删 hot-N.yml，别的东西一个都不动', () => {
+await check('cleanHotDir：只删本进程的 hot-<pid>-N.yml，别的东西（包括别的进程）一个都不动', () => {
   const profile = makeProfile()
   try {
     const dir = join(profile, HOT_DIR)
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'hot-1.yml'), 'x')
-    writeFileSync(join(dir, 'hot-99.yml'), 'x')
+    writeFileSync(join(dir, `hot-${process.pid}-1.yml`), 'x')
+    writeFileSync(join(dir, `hot-${process.pid}-99.yml`), 'x')
+    writeFileSync(join(dir, 'hot-1.yml'), 'other tool seed')
+    writeFileSync(join(dir, `hot-${process.pid + 1}-1.yml`), 'other process seed')
     writeFileSync(join(dir, 'state.json'), '{"disabled":[]}')
     writeFileSync(join(dir, 'notes.txt'), 'keep me')
     const removed = cleanHotDir(profile)
     assert.equal(removed, 2)
-    assert.deepEqual(readdirSync(dir).sort(), ['notes.txt', 'state.json'])
+    assert.deepEqual(readdirSync(dir).sort(), ['hot-1.yml', `hot-${process.pid + 1}-1.yml`, 'notes.txt', 'state.json'])
   } finally {
     rmSync(profile, { recursive: true, force: true })
   }
@@ -312,7 +314,7 @@ await check('挂载成功：YAML 是纯 id/name 对、name 是 file:// URL、ctx
   }
 })
 
-await check('挂载成功：把输入文件放在 .dsh-market/ 下且文件名是 hot-N.yml', async () => {
+await check('挂载成功：输入文件在本插件专属目录下且文件名是 hot-<pid>-N.yml', async () => {
   const profile = makeProfile()
   try {
     installPackage(
@@ -325,7 +327,7 @@ await check('挂载成功：把输入文件放在 .dsh-market/ 下且文件名�
     await hotMount(ctx, profile, 'p1', { loadTree: loadTreeOf(FakeInclude), timeoutMs: 2000 })
     const file = fileURLToPath(calls.plugins[0].config.path)
     assert.ok(file.includes(HOT_DIR), `输入必须在 ${HOT_DIR} 下：${file}`)
-    assert.match(file, /hot-\d+\.yml$/, `文件名必须是 hot-N.yml：${file}`)
+    assert.match(file, new RegExp(`hot-${process.pid}-\\d+\\.yml$`), `文件名必须是 hot-<pid>-N.yml：${file}`)
     // 提示：这也是那个「必须每次启动擦掉」的目录。
   } finally {
     rmSync(profile, { recursive: true, force: true })

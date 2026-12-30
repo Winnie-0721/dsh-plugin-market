@@ -126,6 +126,38 @@ check('bundle 里没有 eval / new Function（宿主会拒绝，也是安全约�
   assert.equal(/new\s+Function\s*\(/.test(source), false, '出现了 new Function(')
 })
 
+check('生命周期：apply 通过 ctx.effect 登记了更新定时器与 locale 订阅的清理函数（P1-2）', () => {
+  const { mod } = loadBundle()
+  const effects = []
+  const unsubscribed = []
+  const intervalBefore = globalThis.setInterval
+  let timers = 0
+  globalThis.setInterval = () => { timers += 1; return 12345 }
+  try {
+    const ctx = {
+      get: (name) => {
+        if (name === 'slots') return { inject: () => {}, register: () => () => {} }
+        if (name === 'layout') return { selectPanel: () => {} }
+        if (name === 'locale') return { getLocale: () => ({ active: 'zh', locales: [{ id: 'en' }, { id: 'zh', fallback: 'en' }] }), subscribe: () => () => unsubscribed.push('called') }
+        return undefined
+      },
+      effect: (fn) => { const d = fn(); if (typeof d === 'function') effects.push(d); return () => {} },
+      on: () => {},
+      slots: { inject: () => {}, register: () => () => {} },
+    }
+    mod.apply(ctx)
+    assert.ok(timers >= 1, '应用应该启动小时更新定时器')
+    const names = effects.length
+    // Node 里没有 document，样式观察器不会登记；定时器与语言订阅各一条。
+    assert.ok(names >= 2, `应该登记定时器与 locale 订阅的 effect 清理，实际 ${names}`)
+    // 执行清理后：语言订阅的退订被调用
+    for (const d of effects) d()
+    assert.ok(unsubscribed.length >= 1, 'dispose 时应该调用 locale.subscribe 返回的退订函数')
+  } finally {
+    globalThis.setInterval = intervalBefore
+  }
+})
+
 console.log('')
 if (failures.length > 0) {
   console.log(`client bundle 加载回归：${passed}/${passed + failures.length} 通过，${failures.length} 失败`)

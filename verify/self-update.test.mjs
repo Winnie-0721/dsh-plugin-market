@@ -496,7 +496,27 @@ await checkAsync('没有 pluginManager：不更新，但不谎报成功', async 
   assert.equal(result.code, 'manager-unavailable')
 })
 
-await checkAsync('正常路径：下载 → 落盘 → 用本地绝对路径安装，并要求重启', async () => {
+await checkAsync('新宿主：自更新走官方 updateBundle（不再下载本地 tgz、不调用 installBundle）', async () => {
+  const calls = { update: [], install: [] }
+  const manager = {
+    updateBundle: async (name, version, options) => { calls.update.push({ name, version, options }); return { from: '1.0.0', to: version, step: 'install', result: { application: 'restart-required', changed: true, stage: 'install', target: name } } },
+    installBundle: async (spec, options) => { calls.install.push({ spec, options }); return { application: 'applied', changed: true } }
+  }
+  const fetchImpl = applyFetch()
+  const updater = createSelfUpdater({ fetchImpl, current: '1.0.0', manager, cacheMs: 0, logger: { warn() {} } })
+  const result = await updater.apply()
+  assert.equal(result.ok, true)
+  assert.equal(result.application, 'restart-required')
+  assert.equal(result.from, '1.0.0')
+  assert.equal(result.to, '1.1.0')
+  assert.equal(calls.update.length, 1, '必须调用官方 updateBundle 一次')
+  assert.equal(calls.install.length, 0, '不得再用本地 tarball 安装')
+  assert.equal(calls.update[0].name, 'deepseek-harness-market')
+  assert.equal(calls.update[0].version, '1.1.0')
+  assert.equal(fetchImpl.calls.filter((url) => url.endsWith('.tgz')).length, 0, '走官方通道时不必下载 tarball')
+})
+
+await checkAsync('旧宿主没有 updateBundle 时降级：下载 → 落盘 → 用本地绝对路径安装', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dshpm-selfupdate-'))
   try {
     const fetchImpl = applyFetch()

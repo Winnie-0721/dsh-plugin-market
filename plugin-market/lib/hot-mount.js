@@ -4,7 +4,7 @@
  * 逻辑移植自 dsh-market（`dshmarket`）的 `src/hot.ts`（MIT），按本仓库的约定重写。
  * 保留的是它的**形状**，不是它的代码：
  *
- *   1. 在 `<profile>/.dsh-market/` 下写一个**运行时专用**的 `hot-N.yml`，内容只有纯
+ *   1. 在 `<profile>/.deepseek-harness-market/` 下写一个**运行时专用**的 `hot-<pid>-N.yml`，内容只有纯
  *      `- id: 'mkt-<id>' / name: '<绝对 file:// URL>'` 两种行；
  *   2. 用 cordis 的 `Include` 插件把这个文件挂成**市场自己的子树**——持久化仍归
  *      `dsh.profile.bundles`（由 dsh CLI 在安装时对账），这棵子树只活在当前进程，
@@ -37,8 +37,17 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-/** 运行期热挂载输入目录（`state.json` 不在其中——那属于别的模块）。 */
-export const HOT_DIR = '.dsh-market'
+/**
+ * 运行期热挂载输入目录。
+ *
+ * **必须是本插件专属**（审计 P1-1）：参考项目 dshmarket 也把热挂载种子放在
+ * `.dsh-market/hot-N.yml`，两边装在同一 profile 时会互相删对方的文件。
+ * 这里改用不带前导点的独立目录名，并让文件名带本进程 pid，彻底避开共享命名空间。
+ */
+export const HOT_DIR = '.deepseek-harness-market'
+
+/** 本进程写出的热挂载文件名前缀：hot-<pid>-<seq>.yml。 */
+const HOT_FILE_PATTERN = /^hot-\d+-\d+\.yml$/
 
 /** include 插件从宿主闭包里取；解析不到时市场如实回「宿主不支持热挂载」。 */
 const INCLUDE_SPEC = '@deepseek-ai/cordis-plugin-include'
@@ -319,7 +328,7 @@ export function resetHotTreeClassCache() {
  *
  * 只在市场启动时调一次。`state.json` 之类的持久状态**不在**这里，也绝不能被擦。
  */
-export function cleanHotDir(profileDir) {
+export function cleanHotDir(profileDir, options = {}) {
   const dir = join(profileDir, HOT_DIR)
   let entries
   try {
@@ -327,9 +336,12 @@ export function cleanHotDir(profileDir) {
   } catch {
     return 0
   }
+  const pid = Number.isInteger(options.pid) ? options.pid : process.pid
   let removed = 0
   for (const name of entries) {
-    if (!/^hot-\d+\.yml$/.test(name)) continue
+    // 只清自己进程写出的文件（hot-<pid>-<seq>.yml）；别的进程/别的插件的文件一个都不动。
+    if (!HOT_FILE_PATTERN.test(name)) continue
+    if (!name.startsWith(`hot-${pid}-`)) continue
     try {
       rmSync(join(dir, name), { force: true })
       removed += 1
@@ -395,7 +407,7 @@ export async function hotMount(ctx, profileDir, packageName, deps = {}) {
     const dir = join(profileDir, HOT_DIR)
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     hotSequence += 1
-    const file = join(dir, `hot-${hotSequence}.yml`)
+    const file = join(dir, `hot-${process.pid}-${hotSequence}.yml`)
     // 行里的 name 是**绝对 file:// URL**（对着这个 profile 解析）。文件本身仍是一份
     // 忠实记录：cleanHotDir 每次启动擦掉它，持久化归 bundle 层，没有任何东西回读它。
     const yml = rows

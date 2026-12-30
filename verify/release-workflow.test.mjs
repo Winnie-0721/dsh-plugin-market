@@ -240,6 +240,24 @@ check('临时 OIDC 探针没有留在仓库里', () => {
   assert.deepEqual(probes, [], `残留探针 workflow：${probes.join('、')}`)
 })
 
+console.log('\n[5] 发布前必须有版本一致性与测试门禁（审计 P0-4）')
+
+check('publish-npm.yml 断言 tag 与 package.json 版本一致', () => {
+  const step = stepBlock(publish, '断言 tag 与 package.json 版本一致')
+  assert.match(step, /GITHUB_REF_NAME#v/, '要从标签名去掉 v 前缀')
+  assert.match(step, /package\.json/, '要读取 package.json 版本')
+  assert.match(step, /exit 1/, '版本不一致必须以非零退出拦截')
+  assert.match(step, /github\.event_name == 'push'/, '只在标签 push 时强制比较（手动 dispatch 的 ref 是分支名）')
+})
+
+check('publish-npm.yml 在发布前运行离线测试门禁', () => {
+  const step = stepBlock(publish, '发布前跑离线测试门禁')
+  assert.match(step, /node scripts\/run-tests\.mjs/, '必须调用仓库根目录的测试执行器')
+  const testAt = publish.indexOf('发布前跑离线测试门禁')
+  const stageAt = publish.indexOf('Stage publish to npm')
+  assert.ok(testAt > 0 && stageAt > testAt, '测试门禁必须排在 Stage publish 之前')
+})
+
 console.log('')
 if (failures.length > 0) {
   console.log(`发布工作流回归：${passed}/${passed + failures.length} 通过，${failures.length} 失败`)

@@ -2302,11 +2302,12 @@ function errorCopy(error) {
 
     /** 守卫：apply 可能被调用多次（HMR / 重新注册），定时器只准有一个。 */
     function startUpdateScheduler() {
-      if (schedulerStarted) return;
+      if (schedulerStarted) return function () {};
       schedulerStarted = true;
       runSelfCheck();
+      var handle = null;
       if (typeof setInterval === "function") {
-        var handle = setInterval(function () {
+        handle = setInterval(function () {
           // 回调里不许把异常抛到定时器外（测试环境没有可用的网络栈时会炸掉整个进程）。
           try { checkPluginUpdates(); } catch (checkError) { /* 下一小时再试 */ }
         }, PLUGIN_CHECK_INTERVAL_MS);
@@ -2314,6 +2315,11 @@ function errorCopy(error) {
         // 每小时一次的定时器拖住、永远不退出。浏览器返回的是数字，没有 unref，跳过即可。
         if (handle && typeof handle.unref === "function") handle.unref();
       }
+      return function () {
+        if (handle !== null && typeof clearInterval === "function") clearInterval(handle);
+        handle = null;
+        schedulerStarted = false;
+      };
     }
 
     // ───────────────────────────── 运行期接线（apply 填，组件读） ─────────────────────────────
@@ -5027,9 +5033,8 @@ function errorCopy(error) {
         startJob({ key: jobKey, kind: target.kind || "install" });
         var body = { name: requestName, requestId: newRequestId() };
         if (target.spec) body.spec = target.spec;
-        // 告诉服务端这是「更新」还是「首次安装」：宿主 installBundle 对已有的 registry 包名
-        // 一律抛 already-installed（不看版本），所以更新要改走 tarball 形态。
-        // 服务端只在 kind=update 时改写 spec（见 index.js 的 updateTarballSpec）。
+        // 告诉服务端这是「更新」还是「首次安装」：服务端对 update 优先调用官方
+        // pluginManager.updateBundle（带兼容预检与失败回装）；旧宿主没有该方法时才退回 installBundle。
         if (target.kind) body.kind = target.kind;
         if (approvedBuilds && approvedBuilds.length) body.approvedBuilds = approvedBuilds;
         // **异步提交（v1.3.5）**：宿主那边 pnpm 要跑几十秒到几分钟，把它留在 HTTP 里
@@ -5962,6 +5967,7 @@ function errorCopy(error) {
 
     function wireLocale(locale) {
       var initial = null;
+      var subscribeCleanup = null;
       // 官方快照里的语言定义也要一起读：active 是第三方语言包时，只有它才能给出 fallback 链。
       function readSnapshot() {
         if (!locale || typeof locale.getLocale !== "function") return null;
@@ -5978,17 +5984,24 @@ function errorCopy(error) {
       setActiveLocale(initial);
       if (locale && typeof locale.subscribe === "function") {
         try {
-          locale.subscribe(function () {
+          var result = locale.subscribe(function () {
             try {
               setActiveLocale(readSnapshot());
             } catch (readError) {
               // 读不到新语言就保持当前语言，等下一次通知。
             }
           });
+          if (typeof result === "function") subscribeCleanup = result;
         } catch (subscribeError) {
           // 语言订阅失败不应阻塞注册：文案退化为初次读取的语言。
         }
       }
+      return function () {
+        if (typeof subscribeCleanup === "function") {
+          try { subscribeCleanup(); } catch (unsubscribeError) { /* 宿主已回收订阅 */ }
+        }
+        subscribeCleanup = null;
+      };
     }
 
     // 物化窗口内注入：这一代样式由此归这一代所有（见上方「样式节点的所有权」）。
@@ -6000,7 +6013,20 @@ function errorCopy(error) {
       watchStyles(ctx);
       // 自动检查规则在这里启动（模块级守卫保证只跑一次）：
       // 启动时查一次市场本体更新，之后每小时查一次插件更新。
-      startUpdateScheduler();
+      var stopScheduler = startUpdateScheduler();
+      var registerDisposer = function (dispose, label) {
+        if (typeof dispose !== "function") return;
+        try {
+          if (ctx && typeof ctx.effect === "function") {
+            ctx.effect(function () { return dispose; }, "deepseek-harness-market: " + label);
+            return;
+          }
+        } catch (effectError) { /* 拿不到 fiber 生命周期时退到 dispose 事件 */ }
+        try {
+          if (ctx && typeof ctx.on === "function") ctx.on("dispose", dispose);
+        } catch (onError) { /* 什么都没有时它的生命周期跟着页面走 */ }
+      };
+      registerDisposer(stopScheduler, "update scheduler");
 
       var layout = readService(ctx, "layout");
       RUNTIME.selectPanel = layout && typeof layout.selectPanel === "function"
@@ -6009,7 +6035,7 @@ function errorCopy(error) {
       RUNTIME.panelAvailable = !!RUNTIME.selectPanel;
 
       var locale = readService(ctx, "locale");
-      wireLocale(locale);
+      registerDisposer(wireLocale(locale), "locale subscription");
 
       RUNTIME.timer = readService(ctx, "timer");
       RUNTIME.search = createSearchScheduler(RUNTIME.timer);

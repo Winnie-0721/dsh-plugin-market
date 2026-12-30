@@ -757,51 +757,48 @@ function pinnedNpmSpec(hit, spec) {
 }
 
 /**
- * 把「更新」用的 spec 改写成 npm tarball URL —— 绕开宿主的同名拦截。
+ * 这次「更新」能不能走官方 pluginManager.updateBundle。
  *
- * ## 为什么必须这么干（不是绕安全，是绕一个 bug）
- * 宿主管家 `PluginManager.installBundle` 里有这行守卫：
+ * 宿主 0.2.2+ 提供了带兼容预检与失败回装的 updateBundle(name, version, options)；
+ * 旧宿主没有这个方法，才退回 installBundle。判断只认方法存在性，不猜版本号。
  *
- *     const known = specPackageName(spec, before, dir);
- *     if (hmr !== void 0 && known !== void 0 && Object.hasOwn(before, known))
- *       throw new ManagementFailure('already-installed');
- *
- * 而 `specPackageName` 对 **registry** 形态的 spec **直接返回包名**，完全不看版本。
- * 于是 `name@1.8.1` 这种升级写法，只要这个包已经在 dependencies 里，**必然**被拒。
- * 宿主也没有任何 upgrade/update/allowReinstall 入口（方法表只有 installBundle /
- * removeBundle / waitForInstall / cancelInstall），removeBundle 又会因「插件正在加载」
- * 抛 stop-profile。⇒ 升级只能改走 tarball 形态：那时 `known` 是 undefined（它在
- * dependencies 里找不到 spec 字面相等的 dep），守卫不成立，pnpm 照常执行**升级**。
- *
- * 实测佐证：用户 profile 上 `pnpm add dsh-web-search-free@1.8.1 --lockfile-only`
- * 输出「✓ Lockfile passes supply-chain policies」+ Done，而声明本来就是 `^1.8.0`
- * —— 东西能升，纯粹是入口被宿主的守卫挡了。
- *
- * ## 安全边界（三条，缺一不可）
- *   1. **只在 kind === 'update' 时改写**。首次安装本来就该按目录给的 spec 走。
- *   2. **必须在校验 spec 落在目录里之后**（调用点在 install() 的目录校验下游）。
- *      否则这里就成了「任意包安装器」的后门。
- *   3. 版本必须是看起来像 semver 的定值。`latest`、range、tag 拼不出 tarball URL，
- *      原样返回（那种情况宁可不改写，让宿主按老路走）。
- *
- * @param {string} spec 已经过目录校验的 spec
- * @param {object|null|undefined} hit 目录条目（取 npm 名与 version）
- * @returns {string} 改写后的 tarball URL，或原样返回
+ * 只有 registry 形态的候选（npm 名 + 目录版本）才走官方更新：git/URL/路径形态的
+ * spec 不在 updateBundle 的 registry 分支里，继续按原 spec 安装。
  */
-function updateTarballSpec(spec, hit) {
-  const npm = optionalText(hit?.npm)
-  const versionRaw = optionalText(hit?.version)
-  // 只有「目录给的 spec 就是裸包名」时才改写：如果目录给的是 git/URL/路径形态，
-  // 那本来就是另一种安装方式，不该被我们改成 registry tarball。
-  if (npm === null || versionRaw === null) return spec
-  if (spec !== npm && spec !== `${npm}@${versionRaw.replace(/^v/, '')}`) return spec
+function officialUpdateTarget(job) {
+  const npm = optionalText(job.npm)
+  const versionRaw = optionalText(job.expectedVersion)
+  if (npm === null || versionRaw === null) return null
   const version = versionRaw.replace(/^v/, '')
-  if (!SEMVER_LIKE.test(version)) return spec
-  // scoped 包（@scope/name）的 tarball 文件名只取最后一段：name-version.tgz
-  const base = npm.split('/').pop()
-  if (!base) return spec
-  return `https://registry.npmjs.org/${npm}/-/${base}-${version}.tgz`
+  if (!SEMVER_LIKE.test(version)) return null
+  return { name: npm, version }
 }
+
+/**
+ * 把 official updateBundle 的 { from, to, step, result, restore } 投影成 ChangeResult 形状。
+ *
+ * 官方更新失败时会把**旧版本回装结果放在 `restore`**（`result` 仍是失败的那次安装）。
+ * 只有「更新失败但旧版本已回来」时 `restore` 才代表最终状态：把它投影出来，并保留
+ * 原失败原因，让人看到「升级没成、旧版本已恢复」。
+ */
+function updateResultShape(value) {
+  const outer = value !== null && typeof value === 'object' ? value : {}
+  const result = outer.result !== null && typeof outer.result === 'object' ? outer.result : outer
+  const restore = outer.restore !== null && typeof outer.restore === 'object' ? outer.restore : null
+  const failed = result !== null && typeof result === 'object'
+    && (result.application === 'failed' || result.application === 'cancelled' || result.error !== undefined)
+  const inner = failed && restore !== null ? restore : result
+  const shape = inner !== null && typeof inner === 'object' ? { ...inner } : {}
+  if (failed && restore !== null) {
+    shape.updated = false
+    shape.restored = restore.application === 'applied' || restore.application === 'restart-required'
+    if (result.error !== undefined) shape.error = result.error
+  }
+  if (shape.stage === undefined && typeof outer.step === 'string') shape.stage = outer.step
+  if (shape.target === undefined) shape.target = typeof outer.to === 'string' ? outer.to : (typeof outer.from === 'string' ? outer.from : undefined)
+  return shape
+}
+
 
 function invalidQuery(res, picked) {
   sendError(res, 400, 'bad-request', { message: picked.message, hint: picked.hint })
@@ -939,7 +936,21 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
 
     let result
     try {
-      result = await manager.installBundle(spec, Object.keys(options).length > 0 ? options : undefined)
+      // 更新优先走官方 updateBundle：它做版本/兼容性预检、精确版本写入，并在失败时
+      // 回装旧版本（restorePrevious）。旧宿主没有这个方法时才退回 installBundle。
+      const update = kind === 'update' ? officialUpdateTarget(job) : null
+      if (update !== null && hasMethod(manager, 'updateBundle')) {
+        const updateOptions = {}
+        if (typeof requestId === 'string' && requestId !== '') updateOptions.requestId = requestId
+        if (Array.isArray(approvedBuilds) && approvedBuilds.length > 0) updateOptions.approvedBuilds = approvedBuilds
+        result = updateResultShape(await manager.updateBundle(
+          update.name,
+          update.version,
+          Object.keys(updateOptions).length > 0 ? updateOptions : undefined
+        ))
+      } else {
+        result = await manager.installBundle(spec, Object.keys(options).length > 0 ? options : undefined)
+      }
     } catch (error) {
       return {
         ok: false,
@@ -967,10 +978,9 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       }
     }
 
-    // 更新路径的兜底诊断：正常情况已经被 updateTarballSpec 绕过去了（宿主只拦
-    // 「已有的 registry 包名」）。如果这里还收到 already-installed，说明 tarball
-    // 改写没生效（例如目录给的 spec 形态特殊、或宿主换了判定），此时必须说清
-    // 「宿主认为这个包已经存在」以及该怎么绕，而不是把宿主那句「宿主拒绝了」原样丢给用户。
+    // 更新路径的兜底诊断：新宿主走 updateBundle；旧宿主没有 updateBundle 时才落到
+    // installBundle，可能撞上 already-installed。必须说清「宿主认为这个包已经存在」
+    // 以及该怎么绕，而不是把宿主那句「宿主拒绝了」原样丢给用户。
     const failureCode = result !== null && typeof result === 'object' && result.error && typeof result.error.code === 'string'
       ? result.error.code
       : ''
@@ -1273,11 +1283,11 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
         spec = hit.spec
       }
       spec = pinnedNpmSpec(hit, spec)
-      // 更新走 tarball 形态：宿主的 installBundle 见到「已有的 registry 包名」就抛
-      // already-installed（见 updateTarballSpec 的注释）。**必须在上面目录校验之后**——
-      // 先确认 spec 属于目录，再改写，否则这里就成了任意包安装器。
+      // 更新由 runInstallJob 优先交给官方 pluginManager.updateBundle（server 0.2.2+）；
+      // 旧宿主没有 updateBundle 时才退回 installBundle。spec 不再被改写成 tarball URL——
+      // 那样会写死 registry.npmjs.org、绕过用户配置的镜像源，还会让 profile 依赖
+      // 脱离 registry 更新轨道（见审计报告 P0-1）。
       const kind = optionalText(payload.kind) === 'update' ? 'update' : 'install'
-      if (kind === 'update') spec = updateTarballSpec(spec, hit)
 
       const approvedBuilds = Array.isArray(payload.approvedBuilds)
         ? payload.approvedBuilds.filter((entry) => typeof entry === 'string' && entry !== '')

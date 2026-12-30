@@ -95,15 +95,15 @@ const slots = {
   inject(key, factory) { registrations.push({ key, register: factory }); factory() },
   register(options, component) { return ((slots.entries ??= []).push({ options, component }), () => {}) },
 }
-let disposer = null
+const disposers = []
 const ctx = {
   get: (name) => (name === 'slots' ? slots : undefined),
-  effect: (fn) => { disposer = fn(); return () => {} },
+  effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => {} },
   on: () => {},
   slots,
 }
 exportsObject.apply(ctx)
-assert.equal(typeof disposer, 'function', 'apply 应当用 ctx.effect 注册观察器的断开')
+assert.ok(disposers.length > 0, 'apply 应当用 ctx.effect 注册观察器的断开')
 const observer = dom.observers[dom.observers.length - 1]
 assert.ok(observer, 'apply 应当安装 head 观察器')
 
@@ -119,7 +119,7 @@ assert.ok(mainEntry, '应注册 main 面板')
 dom.document.head.removeChild(dom.head.children[0])
 mainEntry.component({}) // 渲染一次：应把样式补回来
 assert.equal(dom.head.children.filter((n) => n.id === 'deepseek-harness-market-style').length, 1, '渲染路径应当把样式补回来')
-disposer()
+for (const dispose of disposers) dispose()
 assert.equal(observer.disconnected, true, 'dispose 后观察器必须断开')
 
 console.log('样式生命周期回归：5/5 通过')

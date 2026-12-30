@@ -30,7 +30,8 @@
     "./locale/*.json": "./locale/*.json"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.0.0",
+    "dsh": ">=0.4.0-0 <0.5.0-0"
   },
   "dsh": {
     "bundle": {
@@ -53,5 +54,8 @@
     "locale",
     "docs/DETAIL.md",
     "docs/DETAIL.zh.md"
-  ]
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.0 <5"
+  }
 }

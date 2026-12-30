@@ -8,7 +8,7 @@
   <a href="https://github.com/Winnie-0721/dsh-plugin-market/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/Winnie-0721/dsh-plugin-market" /></a>
   <a href="https://github.com/Winnie-0721/dsh-plugin-market/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Winnie-0721/dsh-plugin-market" /></a>
   <a href="https://github.com/Winnie-0721/dsh-plugin-market/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.2.0-rc.2" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue" /></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.4.x" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue" /></a>
 </p>
 
 <p align="center"><strong>装进 DeepSeek Harness 里的插件市场。</strong></p>
@@ -71,7 +71,7 @@ dsh plugin --profile web add deepseek-harness-market
 
 5. 也可以直接装 [GitHub Release](https://github.com/Winnie-0721/dsh-plugin-market/releases/latest) 附件——每个 Release 页面都给一条可复制的命令。
 
-> 兼容 DSH **0.2.0-rc.2**；npm 包与 GitHub Release 同步发版，版本规则与发布流程见 [docs/RELEASING.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/RELEASING.md)。
+> 兼容 DSH **0.4.x**；npm 走暂存发布（需人工批准才公开），GitHub Release 可先于 npm 出现，版本规则与发布流程见 [docs/RELEASING.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/RELEASING.md)。
 > 还没有 DSH？`npx @deepseek-ai/dsh web` 起一个本地实例。
 
 **该不该重启、怎么重启**（面板上说的也是这一套，不糊弄）：
@@ -87,7 +87,7 @@ dsh plugin --profile web add deepseek-harness-market
 
 - **host 半（仓库进程）**：只 named-export `name` / `inject` / `apply` 的 Cordis function plugin；`ctx.webServer` 注册一条 prefix 路由，`ctx.get('pluginManager')` 可选桥接安装能力。目录抓取、缓存、重试、校验、自更新下载都在这里——**浏览器不碰网络与文件系统**。
 - **client 半（浏览器）**：`lib/client.js` 单文件 bundle，经 `window.__ModuleLoader__.load({ id, factory })` 注册，除 `require("react")` 外零依赖。
-- **席位与声明**：入口注册官方 `sidebar.footer.action`，面板注册 `main` 的 `plugin-market` 键，导航走 `ctx.layout.selectPanel`；`package.json` 声明 `dsh.bundle.patch`（bundle 补丁层）与 `dsh.client`（`platform: web` + `./client` 导出）。
+- **席位与声明**：入口注册官方 `sidebar.panellist`（排在已有面板之后、紧邻「更多」之上），面板注册 `main` 的 `plugin-market` 键，导航走 `ctx.layout.selectPanel`；`package.json` 声明 `dsh.bundle.patch`（bundle 补丁层）与 `dsh.client`（`platform: web` + `./client` 导出）。
 - **接口是冻结的**：host ↔ client 的端点、响应与错误码以 [docs/API-CONTRACT.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md) 为准，改契约先改文档与回归测试；与官方规范的逐条对照见 [docs/PLUGIN-MARKET.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/PLUGIN-MARKET.md)。
 
 ## 数据来源
@@ -130,7 +130,7 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-门禁**自动发现** `verify/*.test.mjs`（当前 **20 套**：文案键、状态机、安装 spec、自更新通道、
+门禁**自动发现** `verify/*.test.mjs`（当前 **44 套**：文案键、状态机、安装 spec、自更新通道、
 来源判定、发布工作流回归……），逐套跑。其中
 [`release-workflow.test.mjs`](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/verify/release-workflow.test.mjs) 有一条**反向断言**：
 `pack-release.yml` 里不得出现 `npm stage publish`——把发布步骤再写一遍正是**吃过两次**的那个 bug

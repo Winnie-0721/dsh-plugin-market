@@ -458,7 +458,7 @@ await check('runInstallJob 的成败判据：failed/unknown 不算，applied/res
   // 这条按源码形状钉住 index.js 的判据（它与 install-jobs 的 payloadReallyApplied 必须同源）。
   const fs = await import('node:fs')
   const host = fs.readFileSync('plugin-market/lib/index.js', 'utf8')
-  assert.match(host, /const appliedOk = application === 'applied' \|\| application === 'restart-required' \|\| hotOk/,
+  assert.match(host, /const appliedOk = !rollbackFailed && \(application === 'applied' \|\| application === 'restart-required' \|\| hotOk\)/,
     'runInstallJob 必须按 application 判成败，而不是无条件 ok:true')
   assert.match(host, /if \(!pendingBuilds && !appliedOk\) \{/, '不生效时必须走失败分支')
   assert.match(host, /ok: false,\n        payload: result,/, '失败分支要带 payload（客户端靠它渲染详细原因）')

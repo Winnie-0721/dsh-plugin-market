@@ -136,7 +136,9 @@ export function createInstallJobQueue(options = {}) {
       // 收尾逻辑要靠它判断「是带批准重提的还是首次提交」（见 handleInstallResult）。
       approvedBuilds: job.approvedBuilds,
       // 结果：完成后才有。`payload` 就是原来 /install 的响应体，客户端照旧渲染。
-      result: job.state === 'succeeded' ? job.payload : null,
+      // N4：成功和失败都保留 result（失败时客户端要读 payload.error / pendingBuilds），
+      // 与同步 sendChangeResult 的响应对齐。
+      result: job.state === 'succeeded' || (job.payload && job.payload.updated === false) ? job.payload : null,
       error: job.error
     }
   }
@@ -171,7 +173,12 @@ export function createInstallJobQueue(options = {}) {
         spec: job.spec,
         kind: job.kind,
         requestId: job.requestId,
-        approvedBuilds: job.approvedBuilds
+        approvedBuilds: job.approvedBuilds,
+        // N2：这两个字段决定 runInstallJob 是否能走官方 updateBundle（officialUpdateTarget
+        // 读 job.npm / job.expectedVersion），以及异步路径的版本回读对账。丢一个就退回旧路。
+        npm: job.npm,
+        expectedVersion: job.expectedVersion,
+        cancelRequested: job.cancelRequested
       })
       // runJob 的返回值有两种形状：`{ ok, payload }`（正常，payload 是原 /install 响应）
       // 或直接抛错。取消由 runJob 自己通过 outcome.state 报（它最清楚宿主回了什么）。
@@ -179,12 +186,26 @@ export function createInstallJobQueue(options = {}) {
         job.state = 'cancelled'
         job.payload = outcome.payload ?? null
       } else if (outcome !== null && typeof outcome === 'object' && outcome.ok === true) {
-        job.state = 'succeeded'
         job.payload = outcome.payload ?? null
+        // N3：官方回装旧版成功时 payload 可能带 application='applied' + error，
+        // payloadReallyApplied 只拦「真回滚」这一种，避免误伤既有队列语义（runJob.ok
+        // 表示跑完了，payload 层的已装判断由 alreadyDone 第二道承担）。
+        const rolledBack = job.payload && job.payload.updated === false && job.payload.restored === true
+        if (rolledBack) {
+          job.state = 'failed'
+          job.error = outcome.error ?? '更新未生效，已自动回装旧版本。'
+        } else {
+          job.state = 'succeeded'
+        }
       } else {
         job.state = 'failed'
         job.payload = outcome?.payload ?? null
-        job.error = outcome?.error ?? '安装没有完成'
+        // 优先结构化错误对象（供客户端显示 code/hint），没有才退字符串。
+        job.error = outcome?.error ?? (job.payload?.error ?? '安装没有完成')
+      }
+      // 清掉被回滚伪装的 payload.application，避免 publicView 把失败结果说成已应用。
+      if (job.state === 'failed' && job.payload && job.payload.updated === false) {
+        job.payload = { ...job.payload, application: 'failed', changed: false }
       }
     } catch (error) {
       job.state = 'failed'
@@ -271,6 +292,10 @@ export function createInstallJobQueue(options = {}) {
       label: input.label ?? input.name ?? key,
       spec: input.spec ?? null,
       kind: input.kind === 'update' ? 'update' : 'install',
+      // N2：npm 名与目录版本只在作业内部使用，不放进 publicView；缺了它们
+      // officialUpdateTarget 永远返回 null，异步更新会退回 installBundle。
+      npm: typeof input.npm === 'string' && input.npm !== '' ? input.npm : undefined,
+      expectedVersion: typeof input.expectedVersion === 'string' && input.expectedVersion !== '' ? input.expectedVersion : undefined,
       requestId: typeof input.requestId === 'string' && input.requestId !== '' ? input.requestId : randomUUID(),
       approvedBuilds: Array.isArray(input.approvedBuilds) ? input.approvedBuilds.filter((x) => typeof x === 'string' && x !== '') : [],
       state: 'queued',

@@ -336,12 +336,13 @@ export function cleanHotDir(profileDir, options = {}) {
   } catch {
     return 0
   }
-  const pid = Number.isInteger(options.pid) ? options.pid : process.pid
   let removed = 0
   for (const name of entries) {
-    // 只清自己进程写出的文件（hot-<pid>-<seq>.yml）；别的进程/别的插件的文件一个都不动。
+    // N8：启动清理时清空本插件专属目录里所有 hot-<pid>-<seq>.yml（含旧 PID），
+    // 否则每次 DSH 重启 PID 变化都会留下一批永不清理的 yml。
+    // 目录本身是本插件独占的（.deepseek-harness-market），不碰参考项目 dshmarket
+    // 的 .dsh-market，也不碰 state.json 等其它文件。
     if (!HOT_FILE_PATTERN.test(name)) continue
-    if (!name.startsWith(`hot-${pid}-`)) continue
     try {
       rmSync(join(dir, name), { force: true })
       removed += 1
@@ -511,6 +512,20 @@ export async function hotUnmount(packageName, deps = {}) {
 }
 
 /** 只给测试用：清空进程内的热挂载表与 shim 名集。 */
+/**
+ * 停用/热替换市场插件时统一卸载所有由它代挂的子树（N8）。
+ * 这些子树是 ctx.plugin(HotTree) 挂出来的，不会随市场 fiber 自动级联清理。
+ */
+export async function disposeAllHotMounts(deps = {}) {
+  const names = [...hotHandles.keys()]
+  let ok = true
+  for (const name of names) {
+    const unmounted = await hotUnmount(name, deps)
+    if (unmounted !== true) ok = false
+  }
+  return ok
+}
+
 export function resetHotStateForTests() {
   hotHandles.clear()
   shimNames.clear()

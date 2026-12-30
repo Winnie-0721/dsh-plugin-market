@@ -245,20 +245,19 @@ await check('entryArtifactExists：exports 条件对象 / main / index.js 三种
   }
 })
 
-await check('cleanHotDir：只删本进程的 hot-<pid>-N.yml，别的东西（包括别的进程）一个都不动', () => {
+await check('cleanHotDir：清空本插件专属目录里的所有 hot-<pid>-N.yml（含旧 PID），其它文件不动', () => {
   const profile = makeProfile()
   try {
     const dir = join(profile, HOT_DIR)
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, `hot-${process.pid}-1.yml`), 'x')
     writeFileSync(join(dir, `hot-${process.pid}-99.yml`), 'x')
-    writeFileSync(join(dir, 'hot-1.yml'), 'other tool seed')
     writeFileSync(join(dir, `hot-${process.pid + 1}-1.yml`), 'other process seed')
     writeFileSync(join(dir, 'state.json'), '{"disabled":[]}')
     writeFileSync(join(dir, 'notes.txt'), 'keep me')
     const removed = cleanHotDir(profile)
-    assert.equal(removed, 2)
-    assert.deepEqual(readdirSync(dir).sort(), ['hot-1.yml', `hot-${process.pid + 1}-1.yml`, 'notes.txt', 'state.json'])
+    assert.equal(removed, 3, '旧 PID 的 yml 也必须清掉，否则每次重启都累积')
+    assert.deepEqual(readdirSync(dir).sort(), ['notes.txt', 'state.json'])
   } finally {
     rmSync(profile, { recursive: true, force: true })
   }

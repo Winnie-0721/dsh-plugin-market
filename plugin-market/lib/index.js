@@ -37,7 +37,7 @@ import {
 import { createSelfUpdater } from './self-update.js'
 import { RESTART_EXIT_DELAY_MS, spawnRestartHelper } from './restart.js'
 import { restartDecision, restartReachableFrom, trustedRestartRequest } from './restart-policy.js'
-import { cleanHotDir, hotMount, hotUnmount, isHotMounted, listHotMounts } from './hot-mount.js'
+import { cleanHotDir, disposeAllHotMounts, hotMount, hotUnmount, isHotMounted, listHotMounts } from './hot-mount.js'
 import { createInstallJobQueue } from './install-jobs.js'
 
 const PLUGIN_NAME = 'deepseek-harness-market'
@@ -74,7 +74,8 @@ const MANAGEMENT_MESSAGE = new Map(Object.entries({
   'bundle-in-use': '这个包正在被使用。',
   'stale-approval': '构建脚本的批准已经过期。',
   'incompatible-version': '这个版本与当前 DSH 不兼容。',
-  'operation-error': '宿主执行这个操作时报错。'
+  'operation-error': '宿主执行这个操作时报错。',
+  'unexpected-package': '实际安装出的包名或版本与目标不一致，已停止应用。'
 }))
 
 /**
@@ -103,7 +104,8 @@ const MANAGEMENT_HINT = new Map(Object.entries({
   'bundle-in-use': '关掉占用它的会话或进程，再重试。',
   'stale-approval': '重新点一次安装；市场里的批准确认条会重新出现，再点「允许并安装」即可。',
   'incompatible-version': '换一个与当前 DSH 兼容的版本。',
-  'operation-error': '看宿主日志里的 pnpm 输出，修好原因后重试。'
+  'operation-error': '看宿主日志里的 pnpm 输出，修好原因后重试。',
+  'unexpected-package': '检查当前配置的 registry 镜像是否返回了错误的包，或换回官方源重试。'
 }))
 
 function optionalText(value) {
@@ -263,6 +265,13 @@ function projectBundle(raw) {
     removable: bundle.removable === true,
     official: name.startsWith('@deepseek-ai/'),
     market: name === PLUGIN_NAME,
+    // N6：原样透传官方字段——决定是否允许更新、能否升级、以及来源类型。
+    // 之前 official 靠 @deepseek-ai/ 前缀猜，update/source/availability 全丢，
+    // 导致不可更新的包也亮出「更新到 x.y.z」。
+    official: bundle.official === true,
+    update: optionalText(bundle.update),
+    source: optionalText(bundle.source),
+    availability: optionalText(bundle.availability),
     readOnlyReason: optionalText(bundle.readOnlyReason),
     error:
       bundle.error !== null && typeof bundle.error === 'object'
@@ -695,7 +704,12 @@ export function sendChangeResult(res, result, stage, activation, hot) {
     enabled: value.enabled === undefined ? null : value.enabled === true,
     error,
     warnings: warningsOf(value),
-    pendingBuilds: pending
+    pendingBuilds: pending,
+    // N3：把官方更新回装的事实透传给客户端，让界面能区分「普通失败」与「失败但已回装旧版」。
+    ...(value.updated === false ? { updated: false } : {}),
+    ...(value.restored === true ? { restored: true } : {}),
+    ...(value.restoreFailed === true ? { restoreFailed: true } : {}),
+    ...(typeof value.restoreApplication === 'string' ? { restoreApplication: value.restoreApplication } : {})
   }
   // 激活状态是可选的：读不回列表时给 `unknown`（带 reasons），**不给 null 也不给 live**——
   // null 会让客户端以为「这条不用谈激活」，live 就成了无凭据的保证。
@@ -778,8 +792,9 @@ function officialUpdateTarget(job) {
  * 把 official updateBundle 的 { from, to, step, result, restore } 投影成 ChangeResult 形状。
  *
  * 官方更新失败时会把**旧版本回装结果放在 `restore`**（`result` 仍是失败的那次安装）。
- * 只有「更新失败但旧版本已回来」时 `restore` 才代表最终状态：把它投影出来，并保留
- * 原失败原因，让人看到「升级没成、旧版本已恢复」。
+ * 回装成功**不是更新成功**（N3）：顶层 application 必须保持失败，`restored` 只说明
+ * 「旧版本已经回来了」，让界面能提示「升级未生效，已回装到旧版本」。
+ * 回装也失败时另设 `restoreFailed: true` —— 此时旧版本已被移除且未恢复，必须醒目告知。
  */
 function updateResultShape(value) {
   const outer = value !== null && typeof value === 'object' ? value : {}
@@ -787,15 +802,26 @@ function updateResultShape(value) {
   const restore = outer.restore !== null && typeof outer.restore === 'object' ? outer.restore : null
   const failed = result !== null && typeof result === 'object'
     && (result.application === 'failed' || result.application === 'cancelled' || result.error !== undefined)
-  const inner = failed && restore !== null ? restore : result
-  const shape = inner !== null && typeof inner === 'object' ? { ...inner } : {}
-  if (failed && restore !== null) {
-    shape.updated = false
-    shape.restored = restore.application === 'applied' || restore.application === 'restart-required'
-    if (result.error !== undefined) shape.error = result.error
+  // 没有失败：普通成功/失败结果直接投影；stage/target 兜底来自外壳。
+  if (!failed) {
+    const shape = result !== null && typeof result === 'object' ? { ...result } : {}
+    if (shape.stage === undefined && typeof outer.step === 'string') shape.stage = outer.step
+    if (shape.target === undefined) shape.target = typeof outer.to === 'string' ? outer.to : (typeof outer.from === 'string' ? outer.from : undefined)
+    return shape
   }
-  if (shape.stage === undefined && typeof outer.step === 'string') shape.stage = outer.step
-  if (shape.target === undefined) shape.target = typeof outer.to === 'string' ? outer.to : (typeof outer.from === 'string' ? outer.from : undefined)
+  const restoreOk = restore !== null && (restore.application === 'applied' || restore.application === 'restart-required')
+  const shape = {
+    application: 'failed',
+    changed: restoreOk || result.changed === true,
+    stage: typeof result.stage === 'string' ? result.stage : (typeof outer.step === 'string' ? outer.step : 'install'),
+    target: result.target ?? outer.to ?? null,
+    updated: false,
+    restored: restoreOk,
+    ...(restore !== null ? { restoreApplication: typeof restore.application === 'string' ? restore.application : 'failed' } : {}),
+    ...(restore !== null && !restoreOk ? { restoreFailed: true } : {}),
+    error: result.error ?? { code: 'operation-error', diagnostic: '更新未生效，已执行回装' },
+    ...(Array.isArray(result.pendingBuilds) ? { pendingBuilds: result.pendingBuilds } : {})
+  }
   return shape
 }
 
@@ -1036,6 +1062,9 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       // 只在真挂上时改；attempted 但失败的不动——回读说什么就是什么。
       mergeHotIntoActivation(activation, hot)
     }
+    // N4：异步路径也要记待重启（否则刷新页面后 /status 的 pendingRestart 是空的）。
+    // 和 sendChangeResult 同一条规则：热挂载成功时不记账。
+    if (hot?.ok !== true) noteRestartFromResult(result, result.target ?? job.label)
 
     // **作业成败按宿主的应用结果定，不按「调用没抛错」定**（v1.4.1 修的 bug）。
     //
@@ -1052,7 +1081,10 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
     const pendingBuilds = Array.isArray(shape.pendingBuilds) && shape.pendingBuilds.length > 0
     const application = optionalText(shape.application) ?? 'failed'
     const hotOk = hot?.ok === true
-    const appliedOk = application === 'applied' || application === 'restart-required' || hotOk
+    // N3：官方更新失败但回装旧版成功时，updateResultShape 给的 application 是 'failed'、
+    // restored=true。绝不能把它记成成功（否则队列标记 succeeded、alreadyDone 吞掉重试）。
+    const rollbackFailed = shape.updated === false && (shape.restored === true || shape.restoreFailed === true)
+    const appliedOk = !rollbackFailed && (application === 'applied' || application === 'restart-required' || hotOk)
     if (!pendingBuilds && !appliedOk) {
       return {
         ok: false,
@@ -1060,7 +1092,11 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
         activation,
         hot,
         // 给作业层与客户端一句**照做得到**的原因；详细诊断仍在 payload.error 里。
-        error: shortInstallError(result) || `宿主报告安装没有生效（application=${application}）`
+        error: shortInstallError(result) || (rollbackFailed
+          ? (shape.restoreFailed === true
+            ? '更新未生效，且旧版本自动恢复失败；请在终端执行 dsh plugin add <name>@<旧版本>。'
+            : '更新未生效，已自动回装旧版本。')
+          : `宿主报告安装没有生效（application=${application}）`)
       }
     }
     return { ok: true, payload: result, activation, hot }
@@ -1748,9 +1784,11 @@ export function apply(ctx, config) {
   })
 
   // 卸载时必须撤掉路由：同一条 prefix 在下一次 apply 时重复注册会直接 throw。
+  // N8：同时卸载市场代挂的所有热挂载子树，避免市场停用后留下孤儿子树。
+  const disposeHotMounts = () => { void disposeAllHotMounts() }
   if (typeof ctx.effect === 'function') {
-    ctx.effect(() => () => disposeRoute(), `${PLUGIN_NAME}: prefix route`)
+    ctx.effect(() => () => { disposeRoute(); disposeHotMounts() }, `${PLUGIN_NAME}: prefix route`)
   } else if (typeof ctx.on === 'function') {
-    ctx.on('dispose', () => disposeRoute())
+    ctx.on('dispose', () => { disposeRoute(); disposeHotMounts() })
   }
 }

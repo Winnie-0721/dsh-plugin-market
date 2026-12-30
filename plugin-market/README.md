@@ -8,7 +8,7 @@
   <a href="https://github.com/Winnie-0721/dsh-plugin-market/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/Winnie-0721/dsh-plugin-market" /></a>
   <a href="https://github.com/Winnie-0721/dsh-plugin-market/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Winnie-0721/dsh-plugin-market" /></a>
   <a href="https://github.com/Winnie-0721/dsh-plugin-market/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.2.0-rc.2" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue" /></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.4.x" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue" /></a>
 </p>
 
 <p align="center"><strong>A plugin market that lives inside DeepSeek Harness.</strong></p>
@@ -72,7 +72,7 @@ dsh plugin --profile web add deepseek-harness-market
 
 5. You can also install straight from the [GitHub Release](https://github.com/Winnie-0721/dsh-plugin-market/releases/latest) assets — every release page lists one copy-paste command.
 
-> Compatible with DSH **0.2.0-rc.2**; the npm package and the GitHub Release are published together; versioning rules and the release process live in [docs/RELEASING.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/RELEASING.md).
+> Compatible with DSH **0.4.x**; npm uses staged publishing (manual approval required), so a GitHub Release may appear before the npm version is public; versioning rules and the release process live in [docs/RELEASING.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/RELEASING.md).
 > No DSH yet? `npx @deepseek-ai/dsh web` starts a local instance.
 
 **Which restart applies to you** (the honest version — the panel tells you the same thing):
@@ -88,7 +88,7 @@ One npm package carries both halves, installed into the host per the official pl
 
 - **Host half (repo process)**: a Cordis function plugin that only named-exports `name` / `inject` / `apply`; `ctx.webServer` registers a single prefix route, and `ctx.get('pluginManager')` optionally bridges install capabilities. Catalog fetching, caching, retries, verification and self-update downloads all happen here — **the browser never touches the network or the filesystem**.
 - **Client half (browser)**: `lib/client.js`, a single-file bundle registered through `window.__ModuleLoader__.load({ id, factory })`, with zero dependencies beyond `require("react")`.
-- **Seats and declarations**: the entry registers the official `sidebar.footer.action`, the panel registers the `plugin-market` key on `main`, navigation goes through `ctx.layout.selectPanel`; `package.json` declares `dsh.bundle.patch` (the bundle patch layer) and `dsh.client` (`platform: web` plus the `./client` export).
+- **Seats and declarations**: the entry registers the official `sidebar.panellist`（排在已有面板之后、紧邻「更多」之上）, the panel registers the `plugin-market` key on `main`, navigation goes through `ctx.layout.selectPanel`; `package.json` declares `dsh.bundle.patch` (the bundle patch layer) and `dsh.client` (`platform: web` plus the `./client` export).
 - **The contract is frozen**: host ↔ client endpoints, responses and error codes are governed by [docs/API-CONTRACT.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md) — update the docs and regression tests before changing the contract; the line-by-line comparison against the official spec is in [docs/PLUGIN-MARKET.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/PLUGIN-MARKET.md).
 
 ## Data sources

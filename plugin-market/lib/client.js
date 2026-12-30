@@ -157,6 +157,8 @@ window.__ModuleLoader__.load({
         "pending.approve": "允许并安装",
         "pending.cancel": "取消安装",
         "notice.installApplied": "已安装 {name}",
+        "notice.updateRestored": "{name} 更新未生效，已自动回装旧版本。",
+        "notice.updateRestoreFailed": "{name} 更新未生效，且旧版本自动恢复失败；请在终端执行 dsh plugin add <name>@<旧版本>。",
         "notice.installRestart": "已安装 {name}，重启 DSH 后生效",
         "notice.installOverridden": "已安装 {name}，但 profile 配置的覆盖层优先",
         "notice.installCancelled": "{name} 的安装已取消",
@@ -550,6 +552,8 @@ window.__ModuleLoader__.load({
         "pending.approve": "Allow and install",
         "pending.cancel": "Cancel install",
         "notice.installApplied": "Installed {name}",
+        "notice.updateRestored": "Update to {name} failed; the previous version was restored.",
+        "notice.updateRestoreFailed": "Update to {name} failed and restoring the previous version also failed; run dsh plugin add <name>@<old-version> in a terminal.",
         "notice.installRestart": "Installed {name}; restart DSH to apply",
         "notice.installOverridden": "Installed {name}, but a profile override takes precedence",
         "notice.installCancelled": "The install of {name} was cancelled",
@@ -3920,7 +3924,12 @@ function errorCopy(error) {
       var hotMounted = payload && payload.hotMounted === true;
       var hotFailed = payload && payload.hotMounted === false;
       var base;
-      if (hotMounted && changed !== false) {
+      // N3：官方更新失败后回装旧版成功，绝不能渲染成「已安装/成功」。
+      if (payload && payload.restoreFailed === true) {
+        base = { kind: "error", applied: false, text: t("notice.updateRestoreFailed", { name: name }) };
+      } else if (payload && payload.updated === false && payload.restored === true) {
+        base = { kind: "error", applied: false, text: t("notice.updateRestored", { name: name }) };
+      } else if (hotMounted && changed !== false) {
         base = { kind: "success", applied: true, text: t("notice.installHotMounted", { name: name }) };
       } else if (hotFailed && changed !== false) {
         var reason = payload.hotMountReason ? String(payload.hotMountReason) : "";
@@ -4627,6 +4636,20 @@ function errorCopy(error) {
       var jobKeysRef = React.useRef({});
       // 当前这批安装的开始时刻：轮询间隔按「已经等了多久」调整（见 installPollDelay）。
       var installStartedAtRef = React.useRef(0);
+      /**
+       * 安装/更新作业的轮询间隔（N1 修复：函数此前只在注释里被承诺，从未定义）。
+       * 刚提交时 1s 一次；超过 15s 放宽到 2s；超过 1 分钟放宽到 3s。
+       * backoff=true 用于网络/宿主繁忙时退避（翻倍，封顶 8s）。
+       */
+      function installPollDelay(backoff, startedAtMs) {
+        var started = Number.isFinite(Number(startedAtMs)) && Number(startedAtMs) > 0
+          ? Number(startedAtMs)
+          : (typeof installStartedAtRef !== "undefined" && installStartedAtRef && installStartedAtRef.current
+            ? installStartedAtRef.current : Date.now());
+        var elapsed = Math.max(0, Date.now() - started);
+        var base = elapsed < 15000 ? 1000 : elapsed < 60000 ? 2000 : 3000;
+        return backoff ? Math.min(base * 2, 8000) : base;
+      }
       // 已经在本地挂上 awaitJob 的作业 id：刷新恢复时靠它跳过重复订阅。
       var installingJobsRef = React.useRef({});
       // 服务端作业队列的快照（用于顶部「正在装 N 个」）。轮询由 awaitJob 驱动，
@@ -5151,7 +5174,10 @@ function errorCopy(error) {
             if (found.state === "failed") {
               stop();
               clearJob("install:" + key);
-              var failText = (found.error && String(found.error)) || t("updates.failed", { name: label });
+            var failText = (found.result && found.result.error && (found.result.error.hint || found.result.error.message))
+              || (typeof found.error === "object" && found.error !== null && (found.error.hint || found.error.message))
+              || (found.error && String(found.error))
+              || t("updates.failed", { name: label });
               // 同上一条：**report 必须送达**（批量的 step() 靠它推进），UI 才看 mounted。
               if (mountedRef.current && !silent) setNotice({ kind: "error", text: failText });
               report({ ok: false, text: failText });
@@ -5170,13 +5196,18 @@ function errorCopy(error) {
               report({ ok: true, text: cancelText, cancelled: true });
               return;
             }
-            timer = setTimeout(poll, installPollDelay());
+            timer = setTimeout(poll, installPollDelay(false, installStartedAtRef.current));
           }).catch(function () {
             // 轮询失败不立刻判死：宿主可能在忙（安装期间事件循环被 pnpm 占着）。
             // 退避重试，直到作业出现终态或被显式 stop()——**不因组件卸载而放弃**，
             // 否则批量的推进链会在这里静默断掉（见 poll 顶部的长注释）。
             if (stopped) return;
-            timer = setTimeout(poll, installPollDelay(true));
+            try {
+              timer = setTimeout(poll, installPollDelay(true, installStartedAtRef.current));
+            } catch (scheduleError) {
+              // 连排程本身都抛了也不能让轮询悄悄死掉：固定 3s 兜底，宁可慢也不能失联。
+              timer = setTimeout(poll, 3000);
+            }
           });
         }
         poll();

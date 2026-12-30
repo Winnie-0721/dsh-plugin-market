@@ -436,19 +436,53 @@ function compareText(a, b) {
  * 实际几乎碰不到清空路径。**真到达上界时堆增长实测约 18MB**（不是「几 MB」——这是我
  * 最初写注释时的乐观估计，被独立审计量出来纠正了）；相对整份目录快照仍算小。
  */
-const FOLD_CACHE_CAP = 65536
-const foldCache = new Map()
-
+/**
+ * OPT-1（P0 性能）：旧的全局 foldCache 上限 65,536，真实 18,281 条目录的搜索字段
+ * 去重后有 ~104,736 个字符串，每搜一轮都会触顶 clear()，暖缓存永远不暖（实测
+ * 第 2–6 轮搜索仍要 135–155 ms CPU）。改为按 item 一次性预折叠：WeakMap 随 item
+ * 回收、不污染 JSON、不占用任何全局上限；查询词只分词一次，扫描过程零临时数组。
+ */
 function foldText(value) {
   if (typeof value !== 'string' || value === '') return ''
-  const hit = foldCache.get(value)
-  if (hit !== undefined) return hit
-  // NFKD 把 `é` 拆成 `e` + 组合符，再把组合符去掉：`José` 要能被 `jose` 搜到
-  //（真实目录里有 25 条描述带 Latin-1 重音）。
-  const folded = value.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase()
-  if (foldCache.size >= FOLD_CACHE_CAP) foldCache.clear()
-  foldCache.set(value, folded)
-  return folded
+  // NFKD 把 `é` 拆成 `e` + 组合符，再把组合符去掉：`José` 要能被 `jose` 搜到。
+  return value.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase()
+}
+
+const searchFieldsCache = new WeakMap()
+
+function searchFieldsOf(item) {
+  const cached = searchFieldsCache.get(item)
+  if (cached !== undefined) return cached
+  const fields = [
+    item.id,
+    item.name,
+    item.owner,
+    item.npm,
+    item.description?.zh,
+    item.description?.en,
+    Array.isArray(item.capabilities) ? item.capabilities.join(' ') : ''
+  ]
+    .map(foldText)
+    .filter((value) => value !== '')
+  const entry = { fields, url: foldText(item.url) }
+  searchFieldsCache.set(item, entry)
+  return entry
+}
+
+function matchesTokens(item, tokens) {
+  const { fields, url } = searchFieldsOf(item)
+  if (fields.length === 0 && url === '') return false
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]
+    let hit = false
+    for (let j = 0; j < fields.length; j += 1) {
+      if (fields[j].includes(token)) { hit = true; break }
+    }
+    // 仓库地址只在「这个词看起来是个地址/路径」时才参与匹配（保持原语义）。
+    if (!hit && url !== '' && /[/.]/.test(token) && url.includes(token)) hit = true
+    if (!hit) return false
+  }
+  return true
 }
 
 /**
@@ -463,37 +497,12 @@ function foldText(value) {
  * 「搜 `github` 出全量」的噪音主要来自描述里写了 github，不是 url——两者都不能靠删字段解决，
  * 靠的是**分词 + 逐字段**：搜完整地址能精确命中，搜单个通用词仍会有较多结果（这是搜索的本来语义）。
  */
-function matchesQuery(item, query) {
-  const tokens = String(query).split(/\s+/).filter((token) => token !== '')
-  if (tokens.length === 0) return true
-  const fields = [
-    item.id,
-    item.name,
-    item.owner,
-    item.npm,
-    item.description?.zh,
-    item.description?.en,
-    Array.isArray(item.capabilities) ? item.capabilities.join(' ') : ''
-  ]
-    .map(foldText)
-    .filter((value) => value !== '')
-  const url = foldText(item.url)
-  if (fields.length === 0 && url === '') return false
-  // 每个词都要落在某个字段里（同一字段内即可，不跨字段拼）。
-  return tokens.every((token) => {
-    if (fields.some((field) => field.includes(token))) return true
-    // 仓库地址只在「这个词看起来是个地址/路径」时才参与匹配：用户粘贴
-    // `https://github.com/owner/repo` 或 `github.com/owner/repo` 能精确命中；
-    // 而搜 `github` 这种通用词不会因为每条都有 github 地址就返回全量。
-    return url !== '' && /[/.]/.test(token) && url.includes(token)
-  })
-}
-
 /** 契约 §2.2 的 query/category/installed/updates 过滤。 */
 export function filterPlugins(plugins, options = {}) {
   const list = Array.isArray(plugins) ? plugins : []
   // 与 matchesQuery 用同一套归一化（小写 + 去变音符号），否则 `José` 搜 `jose` 会先在这里落空。
   const query = foldText(typeof options.query === 'string' ? options.query.trim() : '')
+  const tokens = query === '' ? [] : query.split(/\s+/).filter((token) => token !== '')
   const category =
     typeof options.category === 'string' && options.category !== '' && options.category !== 'all'
       ? options.category
@@ -503,7 +512,7 @@ export function filterPlugins(plugins, options = {}) {
     if (category !== null && item.category !== category) return false
     if (options.installedOnly === true && item.installed !== true) return false
     if (options.updatesOnly === true && item.updateAvailable !== true) return false
-    if (query !== '' && !matchesQuery(item, query)) return false
+    if (tokens.length > 0 && !matchesTokens(item, tokens)) return false
     return true
   })
 }
@@ -823,6 +832,8 @@ function matchBundle(index, bundle) {
  */
 let indexMemoKey = null
 let indexMemoValue = null
+let joinedMemoKey = null
+let joinedMemoValue = null
 
 function matchIndexFor(plugins) {
   if (indexMemoKey === plugins && indexMemoValue !== null) return indexMemoValue
@@ -838,6 +849,11 @@ function matchIndexFor(plugins) {
  */
 export function joinInstalled(plugins, bundles) {
   const list = Array.isArray(plugins) ? plugins : []
+  // OPT-1：相同 (plugins, bundles) 引用直接复用了上一次的 joined 数组，
+  // 保证条目对象身份稳定，WeakMap 预折叠字段才能跨请求命中。
+  if (joinedMemoKey !== null && joinedMemoKey.plugins === list && joinedMemoKey.bundles === bundles && joinedMemoValue !== null) {
+    return joinedMemoValue
+  }
   const index = matchIndexFor(list)
   const matched = new Map()
   for (const bundle of Array.isArray(bundles) ? bundles : []) {
@@ -846,10 +862,10 @@ export function joinInstalled(plugins, bundles) {
       if (!matched.has(item)) matched.set(item, bundle)
     }
   }
-  return list.map((item) => {
+  const joined = list.map((item) => {
     const bundle = matched.get(item)
     if (bundle === undefined) {
-      return { ...item, installed: false, installedVersion: null, enabled: null, updateAvailable: false }
+      return Object.assign(Object.create(null), item, { installed: false, installedVersion: null, enabled: null, updateAvailable: false })
     }
     const installedVersion = optionalText(bundle.version)
     return {
@@ -860,6 +876,9 @@ export function joinInstalled(plugins, bundles) {
       updateAvailable: isUpdateAvailable(installedVersion, item.version)
     }
   })
+  joinedMemoKey = { plugins: list, bundles }
+  joinedMemoValue = joined
+  return joined
 }
 
 /** 契约 §2.3：bundle 视角的 join，补 latest / updateAvailable / updateSpec。
@@ -898,7 +917,12 @@ export function joinBundles(bundles, plugins) {
     return {
       ...bundle,
       latest,
-      updateAvailable: isUpdateAvailable(bundle?.version, latest),
+      // N6：官方 bundle.update 决定这个包能否被 updateBundle 替换。
+      // 没有 update 字段（local/link/不可管理包）就不该亮「更新到 x.y.z」；
+      // 旧宿主没提供该字段时退回原来的版本比较，避免界面回归。
+      updateAvailable: bundle?.update === undefined
+        ? isUpdateAvailable(bundle?.version, latest)
+        : (bundle.update === 'registry' || bundle.update === 'git') && isUpdateAvailable(bundle?.version, latest),
       updateSpec
     }
   })

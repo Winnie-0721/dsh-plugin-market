@@ -7,12 +7,12 @@
  */
 // OPT-5：样式表文本提到模块顶层，供官方 meta.stylesheets 托管（renderer 负责挂载与回收）。
 var STYLES = `
-.dshpm-entry { display:flex; align-items:center; gap:8px; margin:0 2px; min-height:36px; padding:7px 8px; box-sizing:border-box; border:none; border-radius:var(--dsw-radius-md,12px); background:transparent; color:var(--dsw-alias-label-primary,#0f1115); font:inherit; line-height:22px; text-align:left; cursor:pointer; flex:1 1 100%; min-width:0; }
-.dshpm-entry:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
-.dshpm-entry[data-active="true"] { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
-.dshpm-entry:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-entry:disabled { opacity:.55; cursor:not-allowed; }
-.dshpm-entry[data-wide="false"] { flex:none; width:36px; height:36px; min-height:36px; padding:0; justify-content:center; }
+
+
+
+
+
+
 /*
  * 侧栏图标格（v1.4.8：角标位置修正）
  *
@@ -44,8 +44,8 @@ var STYLES = `
   pointer-events:none;
 }
 .dshpm-panelBadge[data-compact="true"] { position:absolute; top:5px; right:5px; min-width:14px; height:14px; padding:0 3px; font-size:9px; }
-.dshpm-entryIcon { flex:none; display:inline-flex; align-items:center; justify-content:center; }
-.dshpm-entryLabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+
 .dshpm-root { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:16px clamp(16px,3vw,32px) 32px; color:var(--dsw-alias-label-primary,#0f1115); background:var(--dsw-alias-bg-base,#fff); }
 /* 面板根是「定高 + 可滚动」的 flex 列，直接子项默认 flex-shrink:1；而 flex 项一旦带非 visible 的
    overflow，它的**自动最小尺寸就变成 0**——于是全部溢出量都压到它身上，文字被裁成一条。真实截图
@@ -54,11 +54,11 @@ var STYLES = `
    （通知条已改成 position:fixed 的悬浮气泡，不再参与文档流，也就压不到它了；这条规则仍然管着
    横幅、页签、网格这些可能带 overflow 的区块。） */
 .dshpm-root > * { flex:0 0 auto; }
-.dshpm-header { display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap; }
-.dshpm-headerMain { flex:1 1 240px; min-width:0; }
-.dshpm-title { margin:0; font-size:1.1em; font-weight:600; }
-.dshpm-subtitle { margin-top:2px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-headerActions { display:flex; align-items:center; gap:8px; flex:none; }
+
+
+
+
+
 /* 页签栏高度是**固定**的：按钮统一 min-height/行高与内边距，带角标（可更新页）和不带角标的
    页签一样高——后续新增页面加角标、加图标都不会把这一行撑高，三个页面永远从同一处开始。 */
 .dshpm-tabs { display:flex; align-items:stretch; gap:4px; border-bottom:1px solid var(--dsw-alias-border-l1,#0000000a); }
@@ -83,7 +83,7 @@ var STYLES = `
 .dshpm-chip:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
 .dshpm-chip[data-active="true"] { border-color:var(--dsw-alias-brand-primary,#4176e6); color:var(--dsw-alias-brand-primary,#4176e6); }
 .dshpm-chip:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-summary { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
+
 .dshpm-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:12px; }
 .dshpm-card { display:flex; flex-direction:column; gap:8px; box-sizing:border-box; padding:14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
 .dshpm-cardHead { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; }
@@ -195,12 +195,12 @@ var STYLES = `
 .dshpm-btn:disabled { opacity:.5; cursor:not-allowed; }
 .dshpm-btn--primary { border-color:transparent; background:var(--dsw-alias-button-primary-fill,#0f1115); color:var(--dsw-alias-label-primary-foreground,#fff); }
 .dshpm-btn--primary:hover:not(:disabled) { background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-button-primary-dimmed,#43454a)); }
-.dshpm-btn--danger { border-color:var(--dsw-alias-state-error-primary,#ec1313); color:var(--dsw-alias-state-error-primary,#ec1313); background:transparent; }
+
 .dshpm-btn--quiet { border-color:transparent; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); }
 .dshpm-badge { border-radius:999px; padding:1px 7px; font-size:.71em; border:1px solid var(--dsw-alias-border-l1,#0000000a); color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-badge--success { color:var(--dsw-alias-state-success-primary,#22c55e); border-color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-badge--warn { color:var(--dsw-alias-state-warn-primary,#f59e0b); border-color:var(--dsw-alias-state-warn-primary,#f59e0b); }
-.dshpm-badge--error { color:var(--dsw-alias-state-error-primary,#ec1313); border-color:var(--dsw-alias-state-error-primary,#ec1313); }
+
+
+
 /* ── 回执气泡（Android toast 那种）：position:fixed 悬在视口**底部居中**，不占文档流——
    出现或消失都不推动布局，也不用滚动才看得见。旧版是页内提示条：挤在头部下面一格，
    还得靠根节点滚到那一页才看得见。kind 仍用 data-kind 表达，图标配色不变。 */
@@ -229,7 +229,7 @@ var STYLES = `
 .dshpm-modalCard { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:min(440px, 100%); max-height:calc(100vh - 40px); overflow:auto; padding:16px 18px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-panel,28px); background:var(--dsw-alias-bg-layer-2,#fff); box-shadow:var(--dsw-elevation-prominent,0 0 0 .5px #00000029, 0 3px 8px 0 #0000000a, 0 0 20px 0 #0000000d); font-size:.93em; }
 .dshpm-modalTitle { font-weight:600; font-size:1.02em; }
 .dshpm-modalBody { color:var(--dsw-alias-label-secondary,#61666b); line-height:1.55; overflow-wrap:anywhere; }
-.dshpm-modalNames { color:var(--dsw-alias-label-primary,#0f1115); font-weight:600; }
+
 .dshpm-modalActions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
 .dshpm-modalHint { font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); line-height:1.5; }
 .dshpm-modalState { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); }
@@ -266,7 +266,7 @@ var STYLES = `
 .dshpm-listSummary { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; min-width:0; }
 .dshpm-pager { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding-top:4px; }
 .dshpm-listFooter .dshpm-pager { padding-top:0; }
-.dshpm-installed { display:flex; flex-direction:column; gap:12px; }
+
 /* 页签内容的统一外壳（用户报「三个切换页面高度不对齐」）：三个页面共用同一套间距与起点，
    切页签时页面高度一致、内容从同一处开始，不再一跳一跳。
    页面级间距统一成一个单位 12px：外壳 gap、.dshpm-root 的 gap、各页内容容器的 gap 都是 12
@@ -276,15 +276,15 @@ var STYLES = `
    内容长时按内容高度、由面板根自己滚动。收缩权仍是 0，所以任何区块都不会被压扁（§12.12）。 */
 .dshpm-root > .dshpm-page { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; flex:1 0 auto; width:100%; }
 .dshpm-row { display:flex; flex-direction:column; gap:8px; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
-.dshpm-rowHead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.dshpm-rowMain { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1 1 220px; }
-.dshpm-rowName { font-weight:600; overflow-wrap:anywhere; }
-.dshpm-rowVersion { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-rowDesc { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; overflow-wrap:anywhere; }
+
+
+
+
+
 .dshpm-rowMeta { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
-.dshpm-rowError { color:var(--dsw-alias-state-error-primary,#ec1313); font-size:.86em; }
-.dshpm-rowActions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.dshpm-rowLayout { display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
+
+
+
 .dshpm-switch { position:relative; flex:none; width:34px; height:18px; padding:0; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:999px; background:var(--dsw-alias-state-idle-primary,#d4d4d4); cursor:pointer; }
 .dshpm-switch::after { content:""; position:absolute; top:1px; left:1px; width:14px; height:14px; border-radius:50%; background:#fff; transition:transform .16s ease; }
 .dshpm-switch[aria-checked="true"] { background:var(--dsw-alias-state-success-primary,#22c55e); }
@@ -293,11 +293,11 @@ var STYLES = `
 .dshpm-switch:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
 .dshpm-sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
 /* ── 头部两个按钮：更新插件（带计数角标）与市场自更新 ── */
-.dshpm-headerActions { flex-wrap:wrap; justify-content:flex-end; }
-.dshpm-btn--attention { border-color:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-state-warn-primary,#f59e0b); }
+
+
 .dshpm-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:2px; padding:0 4px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
-.dshpm-selfNote { display:flex; align-items:flex-start; gap:6px; margin-top:8px; padding:8px 10px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-left:3px solid var(--dsw-alias-brand-primary,#4176e6); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; line-height:1.55; }
-.dshpm-selfNote svg { flex:none; margin-top:2px; }
+
+
 
 /* ── 可更新插件面板：就地展开，不遮挡列表、不制造第二个滚动容器 ── */
 /* 可更新页是**整页页签**，不再是会折叠的抽屉：所以这里不写 max-height / overflow:hidden——
@@ -309,16 +309,16 @@ var STYLES = `
 .dshpm-updatesPage { padding:0; border:none; background:transparent; }
 .dshpm-drawerHead { display:flex; align-items:flex-start; gap:8px; }
 /* 可更新页页头右侧的两个按钮（检查更新状态机 / 插件市场更新），窄屏下换行到标题下面。 */
-.dshpm-updatesActions { flex:none; display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto; }
+
 .dshpm-drawerIcon { flex:none; display:inline-flex; margin-top:2px; color:var(--dsw-alias-brand-primary,#4176e6); }
 .dshpm-drawerHeading { flex:1 1 auto; min-width:0; }
 .dshpm-drawerTitle { font-weight:600; }
 .dshpm-drawerSubtitle { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-drawerHint { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
+
 .dshpm-drawerBody { display:flex; flex-direction:column; gap:8px; }
 .dshpm-drawerList { display:flex; flex-direction:column; gap:8px; }
 .dshpm-drawerLoading { display:flex; align-items:center; gap:6px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-.dshpm-drawerFoot { display:flex; gap:6px; justify-content:flex-end; }
+
 .dshpm-updateRow { display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-base,#fff); }
 .dshpm-updateMain { flex:1 1 240px; min-width:0; display:flex; flex-direction:column; gap:4px; }
 .dshpm-updateName { font-weight:600; overflow-wrap:anywhere; }
@@ -338,8 +338,8 @@ var STYLES = `
 .dshpm-updateRow[data-busy="true"] { border-color:var(--dsw-alias-brand-primary,#4176e6); }
 .dshpm-updateRow[data-done="true"] { border-color:var(--dsw-alias-state-success-primary,#22c55e); }
 .dshpm-updateRow--ghost { height:62px; border-style:dashed; background:linear-gradient(90deg,var(--dsw-alias-bg-skeleton,#0000000a),var(--dsw-alias-interactive-bg-hover,#2631480f),var(--dsw-alias-bg-skeleton,#0000000a)); background-size:200% 100%; animation:dshpm-shimmer .18s linear infinite; }
-.dshpm-entryBadge { flex:none; margin-left:auto; display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 5px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
-.dshpm-entry[data-wide="false"] .dshpm-entryBadge { position:absolute; top:3px; right:3px; margin:0; min-width:14px; height:14px; padding:0 3px; font-size:.71em; }
+
+
 
 /* ───────────────────────────── 动效 ─────────────────────────────
    三条原则，改这里之前先读：
@@ -347,15 +347,15 @@ var STYLES = `
    2. 只动 transform / opacity / max-height，不动宽高与位置，避免列表重排抖动；
    3. 升入类动画一律用 backwards 填充：用 forwards/both 会把 transform 钉在末帧，
       卡片 hover 的 translateY 与按钮 active 的缩放就再也生效不了。 */
-.dshpm-entry { position:relative; transition:background-color .18s ease, transform .16s ease; }
-.dshpm-entry:active:not(:disabled) { transform:scale(.98); }
-.dshpm-entry[data-active="true"] .dshpm-entryIcon { animation:dshpm-pop .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-entryBadge { animation:dshpm-pop .18s cubic-bezier(.4,0,.2,1) backwards, dshpm-breathe 2.6s ease-in-out 3; }
+
+
+
+
 .dshpm-btn { transition:background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .18s ease, transform .12s ease; }
 .dshpm-btn:hover:not(:disabled) { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); }
 .dshpm-btn:active:not(:disabled) { transform:scale(.975); }
 .dshpm-btn--primary:hover:not(:disabled) { box-shadow:none; }
-.dshpm-btn--pulse { animation:dshpm-glow 1.9s ease-in-out 2; }
+
 .dshpm-card { transition:transform .18s cubic-bezier(.4,0,.2,1), box-shadow .2s ease, border-color .18s ease; animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
 .dshpm-card:hover { transform:translateY(-2px); box-shadow:var(--dsw-shadow-lv2,0 4px 12px 0 #00000005, 0 2px 8px 0 #0000000a); border-color:var(--dsw-alias-border-l2,#0000001a); }
 .dshpm-row { transition:border-color .18s ease, box-shadow .2s ease; animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
@@ -394,9 +394,9 @@ var STYLES = `
 .dshpm-banner { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
 .dshpm-detail { animation:dshpm-expand .18s cubic-bezier(.4,0,.2,1) backwards; }
 .dshpm-empty { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-grid, .dshpm-installed, .dshpm-drawerList { animation:dshpm-fade .18s ease backwards; }
+.dshpm-grid, .dshpm-drawerList { animation:dshpm-fade .18s ease backwards; }
 .dshpm-badge { transition:color .18s ease, border-color .18s ease; }
-.dshpm-badge--warn { animation:dshpm-breathe 2.8s ease-in-out 2; }
+
 .dshpm-search { transition:border-color .18s ease, box-shadow .2s ease; }
 .dshpm-search:focus-within { box-shadow:var(--dsw-elevation-stroke,0 0 0 .5px #00000029); }
 .dshpm-select { transition:border-color .18s ease; }
@@ -408,17 +408,20 @@ var STYLES = `
 /* overflow 只为那条倒计时线服务（线贴底、要被圆角裁掉）。定位写在上面的基础规则里：fixed。
    注意别再给它写 position:relative——后面的规则会盖掉 fixed，气泡就掉回文档流里了。 */
 .dshpm-notice { overflow:hidden; }
-@keyframes dshpm-countdown { from { transform:scaleX(1); } to { transform:scaleX(0); } }
 @keyframes dshpm-shimmer { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
 @keyframes dshpm-spin { 0% { transform:rotate(0deg); } 100% { transform:rotate(360deg); } }
-@keyframes dshpm-slide { 0% { transform:translateX(-100%); } 100% { transform:translateX(300%); } }
 @keyframes dshpm-rise { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:none; } }
 @keyframes dshpm-fade { from { opacity:0; } to { opacity:1; } }
 @keyframes dshpm-expand { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
-@keyframes dshpm-slidein { from { opacity:0; transform:translateX(14px); } to { opacity:1; transform:none; } }
 @keyframes dshpm-pop { 0% { transform:scale(.82); } 60% { transform:scale(1.06); } 100% { transform:scale(1); } }
 @keyframes dshpm-breathe { 0%, 100% { opacity:1; } 50% { opacity:.62; } }
-@keyframes dshpm-glow { 0%, 100% { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); } 50% { box-shadow:var(--dsw-elevation-soft,0 0 0 .5px #00000029, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008); } }
+
+@media (prefers-reduced-motion: reduce) {
+  /* 动效是装饰：关掉之后每个元素都必须按最终位置、完全可见地渲染。 */
+  .dshpm-root *, .dshpm-root *::before, .dshpm-root *::after,
+  /* 弹窗不在 .dshpm-root 里（见 .dshpm-modalLayer 的注释），所以必须单独列出来。 */
+  .dshpm-modalLayer, .dshpm-modalLayer *, .dshpm-modalLayer *::before, .dshpm-modalLayer *::after { animation:none !important; transition:none !important; }
+}
 
 /* ── 回到顶部（右下角悬浮）────────────────────────────────────────────────
    用户要求：右下角悬浮、**不要影响可用的交互系统**。三条约束都落在这里：
@@ -433,6 +436,9 @@ var STYLES = `
 .dshpm-topBtn { width:38px; height:38px; padding:0; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:999px; background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-secondary,#61666b); box-shadow:var(--dsw-elevation-soft,0 0 0 .5px #00000029, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008); cursor:pointer; transition:background .16s ease, color .16s ease; }
 .dshpm-topBtn:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); color:var(--dsw-alias-label-primary,#0f1115); }
 .dshpm-topBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+
+
+
 
 /* ── 崩溃恢复卡 ──────────────────────────────────────────────────────────
    宿主自己的崩溃面（div[data-slot-error]）无文案无样式；这是我们的替代品，
@@ -463,14 +469,14 @@ var STYLES = `
   /* 弹窗**不在** .dshpm-root 里（见 .dshpm-modalLayer 的注释），所以必须单独列出来——
      漏掉它就会变成「关掉动效后弹窗还带着入场动画」，而 e2e 正好在 reduce 下量动画名。 */
   .dshpm-modalLayer, .dshpm-modalLayer *, .dshpm-modalLayer *::before, .dshpm-modalLayer *::after,
-  .dshpm-entry, .dshpm-entry * { animation:none !important; transition:none !important; }
+
 }
 .dshpm-root--embedded { height:auto; min-height:0; overflow:visible; padding:0; background:transparent; }
-.dshpm-embeddedBar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+
 .dshpm-embeddedMeta { font-size:.86em; color:var(--dsw-alias-label-tertiary); }
-.dshpm-subFilter { display:inline-flex; gap:6px; flex-wrap:wrap; margin-bottom:4px; }
-.dshpm-subFilterBtn { border:1px solid var(--dsw-alias-border-l2,#0000001a); background:transparent; color:var(--dsw-alias-label-secondary); border-radius:999px; padding:4px 12px; font-size:.86em; cursor:pointer; }
-.dshpm-subFilterBtn[data-active="true"] { background:var(--dsw-alias-interactive-bg-hover,#2631480f); color:var(--dsw-alias-label-primary); font-weight:600; border-color:var(--dsw-alias-label-primary); }
+
+
+
 .dshpm-addMenuItem { display:flex; flex-direction:column; gap:2px; width:100%; padding:10px 14px; text-align:left; border:none; background:transparent; color:var(--dsw-alias-label-primary); cursor:pointer; font:inherit; }
 .dshpm-addMenuItem:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
 .dshpm-addMenuTitle { font-weight:500; font-size:.93em; }
@@ -523,8 +529,6 @@ window.__ModuleLoader__.load({
         "market.version": "版本 {version}",
         "market.catalogMeta": "{count} 个插件 · 目录更新于 {updated}",
         "market.catalogMetaUnknown": "目录共 {count} 个插件",
-        "market.entry.aria": "打开插件市场",
-        "market.entry.disabled": "布局服务不可用，暂时无法打开市场",
         // 崩溃恢复卡（见 CrashBoundary 的注释：宿主兜底面是无文案无样式的空 div）。
         "crash.title": "插件市场渲染时出错了",
         "crash.hint": "这块界面在渲染时抛了异常，已被隔离，DSH 的其它部分不受影响。可以先重试；若重试无效，刷新页面即可恢复。",
@@ -542,14 +546,8 @@ window.__ModuleLoader__.load({
         "action.installed": "已安装",
         "action.update": "更新到 {version}",
         "action.updating": "更新中…",
-        "action.uninstall": "卸载",
-        "action.uninstalling": "卸载中…",
-        "action.confirmUninstall": "确认卸载",
-        "action.cancel": "取消",
         "action.details": "详情",
         "action.hideDetails": "收起",
-        "action.enable": "启用",
-        "action.disable": "停用",
         "action.working": "处理中…",
         "action.copy": "复制",
         "action.copied": "已复制",
@@ -586,36 +584,12 @@ window.__ModuleLoader__.load({
         "readonly.body": "宿主没有提供插件管理服务（pluginManager），因此只能浏览。请在桌面版 DSH 中使用本页，或在终端执行 dsh plugin 命令。",
         "status.error.title": "无法读取宿主状态",
         "status.error.body": "市场仍可浏览目录，但无法确认宿主是否支持安装。",
-        "installed.rows": "{count} 个装载行",
-        "installed.plugins": "运行中的插件条目",
-        "installed.noPlugins": "没有运行中的插件条目",
-        "installed.fiber": "状态：{phase}",
-        "installed.rowError": "宿主报告：{message}",
-        "installed.notRemovable": "这个包不允许卸载",
-        "installed.self": "市场不能卸载自己；请在终端执行 dsh plugin remove deepseek-harness-market",
-        "installed.detail": "展开详情",
-        "installed.more": "收起详情",
-        "badge.official": "官方",
-        "badge.market": "本插件",
-        "badge.disabled": "已停用",
         // v1.3.0：包级开关被隐藏时（宿主托管/不可操作），行内只报状态、不给控件。
         // 有「已停用」就得有「已启用」，否则启用态那半没有词可用。
-        "badge.enabled": "已启用",
         "badge.update": "有更新",
-        "badge.error": "装载失败",
-        "fiber.pending": "等待装载",
-        "fiber.loading": "装载中",
-        "fiber.active": "运行中",
-        "fiber.failed": "装载失败",
-        "fiber.unloading": "卸载中",
-        "fiber.unknown": "未知",
-        "readonlyReason.management-required": "由宿主基础设施管理，市场不能开关或卸载",
-        "readonlyReason.unaddressable": "宿主无法定位这个包，市场不能操作它",
         // 宿主的 READ_ONLY_CODES 有三个码（management-required / unaddressable / not-removable），
         // 少这一个会让 t() 返回原始 key；而且下面 `hostReason === hostReasonKey` 会把「查不到文案」
         // 当成「没有原因」→ 开关被解锁，但宿主其实会 400 拒绝（v1.2.0 补）。
-        "readonlyReason.not-removable": "这个包不允许卸载，市场不能操作它",
-        "installed.noEntryId": "宿主没给出这个条目的 id，无法在这里开关",
         // v1.3.0：整卡不渲染（开关和卸载都做不到）时的两句话。
         // 「一个都没剩」与「部分被藏」必须分开说——前者不是"没装插件"，是"这页没有可操作的项"。
         "updates.staleFailure": "下面这份列表是上次读到的，这次读取失败：{reason}",
@@ -662,7 +636,6 @@ window.__ModuleLoader__.load({
         "updates.installedCount": "已安装 {count} 个",
         "notice.installDowngrade": "{name} 实装版本 v{installed} 低于安装前版本，疑似降级，请勿反复重试；请在终端确认安装来源。",
         "notice.installMirrorLag": "{name} 已装入 v{installed}（目标 v{expected}）：镜像同步延迟或供应链观察期策略导致暂未取得目标版，稍后可重新检查。",
-        "action.openOfficialDetail": "管理",
         "jobs.cancelLockedHint": "正在替换或恢复插件文件，为保证依赖完整不可中断",
         "jobs.cancelling": "取消中…",
         "notice.installCancelLocked": "正在替换或恢复插件文件，为保证依赖完整不可中断，请等这一步完成。",
@@ -674,12 +647,6 @@ window.__ModuleLoader__.load({
         "notice.removeApplied": "已卸载 {name}",
         "notice.removeRestart": "已卸载 {name}，重启 DSH 后生效",
         "notice.removeCancelled": "{name} 的卸载已取消",
-        "notice.toggleEnabled": "已启用 {name}",
-        "notice.toggleCancelled": "{name} 的开关已取消",        "notice.toggleDisabled": "已停用 {name}",
-        "notice.toggleRestartOn": "已启用 {name}，重启 DSH 后生效",
-        "notice.toggleRestartOff": "已停用 {name}，重启 DSH 后生效",
-        "notice.toggleOverriddenOn": "已写入 {name} 的启用设置，但 profile 配置的覆盖层优先，实际没有启用",
-        "notice.toggleOverriddenOff": "已写入 {name} 的停用设置，但 profile 配置的覆盖层优先，实际没有停用",
         "notice.refreshOk": "已刷新 {count} 个插件",
         "notice.noChange": "本次操作没有产生变更（宿主可能正在执行同一操作）",
         "notice.buildsPending": "{name} 需要先执行构建脚本，请在下方确认条里批准",
@@ -850,7 +817,6 @@ window.__ModuleLoader__.load({
         "detail.repo": "代码仓库",
         "detail.page": "目录页",
         "detail.command": "安装命令",
-        "detail.version": "版本",
         "detail.added": "收录时间",
         "meta.stars": "★ {count}",
         "meta.downloads": "↓ {count}",
@@ -935,8 +901,6 @@ window.__ModuleLoader__.load({
         "market.version": "Version {version}",
         "market.catalogMeta": "{count} plugins · catalog updated {updated}",
         "market.catalogMetaUnknown": "{count} plugins in the catalog",
-        "market.entry.aria": "Open the plugin market",
-        "market.entry.disabled": "The layout service is unavailable, so the market cannot open",
         // Crash recovery card (see the CrashBoundary comment: the host's own crash
         // face is an unstyled div with no copy at all).
         "crash.title": "The plugin market failed to render",
@@ -955,14 +919,8 @@ window.__ModuleLoader__.load({
         "action.installed": "Installed",
         "action.update": "Update to {version}",
         "action.updating": "Updating…",
-        "action.uninstall": "Uninstall",
-        "action.uninstalling": "Uninstalling…",
-        "action.confirmUninstall": "Confirm uninstall",
-        "action.cancel": "Cancel",
         "action.details": "Details",
         "action.hideDetails": "Hide details",
-        "action.enable": "Enable",
-        "action.disable": "Disable",
         "action.working": "Working…",
         "action.copy": "Copy",
         "action.copied": "Copied",
@@ -999,31 +957,7 @@ window.__ModuleLoader__.load({
         "readonly.body": "The host provides no pluginManager service, so browsing is all the market can do. Use this page in the DSH desktop app, or run dsh plugin in a terminal.",
         "status.error.title": "Cannot read host status",
         "status.error.body": "The market can still browse the catalog, but cannot tell whether installing is supported.",
-        "installed.rows": "{count} load rows",
-        "installed.plugins": "Running plugin entries",
-        "installed.noPlugins": "No running plugin entries",
-        "installed.fiber": "Status: {phase}",
-        "installed.rowError": "Host reports: {message}",
-        "installed.notRemovable": "This package cannot be removed",
-        "installed.self": "The market cannot remove itself; run dsh plugin remove deepseek-harness-market in a terminal",
-        "installed.detail": "Show details",
-        "installed.more": "Hide details",
-        "badge.official": "Official",
-        "badge.market": "This plugin",
-        "badge.disabled": "Disabled",
-        "badge.enabled": "Enabled",
         "badge.update": "Update available",
-        "badge.error": "Load failed",
-        "fiber.pending": "Pending",
-        "fiber.loading": "Loading",
-        "fiber.active": "Active",
-        "fiber.failed": "Failed",
-        "fiber.unloading": "Unloading",
-        "fiber.unknown": "Unknown",
-        "readonlyReason.management-required": "Managed by host infrastructure; the market cannot toggle or remove it",
-        "readonlyReason.unaddressable": "The host cannot address this package, so the market cannot change it",
-        "readonlyReason.not-removable": "This package cannot be removed, so the market cannot change it",
-        "installed.noEntryId": "The host did not provide an id for this entry, so it cannot be toggled here",
         "updates.staleFailure": "This list was read earlier; the latest read failed: {reason}",
         "pending.title": "This plugin needs install scripts",
         "pending.body": "Before installing {name}, the package manager wants to run these install scripts: {builds}. They run on your machine. Approve to resubmit the install with your approval.",
@@ -1068,7 +1002,6 @@ window.__ModuleLoader__.load({
         "updates.installedCount": "{count} installed",
         "notice.installDowngrade": "{name} installed at v{installed}, lower than the previous version (downgrade). Do not retry blindly; check the install source in a terminal.",
         "notice.installMirrorLag": "{name} installed at v{installed} (target v{expected}): registry mirror lag or release-age policy kept this version for now. Re-check later.",
-        "action.openOfficialDetail": "Manage",
         "jobs.cancelLockedHint": "Replacing or restoring plugin files; cannot interrupt to keep dependencies intact",
         "jobs.cancelling": "Cancelling…",
         "notice.installCancelLocked": "Plugin files are being replaced or restored and cannot be interrupted; wait for this step to finish.",
@@ -1080,13 +1013,6 @@ window.__ModuleLoader__.load({
         "notice.removeApplied": "Removed {name}",
         "notice.removeRestart": "Removed {name}; restart DSH to apply",
         "notice.removeCancelled": "The removal of {name} was cancelled",
-        "notice.toggleEnabled": "Enabled {name}",
-        "notice.toggleCancelled": "The toggle of {name} was cancelled",
-        "notice.toggleDisabled": "Disabled {name}",
-        "notice.toggleRestartOn": "Enabled {name}; restart DSH to apply",
-        "notice.toggleRestartOff": "Disabled {name}; restart DSH to apply",
-        "notice.toggleOverriddenOn": "Wrote the enable setting for {name}, but a profile override takes precedence, so it is not actually enabled",
-        "notice.toggleOverriddenOff": "Wrote the disable setting for {name}, but a profile override takes precedence, so it is not actually disabled",
         "notice.refreshOk": "Refreshed: {count} plugins",
         "notice.noChange": "This operation made no change (the host may already be running it)",
         "notice.buildsPending": "{name} needs install scripts first; approve them in the banner below",
@@ -1241,7 +1167,6 @@ window.__ModuleLoader__.load({
         "detail.repo": "Repository",
         "detail.page": "Catalog page",
         "detail.command": "Install command",
-        "detail.version": "Version",
         "detail.added": "Added",
         "meta.stars": "★ {count}",
         "meta.downloads": "↓ {count}",
@@ -1466,12 +1391,6 @@ window.__ModuleLoader__.load({
       return description.zh || description.en || "";
     }
 
-    function formatPhaseLabel(phase) {
-      if (!phase) return t("fiber.unknown");
-      var key = "fiber." + String(phase);
-      var label = t(key);
-      return label === key ? String(phase) : label;
-    }
 
     // ───────────────────────────── 请求与错误 ─────────────────────────────
     // 错误对象带 code / message / hint：组件按 §1 的三段文案渲染，而不是只显示一句“失败了”。
@@ -1965,15 +1884,6 @@ function errorCopy(error) {
       ]);
     }
 
-    function IconRefresh(props) {
-      var size = (props && props.size) || 14;
-      return svgRoot(size, [
-        el("path", { key: "a", d: "M2.8 8a5.2 5.2 0 0 1 8.9-3.7" }),
-        el("path", { key: "b", d: "M13.2 8a5.2 5.2 0 0 1-8.9 3.7" }),
-        el("path", { key: "c", d: "M11.7 1.6v2.7H9" }),
-        el("path", { key: "d", d: "M4.3 14.4v-2.7H7" })
-      ]);
-    }
 
     // 市场自身的更新：向上箭头 + 底座，与「安装/更新插件」的向下箭头区分开。
     function IconUpgrade(props) {
@@ -2026,13 +1936,6 @@ function errorCopy(error) {
         el("path", { key: "b", d: "M12 4l-8 8" })
       ]);
     }
-
-    function IconChevron(props) {
-      var size = (props && props.size) || 13;
-      var d = props && props.direction === "up" ? "M4.5 10 8 6.5l3.5 3.5" : "M4.5 6.5 8 10l3.5-3.5";
-      return svgRoot(size, el("path", { d: d }));
-    }
-
     /** 「回到顶部」的箭头：一条竖线加箭头，比 IconChevron 更像常见的回顶图标。 */
     function IconArrowUp(props) {
       var size = (props && props.size) || 15;
@@ -2050,32 +1953,6 @@ function errorCopy(error) {
     // 与列表底栏「下一页」可能的重叠改用**给底栏留出右侧空位**解决——
     // 见 .dshpm-listFooter 的 padding-right，那是不牺牲可用性的那一侧。
     var BACK_TOP_AT = 400;
-
-    /**
-     * 把滚动容器滚回顶部。
-     *
-     * 三个边界都实测过：
-     *  · **reduced-motion 下不用平滑滚动**——用户明确要求减弱动效，滚 1600px 的
-     *    动画正属于该被关掉的那类；
-     *  · 容器的 `scrollTo` 可能不存在（jsdom 桩、老引擎），退回直接赋 scrollTop，
-     *    否则回顶按钮在那种环境里点了没反应；
-     *  · `instant` 为真时**无论如何都瞬时**（翻页用，见 goToPage）。
-     */
-    function scrollContainerToTop(node, instant) {
-      if (!node) return;
-      var reduce = false;
-      try {
-        reduce = !!(typeof window !== "undefined" && window.matchMedia
-          && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-      } catch (mediaError) { reduce = false; }
-      var behavior = (instant === true || reduce) ? "auto" : "smooth";
-      if (typeof node.scrollTo === "function") {
-        node.scrollTo({ top: 0, behavior: behavior });
-      } else {
-        node.scrollTop = 0;
-      }
-    }
-
     /**
      * 右下角悬浮的「回到顶部」。
      *
@@ -2176,14 +2053,6 @@ function errorCopy(error) {
       ]);
     }
 
-    function IconTrash(props) {
-      var size = (props && props.size) || 13;
-      return svgRoot(size, [
-        el("path", { key: "a", d: "M2.9 4.4h10.2" }),
-        el("path", { key: "b", d: "M6.4 2.6h3.2" }),
-        el("path", { key: "c", d: "M4.4 4.4l.6 8.1c0 .5.4.9.9.9h4.2c.5 0 .9-.4.9-.9l.6-8.1" })
-      ]);
-    }
 
     function IconInfo(props) {
       var size = (props && props.size) || 14;
@@ -2857,61 +2726,6 @@ function errorCopy(error) {
         "aria-label": t("updates.entryBadge", { count: updates.count })
       }, String(updates.count > 99 ? "99+" : updates.count));
     }
-
-    function MarketEntry(props) {
-      useChangeTick();
-      ensureStyles();
-      var wide = !props || props.wide !== false;
-      var active = useActivePanel(props);
-      var available = RUNTIME.panelAvailable;
-      var updates = updateCountSnapshot();
-      // **官方 `sidebar.panellist` 的 size 契约**（v1.4.4）：
-      // 官方 `PanelIcon` 收到的是 `{size: wide ? 16 : 18}`，并把同一份 size 传给
-      // `renderFactorySlot('sidebar.panel.icon', { id, size, active })`。
-      // 我们不在那棵工厂子树里，所以按同一规则**自己取**：
-      // 展开时 16、收起时 18 —— 与「插件 / 灵枢 / 更多」那几行像素级一致。
-      // 原先写死 `wide ? 16 : 18` 恰好也对，但那是巧合，这里把它变成显式契约。
-      var iconSize = props && typeof props.size === "number" ? props.size : (wide ? 16 : 18);
-      // 入口是「有更新」最该被看见的地方：挂载时读一次可更新数（模块级 TTL 去重，
-      // 面板打开过就复用那份结果，不会重复打网络）。
-      React.useEffect(function () {
-        if (!available) return undefined;
-        ensureUpdateCount(false);
-        return undefined;
-      }, [available]);
-      // 提示气泡用**官方** primitives 的 Tooltip（和官方侧边栏自己的面板行同款圆角气泡），
-      // 不再用浏览器原生 title——原生框是直角+系统描边，与官方主题格格不入（用户报的
-      // 「你的选中框和别人的不一样」）。拿不到官方组件时退回原生 title，功能不丢。
-      // 可访问名仍取 market.title（按钮叫什么），气泡文案才是「打开插件市场」（点了会怎样）。
-      var hint = available ? t("market.entry.aria") : t("market.entry.disabled");
-      var entryButton = el("button", {
-        type: "button",
-        className: "dshpm-entry",
-        "data-wide": wide ? "true" : "false",
-        "data-active": active ? "true" : "false",
-        "data-hasUpdates": updates.known && updates.count > 0 ? "true" : "false",
-        "aria-label": t("market.title"),
-        "aria-current": active ? "page" : undefined,
-        disabled: !available,
-        title: OfficialTooltip ? undefined : hint,
-        onClick: openMarketPanel
-      },
-        el("span", { className: "dshpm-entryIcon" }, el(IconMarket, { size: iconSize })),
-        wide ? el("span", { className: "dshpm-entryLabel" }, t("market.title")) : null,
-        updates.known && updates.count > 0
-          ? el("span", {
-            className: "dshpm-entryBadge",
-            // 角标读数是可见的，且按钮已有气泡说明；这里不再挂原生 title，
-            // 否则 hover 角标时又会冒出那个直角方框。
-            "aria-label": t("updates.entryBadge", { count: updates.count })
-          }, String(updates.count))
-          : null
-      );
-      if (!OfficialTooltip) return entryButton;
-      // side 与官方 sidebar 自己的面板行一致（默认右侧），delayMs 同样取 500ms。
-      return el(OfficialTooltip, { label: hint, side: "right", delayMs: 500 }, entryButton);
-    }
-
     // ───────────────────────────── 通用小组件 ─────────────────────────────
     function Badge(props) {
       var tone = props.tone ? " dshpm-badge--" + props.tone : "";
@@ -3758,252 +3572,6 @@ function errorCopy(error) {
       );
     }
 
-    // ───────────────────────────── 已安装页 ─────────────────────────────
-    function entriesForBundle(plugins, bundle) {
-      var matched = [];
-      for (var i = 0; i < plugins.length; i++) {
-        var entry = plugins[i];
-        if (!entry) continue;
-        if (entry.bundle === bundle.name || (!entry.bundle && entry.moduleName === bundle.name)) matched.push(entry);
-      }
-      return matched;
-    }
-
-    /**
-     * 「已安装」页：某个包在这台宿主上**哪些控件根本不该渲染**。
-     *
-     * 用户要求「隐藏已安装下的开关或卸载不可以的项目」。这里的关键是把两种"不能点"
-     * 严格分开——它们的正确处置是**相反**的：
-     *
-     *   - **结构上做不到**（宿主说这个包不能开关/不能卸载、根本没有 pluginManager、
-     *     市场自己不能卸载自己、宿主要求不可移除）⇒ **不渲染**。渲染成永远点不动的
-     *     灰按钮不是"保守"，而是在承诺一个永远不会发生的动作：用户会反复点、去猜
-     *     为什么点不动，而按钮占着位置却没有出路。
-     *   - **临时不可用**（写操作进行中、批量更新正在跑、这一条正在处理）⇒ **保留控件、只禁用**。
-     *     否则操作期间按钮时隐时现，用户会以为功能丢了——那是另一种坏，而且更吓人。
-     *     这一类**不在本函数里判**，由调用方用 `busy` / `batchRunning` 单独禁用。
-     *
-     * `notes` 是**必须补上**的说明：控件被隐藏后就没了 tooltip，若不把原因写进行内，
-     * 用户只会看到"东西不见了"——那比"东西在但点不动"更难排查。所以隐藏一个动作，
-     * 就得在同一行说清为什么。
-     *
-     * 导出**不是**刻意不做：本文件是宿主直接加载的 factory 闭包
-     * （`window.__ModuleLoader__.load({ factory })`），整个文件没有 ESM 导出，
-     * 所以这段逻辑**只能靠源码形状 + 真浏览器 e2e 来钉**（`verify/client-copy.test.mjs`
-     * 与 `market-ui.e2e.mjs` 各有一条）。写测试时别指望 import 它。
-     */
-    function installedCapabilities(bundle, readOnly) {
-      var source = bundle !== null && typeof bundle === "object" ? bundle : {};
-      // readOnlyReason 查不到文案时**当作没有原因**：这是 v1.2.0 就定下的约定——
-      // 把「查不到文案」当封锁会凭空锁住控件，而宿主那边本来会自己拒绝。
-      var reasonKey = source.readOnlyReason ? "readonlyReason." + String(source.readOnlyReason) : "";
-      var hostReason = reasonKey ? t(reasonKey) : "";
-      if (hostReason === reasonKey) hostReason = "";
-      var locked = readOnly === true || !!hostReason;
-      var marketSelf = source.market === true;
-      var notRemovable = source.removable === false;
-      // **不可移除 ⇒ 开关也不能点**（v1.3.0 修）。
-      //
-      // 错过的样子：toggle 只看 locked，remove 才看 notRemovable，两条判据不同源。
-      // 于是 `removable:false` 且 `readOnlyReason` 为空的包——实测真宿主 desktop profile
-      // 30 个 bundle 里 removable=false 有 22 条、其中 readOnlyReason 非空只有 3 条，
-      // 剩下 **19 条**（@deepseek-ai/dsh-headless、dsh-sdk-app、dsh-subagent-codex…）
-      // ——卸载按钮不渲染（对），开关却照常渲染且可点（错）：点下去宿主回
-      // `400 not-allowed`，界面上就是那句「这个操作被宿主拒绝」。
-      //
-      // 为什么 notRemovable 能作为独立判据：它是宿主直接给的布尔值，不依赖任何文案，
-      // 所以不违反上面那条「查不到文案不要凭空锁」的约定（locked 的判据一行没动）。
-      // 宿主侧 `selectBundle(name, enabled)` 对这类包两个方向都没有可写目标：
-      // 禁用方向 `previous.includes(name)` 为 false 会静默跳过，启用方向
-      // `bundleManifest` 取不到就抛 `ManagementFailure("not-bundle")`。
-      // 宿主已经用 removable:false 表达了「这个包不归 profile 管」，
-      // 市场不该把它渲染成一个可点的控件再让它失败。
-      var toggle = !locked && !notRemovable;
-      var notes = [];
-      // 只在「没被宿主整体锁住」时补额外说明：那时 hostReason 已经写在行内了。
-      if (!locked) {
-        if (marketSelf) notes.push(t("installed.self"));
-        else if (notRemovable) notes.push(t("installed.notRemovable"));
-      }
-      return {
-        toggle: toggle,
-        remove: !locked && !marketSelf && !notRemovable,
-        hostReason: hostReason,
-        locked: locked,
-        notes: notes
-      };
-    }
-
-    function BundleRow(props) {
-      var bundle = props.bundle;
-      var entries = props.entries || [];
-      var rows = bundle.rows || [];
-      // BundleInfo 可能带 readOnlyReason（宿主基础设施托管或无法定位）：这类包只能看，不能开关或卸载。
-      var caps = installedCapabilities(bundle, props.readOnly);
-      var hostReason = caps.hostReason;
-      var locked = caps.locked;
-      var confirm = props.confirming;
-      return el("div", {
-        className: "dshpm-row",
-        style: { animationDelay: Math.min(props.index || 0, 12) * 26 + "ms" }
-      },
-        el("div", { className: "dshpm-rowLayout" },
-          el("div", { className: "dshpm-rowMain" },
-            el("div", { className: "dshpm-rowHead" },
-              el("span", { className: "dshpm-rowName" }, bundle.name),
-              bundle.version ? el("span", { className: "dshpm-rowVersion" }, "v" + bundle.version) : null,
-              bundle.official ? el(Badge, null, t("badge.official")) : null,
-              bundle.market ? el(Badge, null, t("badge.market")) : null,
-              bundle.updateAvailable ? el(Badge, { tone: "warn" }, t("badge.update")) : null,
-              bundle.enabled === false ? el(Badge, { tone: "warn" }, t("badge.disabled")) : null,
-              bundle.error ? el(Badge, { tone: "error" }, t("badge.error")) : null),
-            bundle.description ? el("div", { className: "dshpm-rowDesc" }, bundle.description) : null,
-            el("div", { className: "dshpm-rowMeta" },
-              t("installed.rows", { count: rows.length }),
-              entries.length ? " · " + t("installed.plugins") + " " + entries.length : "",
-              hostReason ? " · " + hostReason : ""),
-            // 被隐藏的动作必须在**同一行**说出来。控件没了 tooltip 也没了，
-            // 只留一个"东西不见了"是最难排查的状态（用户会以为是 bug）。
-            caps.notes.length
-              ? el("div", { className: "dshpm-rowMeta" }, caps.notes.join(" · "))
-              : null,
-            bundle.error
-              ? el("div", { className: "dshpm-rowError" }, t("installed.rowError", { message: shortFailureText(bundle.error) || (bundle.error.code || "") }))
-              : null,
-            Array.isArray(bundle.manifestWarnings) && bundle.manifestWarnings.length
-              ? el("div", { className: "dshpm-rowMeta", "data-manifest-warn": "true" }, bundle.manifestWarnings.join("；"))
-              : null),
-          el("div", { className: "dshpm-rowActions" },
-            // 开关：结构上不可用时**不渲染**（见 installedCapabilities）；
-            // 只是忙就保留、禁用——否则操作期间按钮时隐时现，比灰着更让人以为功能丢了。
-            caps.toggle
-              ? el(Switch, {
-                checked: bundle.enabled !== false,
-                disabled: props.busy,
-                title: t("action.disable") + " " + bundle.name,
-                label: bundle.enabled === false ? t("action.enable") + " " + bundle.name : t("action.disable") + " " + bundle.name,
-                onToggle: props.onToggle
-              })
-              : null,
-            typeof props.onOpenOfficial === "function"
-              ? el("button", {
-                type: "button",
-                className: "dshpm-btn",
-                onClick: props.onOpenOfficial
-              }, t("action.openOfficialDetail"))
-              : null,
-            bundle.updateAvailable && bundle.latest
-              ? el("button", {
-                type: "button",
-                className: "dshpm-btn",
-                // batchRunning：一键更新正在顺序跑时，已安装页这一颗也要禁用。
-                // 与「可更新」页的行内按钮一致——否则用户能从这一页插进同一个包的更新，
-                // 让批量那一步撞上「同一个包正在装」的守卫（现在守卫会跳过并继续，但不该让用户走到那儿）。
-                disabled: locked || props.busy || props.batchRunning,
-                title: hostReason || (props.readOnly ? t("readonly.body") : ""),
-                onClick: props.onUpdate
-              }, props.busyKind === "update" ? el(IconSpinner, { size: 12 }) : null,
-                props.busyKind === "update" ? t("action.updating") : t("action.update", { version: bundle.latest }))
-              : null,
-            confirm
-              ? el("span", { className: "dshpm-rowActions" },
-                el("button", { type: "button", className: "dshpm-btn dshpm-btn--danger", disabled: props.busy, onClick: props.onRemove },
-                  props.busyKind === "remove" ? el(IconSpinner, { size: 12 }) : el(IconTrash, { size: 12 }),
-                  props.busyKind === "remove" ? t("action.uninstalling") : t("action.confirmUninstall")),
-                el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", disabled: props.busy, onClick: props.onCancelRemove }, t("action.cancel")))
-              // 卸载：同样只在**结构上可以**时渲染。注意确认态（confirm）在上面那一支，
-              // 它是用户已经点过按钮的后续步骤，必须照常渲染，不能被这里挡掉。
-              : caps.remove
-                ? el("button", {
-                  type: "button",
-                  className: "dshpm-btn",
-                  disabled: props.busy,
-                  onClick: props.onAskRemove
-                }, el(IconTrash, { size: 12 }), t("action.uninstall"))
-                : null,
-            el("button", {
-              type: "button",
-              className: "dshpm-btn dshpm-btn--quiet",
-              "aria-expanded": props.expanded ? "true" : "false",
-              onClick: props.onToggleDetails
-            }, props.expanded ? t("installed.more") : t("installed.detail"))
-          )),
-        props.expanded
-          ? el("div", { className: "dshpm-detail" },
-            el("div", { className: "dshpm-detailRow" },
-              el("span", { className: "dshpm-detailKey" }, t("detail.version")),
-              el("span", { className: "dshpm-detailValue" },
-                (bundle.version || "—") + (bundle.latest && bundle.updateAvailable ? " → " + bundle.latest : ""))),
-            el("div", { className: "dshpm-detailRow" },
-              el("span", { className: "dshpm-detailKey" }, t("installed.rows", { count: rows.length })),
-              el("span", { className: "dshpm-detailValue" }, rows.length
-                ? el("span", { className: "dshpm-tags" }, rows.map(function (row) {
-                  return el("span", { className: "dshpm-tag", key: row.rowId || row.moduleName },
-                    (row.rowId || row.moduleName || "") + (row.entryId ? " · " + row.entryId : ""));
-                }))
-                : "—")),
-            el("div", { className: "dshpm-detailRow" },
-              el("span", { className: "dshpm-detailKey" }, t("installed.plugins")),
-              el("span", { className: "dshpm-detailValue" }, entries.length
-                ? el("div", { className: "dshpm-installed" }, entries.map(function (entry) {
-                  return el("div", { className: "dshpm-rowHead", key: entry.entryId || entry.moduleName },
-                    el("span", null, entry.entryId || entry.moduleName || ""),
-                    el("span", { className: "dshpm-rowMeta" }, t("installed.fiber", { phase: formatPhaseLabel(entry.fiberPhase) })),
-                    // 开关的可用性必须与「点了会不会真做事」一致：toggleEntry 用 `entryId`
-                    // 发请求（`if (!id) return`），所以 entryId 缺失时这颗开关是**假的**——
-                    // 看起来能点，点下去静默返回：没有请求、没有回执、状态也不变。
-                    // 宿主允许 entryId 为空（index.js 用 optionalText）。缺 id 就不渲染开关，
-                    // 改为如实说明「这个条目不能在这里开关」。
-                    //
-                    // 外层包被宿主锁住时（locked）同理：开关一样是假的，所以**只报状态、不给控件**——
-                    // 与行首那颗包级开关的处理保持一致（用户要求：不可以的项目就隐藏）。
-                    // 状态文字仍要留着，否则用户连"它是开还是关"都看不到。
-                    entry.enabled === undefined ? null
-                      : (locked || !entry.entryId)
-                        // 只报状态、不给控件。用**已有的**两个文案键，不新造：
-                        //   - 缺 entryId（宿主没给 id）⇒ installed.noEntryId 说明为什么不能开关；
-                        //   - 被宿主锁住 ⇒ badge.disabled / badge.enabled 报它是开还是关。
-                        ? el("span", { className: "dshpm-rowMeta" }, entry.entryId
-                          ? (entry.enabled === false ? t("badge.disabled") : t("badge.enabled"))
-                          : t("installed.noEntryId"))
-                        : el(Switch, {
-                          checked: entry.enabled !== false,
-                          disabled: props.entryBusyKey === "toggle:" + entry.entryId,
-                          label: entry.enabled === false
-                            ? t("action.enable") + " " + (entry.entryId || entry.moduleName || "")
-                            : t("action.disable") + " " + (entry.entryId || entry.moduleName || ""),
-                          onToggle: function () { props.onToggleEntry(entry); }
-                        }))
-                }))
-                : el("span", null, t("installed.noPlugins"))))
-          )
-          : null
-      );
-    }
-
-    /**
-     * 这一行要不要**整张卡片都不渲染**（v1.3.0）。
-     *
-     * 判据：**开关和卸载都做不到**时才整张藏掉——那时这一行对用户没有任何可执行的动作，
-     * 留着只是占位置；而只要还有一个动作能用（例如 `removable:false` 但可以开关），
-     * 卡片就必须留着，否则会把一个**本来可用**的功能一起藏掉。
-     *
-     * **两个不能省的例外**：
-     *
-     * 1. **全局只读（宿主没有 pluginManager）→ 绝不隐藏任何卡片。**
-     *    那种情况下每个包的 `toggle`/`remove` 都不可用，按上面那条字面规则会**把整页藏空**，
-     *    而顶部已经有一条横幅解释"只能浏览"了。更要紧的是：那时页面唯一的价值就是
-     *    「这个 profile 装了什么」这份清单，藏掉它等于把仅剩的信息也扔掉，
-     *    而且摘要里的计数还会继续说谎（见下面 InstalledPane 的 hidden 处理）。
-     * 2. `installedCapabilities` 把「readOnlyReason 查不到文案」当**没有原因**（v1.2.0 的约定），
-     *    所以这里也只在**确实拿到了原因**时才认为它是结构性的。
-     */
-    function shouldHideInstalledCard(bundle, readOnly) {
-      if (readOnly === true) return false;
-      var caps = installedCapabilities(bundle, readOnly);
-      return !caps.toggle && !caps.remove;
-    }
-
     // ───────────────────────────── 结果提示 ─────────────────────────────
     /** applied：这次调用到底**装上没有**——回执行不行、批量计成功还是失败，都看它，
      * 与气泡的严重级别（success/warn/info）解耦。restart-required 是「装好了，重启 DSH
@@ -4133,47 +3701,6 @@ function errorCopy(error) {
      * 而带 error 的 cancelled 还会渲染成「红壳 + 成功文案」（级别与正文自相矛盾）。
      * 安装/卸载早就走 noticeFromResult 处理这两种情况，开关是唯一漏掉的两处。
      */
-    function toggleNotice(payload, name, next) {
-      var applicationRaw = payload && payload.application ? String(payload.application) : null;
-      // 与 noticeFromResult 同一条规矩：给了值但读不懂 ⇒ 不能说「已启用/已停用」。
-      // 开关的 applied 直接决定回执行不行、批量计成功还是失败，谎报比报错更糟。
-      if (applicationRaw !== null && !applicationKnown(applicationRaw)) {
-        return { kind: "error", applied: false, text: t("notice.unknownApplication", { name: name, application: applicationRaw }) };
-      }
-      var application = applicationRaw === null ? "applied" : applicationRaw;
-      var changed = !payload || payload.changed !== false;
-      var successText = next ? t("notice.toggleEnabled", { name: name }) : t("notice.toggleDisabled", { name: name });
-      if (application === "cancelled") {
-        return { kind: "info", applied: false, text: t("notice.toggleCancelled", { name: name }) };
-      }
-      // restart-required / overridden 与「什么都没改」是**两回事**：前者已经写进去了，
-      // 只是还没生效。和 noticeFromResult 保持同一条规则（那个 !changed 分支同样把这两个排除）。
-      if (!changed && application !== "restart-required" && application !== "overridden") {
-        return { kind: "info", applied: false, text: t("notice.noChange") };
-      }
-      // 宿主在 hmr 缺席时给 restart-required：设置写进了 patch 文件，但要重启才生效。
-      // 修复前这里直接落到「已启用 {name}」绿色成功——把「还没生效」说成了「已生效」。
-      if (application === "restart-required") {
-        return {
-          kind: "warn",
-          applied: true,
-          text: next ? t("notice.toggleRestartOn", { name: name }) : t("notice.toggleRestartOff", { name: name })
-        };
-      }
-      // 宿主的 setPluginEnabled 会在「写进去了、但更高优先级的覆盖层赢了」时 return "overridden"
-      // （宿主 index.js:1658）。修复前同样报「已启用 {name}」——那是最糟的一种：用户以为切了，
-      // 实际状态没变，而且还会有绿色回执替这个假象背书。
-      // applied=false 与安装路径的 true 不一样，是**有意的**：安装问「包装上了吗」（装上了），
-      // 开关问「状态真的切过去了吗」（没有）。两个问题不同，答案就该不同。
-      if (application === "overridden") {
-        return {
-          kind: "warn",
-          applied: false,
-          text: next ? t("notice.toggleOverriddenOn", { name: name }) : t("notice.toggleOverriddenOff", { name: name })
-        };
-      }
-      return { kind: "success", applied: true, text: successText };
-    }
 
     var SORTS = [
       { id: "top", key: "sort.top" },
@@ -4773,9 +4300,6 @@ function errorCopy(error) {
       var expanded = expandedState[0];
       var setExpanded = expandedState[1];
 
-      var confirmState = React.useState(null);
-      var confirming = confirmState[0];
-      var setConfirming = confirmState[1];
 
       var copiedState = React.useState(null);
       var copied = copiedState[0];
@@ -4804,14 +4328,10 @@ function errorCopy(error) {
       // 「检查更新」按钮的三态（用户指定）：idle（没点过）→ 按下重读列表 → checked，
       // checked 后按钮按结果变成「一键更新（N）」或「重新检查」。
       // 列表在页签打开时就自动加载，但那不算「检查过」——按钮不抢跑。
-      var checkState = React.useState("idle");
-      var checkPhase = checkState[0];
-      var setCheckPhase = checkState[1];
 
       /** 「发现 N 个可更新」每次挂载只提示一次，别在每次重读列表时重复弹。 */
       var announcedRef = React.useRef(false);
       // 待触发的「检查更新」回调；见 loadInstalled。跨请求保留，成功时消费一次。
-      var pendingInstalledDoneRef = React.useRef(null);
 
       var mountedRef = React.useRef(true);
       var registryRef = React.useRef({});
@@ -5030,7 +4550,6 @@ function errorCopy(error) {
         // 可更新页签」会让按钮永远停在「检查更新」，而 toast 已经说了有几个新版本
         // ——回执与按钮状态自相矛盾。
         // 把待执行的回调挂在这里，由**最终完成的那次**请求统一触发。
-        if (options && typeof options.onDone === "function") pendingInstalledDoneRef.current = options.onDone;
         var bag = startRequest("installed");
         setInstalled(function (previous) {
           return { phase: "loading", data: previous.data, error: null };
@@ -5039,12 +4558,6 @@ function errorCopy(error) {
           if (!isCurrent("installed", bag.token)) return;
           setInstalled({ phase: "ready", data: payload, error: null });
           var count = publishUpdateCount(payload && payload.bundles);
-          // 「检查更新」按钮等这个回调才能切换三态（检查过 → 一键更新 / 重新检查）。
-          // 失败路径不回调：按钮留在「检查更新」，错误回执已经另发了。
-          // options 在挂载时的无参调用里是 undefined——必须先判再取。
-          var onDone = pendingInstalledDoneRef.current;
-          pendingInstalledDoneRef.current = null;
-          if (typeof onDone === "function") onDone(count);
           if (announce) {
             announcedRef.current = true;
             var installedTotal = payload && payload.bundles ? payload.bundles.length : 0;
@@ -5060,9 +4573,6 @@ function errorCopy(error) {
         }).catch(function (error) {
           if (error && error.aborted) return;
           if (!isCurrent("installed", bag.token)) return;
-          // 读失败就把待触发的回调丢掉：否则它会被**下一次**无关的成功重读消费掉，
-          // 于是「检查更新」按钮会在一次跟它无关的刷新后突然变成「一键更新」。
-          pendingInstalledDoneRef.current = null;
           setInstalled(function (previous) {
             return { phase: "error", data: previous.data, error: error };
           });
@@ -5632,7 +5142,6 @@ function errorCopy(error) {
           setBatch(null);
           if (!mountedRef.current) return;
           // 跑完批量 = 已经「检查过一轮」：按钮按重读后的结果给「一键更新」或「重新检查」。
-          setCheckPhase("checked");
           if (stoppedText) setNotice({ kind: "warn", text: stoppedText });
           else setNotice({ kind: fail > 0 ? "warn" : "success", text: t("notice.updateAllDone", { ok: ok, fail: fail }) });
           // **批量只在这里问一次**：每一步都 defer 过（见 noteRestartFrom），
@@ -5677,59 +5186,6 @@ function errorCopy(error) {
         }
         setNotice({ kind: "info", text: t("notice.buildsApproved", { name: target.label }) });
         submitInstall({ name: target.name, label: target.label, spec: target.spec, kind: target.kind, key: target.key }, target.builds);
-      }
-
-      function removeBundle(bundle) {
-        var key = "remove:" + bundle.name;
-        startJob({ key: key, kind: "remove" });
-        api.remove(bundle.name).then(function (payload) {
-          if (!mountedRef.current) return;
-          clearJob(key);
-          setConfirming(null);
-          setNotice(noticeFromResult(payload, "remove", bundle.name));
-          noteRestartFrom(payload, { label: bundle.name });
-          bumpTick();
-        }).catch(function (error) {
-          if (!mountedRef.current) return;
-          clearJob(key);
-          setNotice({ kind: "error", error: error });
-        });
-      }
-
-      function toggleBundle(bundle) {
-        var key = "toggle:" + bundle.name;
-        var next = bundle.enabled === false;
-        startJob({ key: key, kind: "toggle" });
-        api.toggle({ name: bundle.name, enabled: next }).then(function (payload) {
-          if (!mountedRef.current) return;
-          clearJob(key);
-          noteRestartFrom(payload, { label: bundle.name });
-          setNotice(toggleNotice(payload, bundle.name, next));
-          bumpTick();
-        }).catch(function (error) {
-          if (!mountedRef.current) return;
-          clearJob(key);
-          setNotice({ kind: "error", error: error });
-        });
-      }
-
-      function toggleEntry(entry) {
-        var id = entry.entryId;
-        if (!id) return;
-        var key = "toggle:" + id;
-        var next = entry.enabled === false;
-        startJob({ key: key, kind: "toggle" });
-        api.toggle({ id: id, enabled: next }).then(function (payload) {
-          if (!mountedRef.current) return;
-          clearJob(key);
-          noteRestartFrom(payload, { label: id });
-          setNotice(toggleNotice(payload, id, next));
-          bumpTick();
-        }).catch(function (error) {
-          if (!mountedRef.current) return;
-          clearJob(key);
-          setNotice({ kind: "error", error: error });
-        });
       }
 
       function refreshCatalog() {
@@ -5999,7 +5455,6 @@ function errorCopy(error) {
             catalogUpdated: catalogMeta && catalogMeta.updated ? catalogMeta.updated : null,
             results: updateResults,
             busyKey: busyKey,
-            isBusyKey: isBusyKey,
             readOnly: readOnly,
             batch: batch,
             self: {
@@ -6011,8 +5466,6 @@ function errorCopy(error) {
               onApply: applySelfUpdate
             },
             onUpdate: updateBundle,
-            onUpdateAll: updateAll,
-            checkPhase: checkPhase,
             onReload: function () { loadInstalled({ announce: true }); },
             onRefreshCatalog: refreshCatalog
           });

@@ -138,7 +138,7 @@ function materialize() {
  * 吞进下一个函数体，切出来的代码括号不配平（第一版就是这么 SyntaxError 的）。
  */
 const REGION_START = 'var LAST_CRASH = null;'
-const REGION_END = 'function MarketEntry(props) {'
+const REGION_END = 'function Badge(props) {'
 function crashRegion() {
   const from = source.indexOf(REGION_START)
   const to = source.indexOf(REGION_END)

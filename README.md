@@ -130,7 +130,7 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-The gate auto-discovers `verify/*.test.mjs` (**currently 51 suites** — copy keys, state machines, install spec,
+The gate auto-discovers `verify/*.test.mjs` (**currently 50 suites** — copy keys, state machines, install spec,
 self-update channel, source classification, the OIDC/release-workflow regression…), and
 [`release-workflow.test.mjs`](verify/release-workflow.test.mjs) adds a **reverse assertion**: `pack-release.yml`
 must not contain `npm stage publish` — writing the publish steps a second time is exactly the bug that broke

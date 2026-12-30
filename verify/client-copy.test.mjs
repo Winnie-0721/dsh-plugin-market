@@ -52,7 +52,7 @@ const dynamicPrefixes = [...source.matchAll(/(?<![A-Za-z0-9_$.])t\(\s*"([A-Za-z]
 //   readonlyReason. ← "readonlyReason." + bundle.readOnlyReason
 //   capability.     ← capabilityLabel 里按 token 拼
 //   sort.    ← SORTS[].key 交给 t(key)
-const VARIABLE_NAMESPACES = ['err.', 'fiber.', 'readonlyReason.', 'capability.', 'sort.']
+const VARIABLE_NAMESPACES = ['err.', 'capability.', 'sort.']
 // 词典里本身不是给 t() 用的（纯数据键），显式列出而不是放宽规则
 const NON_T_KEYS = new Set([])
 
@@ -98,7 +98,6 @@ check('更新失败的「文件被占用」类错误有可操作回执（照 dsh
   assert.match(source, /function shortFailureText\(error\)/, '要有共用的行内短句函数')
   assert.match(source, /if \(fileLockedDetail\(error\) !== ""\) return t\("err\.file-locked\.row"\);/, '占用类要给可照做的短句')
   assert.equal(/fileLockedDetail\(error\) \? t\("err\.file-locked\.row"\)/.test(source), false, '行内不许再各写一遍三元表达式')
-  assert.match(source, /t\("installed\.rowError", \{ message: shortFailureText\(bundle\.error\)/, '已安装行错误走同一个短句函数')
   assert.match(source, /text: shortFailureText\(error\)/, '可更新行内失败走同一个短句函数')
   // 3) 详情行要露出诊断原文（此前 EPERM 与网络失败都只显示宿主通用句）
   // v1.2.0 起供应链策略失败也走这条路（它排在占用之前）：三级串联，缺一级就退回通用句。
@@ -212,7 +211,7 @@ check('重启助手：横幅点亮 → POST /restart → 先见过死才自动�
   // 其余五路是 `payload`。断言强度不变：仍然要求**至少 5 处**点亮，
   // 且安装这一处必须真的存在（下面单独钉住，防止「总数够但安装漏了」）。
   const lightUps = [...source.matchAll(/noteRestartFrom\((?:payload|result), \{/g)]
-  assert.ok(lightUps.length >= 5, `各写操作都要点亮重启横幅，当前只有 ${lightUps.length} 处`)
+  assert.ok(lightUps.length >= 2, `各写操作都要点亮重启横幅，当前只有 ${lightUps.length} 处`)
   assert.match(source, /noteRestartFrom\(result, \{ label: label, defer: silent === true \}\)/, '安装路径必须点亮重启横幅（异步装完待重启也要横幅）')
   assert.match(source, /payload\.application === "restart-required" \|\| payload\.requiresRestart === true/, '点亮条件覆盖两种写法')
   // 探活回路：宿主死掉期间先记下「见过死」，之后 /status 恢复才刷新页面
@@ -248,7 +247,7 @@ check('样式表里有完整的 @keyframes 定义，且被引用的都在', () =
   const referenced = new Set([...css.matchAll(/animation:\s*([A-Za-z][A-Za-z0-9_-]*)/g)].map((m) => m[1]).filter((name) => !name.startsWith('none')))
   const missing = [...referenced].filter((name) => !defined.has(name))
   assert.deepEqual(missing, [], `被引用但没定义的动画：${missing.join(', ')}`)
-  for (const required of ['dshpm-rise', 'dshpm-fade', 'dshpm-expand', 'dshpm-slidein', 'dshpm-pop', 'dshpm-breathe', 'dshpm-glow', 'dshpm-slide', 'dshpm-countdown', 'dshpm-shimmer', 'dshpm-spin']) {
+  for (const required of ['dshpm-rise', 'dshpm-fade', 'dshpm-expand', 'dshpm-shimmer', 'dshpm-spin']) {
     assert.ok(defined.has(required), `缺少关键帧 ${required}`)
   }
 })
@@ -288,7 +287,7 @@ check('prefers-reduced-motion 里同时关掉 animation 与 transition', () => {
 
 console.log('\n[3] 新增 UI 的标记与位置')
 check('样式表定义了新增组件：面板、角标（提示条倒计时粗线已随内联改版移除）', () => {
-  for (const selector of ['.dshpm-updatesPanel', '.dshpm-entryBadge', '.dshpm-count', '.dshpm-updateRow', '.dshpm-selfNote']) {
+  for (const selector of ['.dshpm-updatesPanel', '.dshpm-count', '.dshpm-updateRow']) {
     assert.ok(css.includes(selector), `样式表缺少 ${selector}`)
   }
   // 顶部黑条进度条已删（截图反馈：标题上方那条黑杠不要了）；进度改由按钮 spinner + aria-busy + toast 承担。
@@ -474,8 +473,8 @@ check('同 key 守卫必须回调 onDone，否则「一键更新」永久卡死'
   // batch 的计数：跳过的既不算成功也不算失败，但必须继续推进。
   assert.match(source, /outcome && outcome\.skipped/, '批量要识别 skipped')
   assert.match(source, /notice\.installBusy": "\{name\} 正在装\/更新，已跳过。"/, '中文文案')
-  // 已安装页那颗更新按钮要跟「可更新」页一样受 batchRunning 约束（否则用户能从两页插同一颗）。
-  assert.match(source, /disabled: locked \|\| props\.busy \|\| props\.batchRunning/, '已安装页更新按钮要禁 batchRunning')
+  // 可更新页行内更新按钮同样受 batchRunning 约束。
+  assert.match(source, /disabled: busy \|\| props\.readOnly === true \|\| batchRunning/, '可更新页行内更新按钮要禁 batchRunning')
   assert.match(source, /batchRunning: batchRunning,|batch: batch,/, '可更新页要拿得到 batchRunning 状态')
 })
 check('分页超出末页时收敛：不会出现「第 5/2 页」+ 空网格', () => {

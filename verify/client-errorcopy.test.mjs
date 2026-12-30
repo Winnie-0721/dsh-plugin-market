@@ -200,84 +200,6 @@ check('zh/en 两张表都有 supply-chain 三条文案（缺 en 会显示 key）
   }
 })
 
-console.log('\n[3] 开关回执必须看 changed / application，不能只看有没有 error（MEDIUM-HIGH，v1.2.0 修）')
-// toggleNotice 与 SORTS 同级，是 var/function 声明；单独抠出来。
-// TASK-02 之后它先查 application 封闭集合 ⇒ 那两个依赖必须一起注入（真的那份）。
-const toggleSrc = [
-  grab('var CHANGE_APPLICATIONS = {'),
-  grab('function applicationKnown('),
-  grab('function toggleNotice(')
-].join('\n')
-const toggleApi = new Function('t', `${toggleSrc}\nreturn { toggleNotice };`)((key, vars) =>
-  vars && vars.name ? `${key}:${vars.name}` : key)
-
-check('application=cancelled（不带 error）⇒ 不能报绿色成功', () => {
-  // 宿主的 /toggle 用 ok = application==='cancelled' ? true : (...)，所以 cancelled 会
-  // **正常 resolve**，以前那条 `kind: payload.error ? "error" : "success"` 就报了成功。
-  const notice = toggleApi.toggleNotice({ ok: true, application: 'cancelled' }, 'some-bundle', true)
-  assert.equal(notice.kind, 'info')
-  assert.equal(notice.applied, false)
-  assert.match(notice.text, /notice\.toggleCancelled/)
-})
-check('changed=false ⇒ 说「没有产生变更」，不说「已启用」', () => {
-  const notice = toggleApi.toggleNotice({ ok: true, changed: false, application: 'applied' }, 'some-bundle', true)
-  assert.equal(notice.kind, 'info')
-  assert.equal(notice.applied, false)
-  assert.match(notice.text, /notice\.noChange/)
-})
-check('真正变更 ⇒ 绿色成功（不能因为收紧而误伤）', () => {
-  const on = toggleApi.toggleNotice({ ok: true, changed: true, application: 'applied' }, 'x', true)
-  assert.equal(on.kind, 'success')
-  assert.equal(on.applied, true)
-  assert.match(on.text, /notice\.toggleEnabled:x/)
-  const off = toggleApi.toggleNotice({ ok: true, changed: true, application: 'applied' }, 'x', false)
-  assert.match(off.text, /notice\.toggleDisabled:x/)
-})
-
-console.log('\n[3b] 开关的另外两种真实结果不得谎报成功（v1.2.0 第六轮）')
-// 实测依据：在 scratch profile 上真打 POST /toggle，宿主回
-//   {"ok":true,"changed":true,"application":"applied",...}   ← 热生效（HMR）
-// 而宿主的 setPluginEnabled 还会在某条件下 return "overridden"（index.js:1658），
-// 以及 change() 在 hmr 缺席时给 "restart-required"。这两条都是**可达**的。
-// 修复前 toggleNotice 对二者都回「已启用 {name}」绿色成功——把「没生效」说成「生效了」。
-check('application=restart-required ⇒ 必须说「重启 DSH 后生效」，不能说成已生效', () => {
-  const on = toggleApi.toggleNotice({ ok: true, changed: true, application: 'restart-required' }, 'p', true)
-  assert.notEqual(on.kind, 'success', '还没生效不能报绿色成功')
-  assert.match(on.text, /notice\.toggleRestartOn/)
-  assert.doesNotMatch(on.text, /notice\.toggleEnabled/)
-  assert.equal(on.applied, true, '已写入待重启：算「改动已受理」，与安装路径口径一致')
-  const off = toggleApi.toggleNotice({ ok: true, changed: true, application: 'restart-required' }, 'p', false)
-  assert.match(off.text, /notice\.toggleRestartOff/)
-  assert.doesNotMatch(off.text, /notice\.toggleDisabled/)
-})
-check('application=overridden ⇒ 必须说「被覆盖层压住」，不能报成已生效', () => {
-  const on = toggleApi.toggleNotice({ ok: true, changed: true, application: 'overridden' }, 'p', true)
-  assert.notEqual(on.kind, 'success', '被覆盖层压住不算生效')
-  assert.match(on.text, /notice\.toggleOverriddenOn/)
-  assert.doesNotMatch(on.text, /notice\.toggleEnabled/)
-  // 与安装路径的差别是**有意的**：安装问「包装上了吗」（装上了 → true），
-  // 开关问「状态真的切过去了吗」（被压住 → 没有）。两个问题不同，答案就该不同。
-  assert.equal(on.applied, false, '请求的状态没有生效')
-  const off = toggleApi.toggleNotice({ ok: true, changed: true, application: 'overridden' }, 'p', false)
-  assert.match(off.text, /notice\.toggleOverriddenOff/)
-})
-check('四条新文案 zh/en 都要有（缺 en 会直接显示 key）', () => {
-  for (const k of ['toggleRestartOn', 'toggleRestartOff', 'toggleOverriddenOn', 'toggleOverriddenOff']) {
-    const needle = `"notice.${k}":`
-    const count = source.split(needle).length - 1
-    assert.equal(count, 2, `notice.${k} 应在 zh/en 各有一条，实际 ${count}`)
-  }
-})
-check('两条开关路径都改用了这个函数（源码形状：不得再手写 kind 三元）', () => {
-  assert.equal(
-    /kind: payload && payload\.error \? "error" : "success"/.test(source),
-    false,
-    '旧的「只看 error」三元必须已删除'
-  )
-  const uses = source.match(/setNotice\(toggleNotice\(payload,/g) ?? []
-  assert.equal(uses.length, 2, `toggleBundle 与 toggleEntry 都应改用 toggleNotice，实际 ${uses.length} 处`)
-})
-
 console.log('\n[3c] application 封闭集合：契约外的值不得渲染成成功（TASK-02 第三项，混版本窗口）')
 // 实测依据（_verify/application-shapes.mjs + unknown-application-client.mjs）：
 // 收紧前宿主回 `application:'unknown'` / `'appliedd'` / 数字 `1` 时，
@@ -310,19 +232,6 @@ check('applicationKnown 只认封闭集合里的字符串（大小写敏感、�
     assert.equal(noticeApi.applicationKnown(bad), false, `${String(bad)} 不是字符串，不能进集合`)
   }
 })
-check('开关：契约外的 application 一律 ⇒ error + applied:false（不得谎报「已启用」）', () => {
-  for (const raw of ['unknown', 'appliedd', 'APPLIED']) {
-    const notice = toggleApi.toggleNotice({ ok: true, changed: true, application: raw }, 'p', true)
-    assert.equal(notice.kind, 'error', `${raw} ⇒ 级别必须是 error，实际 ${notice.kind}`)
-    assert.equal(notice.applied, false, `${raw} ⇒ applied 必须为 false（批量据此计失败）`)
-    assert.match(notice.text, /notice\.unknownApplication/, `${raw} ⇒ 要说「无法确认」`)
-  }
-})
-check('开关：数字 1（truthy 非字符串）也被拦——String() 后仍不在集合', () => {
-  const notice = toggleApi.toggleNotice({ ok: true, changed: true, application: 1 }, 'p', true)
-  assert.equal(notice.kind, 'error')
-  assert.match(notice.text, /notice\.unknownApplication/)
-})
 check('安装/卸载：契约外的 application ⇒ error + applied:false，且**优先于**热挂载分支', () => {
   for (const raw of ['unknown', 'appliedd']) {
     const outcome = noticeApi.noticeFromResult({ application: raw, changed: true }, 'install', 'b')
@@ -337,15 +246,6 @@ check('安装/卸载：契约外的 application ⇒ error + applied:false，且*
   assert.equal(hot.kind, 'error', '封闭集合检查必须先于 hotMounted 分支')
 })
 check('反向对照：五个合法值各自文案不变（收紧不能误伤）', () => {
-  const t1 = toggleApi.toggleNotice({ ok: true, changed: true, application: 'applied' }, 'p', true)
-  assert.equal(t1.kind, 'success')
-  assert.match(t1.text, /notice\.toggleEnabled/)
-  const t2 = toggleApi.toggleNotice({ ok: true, changed: true, application: 'restart-required' }, 'p', true)
-  assert.match(t2.text, /notice\.toggleRestartOn/)
-  const t3 = toggleApi.toggleNotice({ ok: true, changed: true, application: 'overridden' }, 'p', true)
-  assert.match(t3.text, /notice\.toggleOverriddenOn/)
-  const t4 = toggleApi.toggleNotice({ ok: true, application: 'cancelled' }, 'p', true)
-  assert.match(t4.text, /notice\.toggleCancelled/)
   const n1 = noticeApi.noticeFromResult({ application: 'applied', changed: true }, 'install', 'b')
   assert.match(n1.text, /notice\.installApplied/)
   const n2 = noticeApi.noticeFromResult({ application: 'restart-required', changed: true }, 'remove', 'b')
@@ -359,8 +259,6 @@ check('缺 application（null/undefined/空串/0）⇒ 沿用既有默认 applie
   for (const missing of [undefined, null, '', 0]) {
     const outcome = noticeApi.noticeFromResult({ changed: true, application: missing }, 'install', 'b')
     assert.equal(outcome.kind, 'success', `application=${String(missing)} 应走默认 applied`)
-    const notice = toggleApi.toggleNotice({ ok: true, changed: true, application: missing }, 'b', true)
-    assert.equal(notice.kind, 'success')
   }
 })
 check('notice.unknownApplication zh/en 各一条（缺 en 直接显示 key）', () => {
@@ -368,28 +266,10 @@ check('notice.unknownApplication zh/en 各一条（缺 en 直接显示 key）', 
   assert.equal(count, 2, `应在 zh/en 各有一条，实际 ${count}`)
 })
 check('两条渲染路径都真的过守卫（源码形状：不得再有绕过 applicationKnown 的回执函数体）', () => {
-  for (const fn of ['function noticeFromResult(', 'function toggleNotice(']) {
+  for (const fn of ['function noticeFromResult(']) {
     const body = grab(fn)
     assert.match(body, /applicationKnown\(/, `${fn} 的函数体必须调用 applicationKnown`)
     assert.match(body, /notice\.unknownApplication/, `${fn} 必须有「无法确认」出口`)
-  }
-})
-
-console.log('\n[4] readOnlyReason.not-removable 必须有文案（否则开关被误解锁）')
-check('zh/en 两张表都定义了 not-removable', () => {
-  const code = source
-  // zh 表与 en 表各一次
-  const hits = code.match(/"readonlyReason\.not-removable":\s*"[^"]+"/g) ?? []
-  assert.equal(hits.length, 2, `zh/en 各应有一条，实际 ${hits.length}`)
-})
-check('宿主的三个 READ_ONLY_CODES 在客户端都有文案（不许漏）', () => {
-  // 与 plugin-market/lib/index.js 的 READ_ONLY_CODES 对齐。
-  // 注意这里用字符串拼接而不是 new RegExp 模板：在 new RegExp 的字符串里写
-  // `\\.` 会变成「字面反斜杠 + 任意字符」，反而匹配不上（我第一版就踩了这个坑）。
-  for (const reasonCode of ['management-required', 'unaddressable', 'not-removable']) {
-    const needle = `"readonlyReason.${reasonCode}":`
-    const count = source.split(needle).length - 1
-    assert.equal(count, 2, `readonlyReason.${reasonCode} 应在 zh/en 各有一条，实际 ${count}`)
   }
 })
 

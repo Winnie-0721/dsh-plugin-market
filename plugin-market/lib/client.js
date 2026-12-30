@@ -510,7 +510,7 @@ window.__ModuleLoader__.load({
     var STYLE_ID = "deepseek-harness-market-style";
     var SEARCH_DEBOUNCE_MS = 300;
     /** 成功/信息类提示的存活时间：与 .dshpm-noticeTimer 的动画时长必须一致。 */
-    var NOTICE_DISMISS_MS = 4600;
+    var NOTICE_DISMISS_MS = 2600;
     /** 退场动画时长：与 .dshpm-notice[data-open="false"] 的 transition 时长一致。 */
     var NOTICE_CLOSE_MS = 200;
     var PAGE_SIZE = 24;

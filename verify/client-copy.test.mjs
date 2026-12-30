@@ -349,7 +349,7 @@ check('「重试」必须重抓它自己那一页的数据（发现页重抓目�
 })
 check('退场计时器只准清掉「为它起的那条」回执（审计发现的 200ms 吞新回执）', () => {
   // 旧写法 setTimeout 里无条件 setNotice(null)：退场窗口（200ms）内来了新回执，
-  // 旧计时器到期会把**新回执**也清掉——新回执本该活 NOTICE_DISMISS_MS(4600ms)。
+  // 旧计时器到期会把**新回执**也清掉——新回执本该活 NOTICE_DISMISS_MS(2600ms)。
   assert.match(source, /noticeClosingRef/, '要记住退场计时器是为哪条回执起的')
   // 关键：必须在**排队之前**把目标取值存进局部变量。setNotice 的函数式 updater 是等渲染时
   // 才执行的，若在它之前清掉 ref，比较时两边都是 null、判定失败，回执永远关不掉

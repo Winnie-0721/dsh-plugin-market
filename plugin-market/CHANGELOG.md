@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.9
+
+- **chore(ui)：插件说明汉化 —— 「插件 - 已安装」里的 deepseek-harness-market 显示中文说明。**
+
+  官方插件管理页的说明来自包内 `locale/<语言>.json` 的 `meta.description`，
+  经 `exports` 的 `./locale/*.json` 解析；此前本包没有 locale 文件，只能显示
+  `package.json` 里的英文 description。
+
+  **改动**：
+  - 新增 `locale/en.json` / `locale/zh.json`（`meta.description`，不声明 title，保留包名作为条目名）；
+  - `package.json` 的 `exports` 暴露 `./locale/*.json`，`files` 收录 `locale`；
+  - `meta.detail` 按语言指向 `README.zh.md` / `README.md`（详情页正文随界面语言切换）；
+  - 新增门禁 `verify/plugin-locale.test.mjs`（8 条断言）。
+
+  门禁 41/41。
+
 ## 1.4.8
 
 - **fix(ui)：更新角标位置不对 —— 它贴在整行右上角，而不是图标右上角。**

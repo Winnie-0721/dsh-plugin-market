@@ -1,6 +1,6 @@
 {
   "name": "deepseek-harness-market",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "description": "DeepSeek Harness plugin market: browse and search the community catalog inside the sidebar, install, update, enable, disable and remove plugins without leaving the GUI. Ships a host half plus a web client half in one package.",
   "keywords": [
     "deepseek",
@@ -26,7 +26,8 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -48,6 +49,7 @@
     "cordis.patch.yml",
     "README.md",
     "README.zh.md",
-    "LICENSE"
+    "LICENSE",
+    "locale"
   ]
 }

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "description": "Browse and search the community plugin catalog in the sidebar, and install, update, enable, disable and remove plugins without leaving the GUI. One package ships both the host half and the web client half.",
+    "detail": "README.md"
+  }
+}

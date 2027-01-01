@@ -1,36 +1,45 @@
 /**
  * 发布产物契约（MARKET-PACK-01 补充）：
- * 同时用 npm pack --dry-run --json 与 pnpm pack --pack-destination <tmp> 真实打包，
+ * 在临时复制目录里分别执行 npm pack 与 pnpm pack（不在真实仓库目录写删 node_modules，保证并发测试零干扰），
  * 验证两种 tarball 都包含 package/node_modules/dsh-market-ui/*，且包内 package.json
- * 的 dependencies['dsh-market-ui'] 是精确版本号（非 file: 本地路径），防止同名第三方包混入。
- *
- * 注意：pnpm pack 会执行 prepack/postpack 脚本；测试在临时目录与主包目录均保持干净。
+ * 的 dependencies['dsh-market-ui'] 是精确版本号（非 file:），防止安装时拉到第三方同名包。
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, existsSync, cpSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const PKG_DIR = fileURLToPath(new URL('../plugin-market', import.meta.url))
-const pkg = JSON.parse(readFileSync(join(PKG_DIR, 'package.json'), 'utf8'))
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const SRC_PKG_DIR = join(ROOT, 'plugin-market')
+const pkg = JSON.parse(readFileSync(join(SRC_PKG_DIR, 'package.json'), 'utf8'))
 assert.equal(pkg.dependencies['dsh-market-ui'], pkg.version)
 assert.deepEqual(pkg.bundleDependencies, ['dsh-market-ui'])
 
-const nodeDir = dirname(process.execPath)
-const npmCliCandidates = [
-  process.env.npm_execpath,
-  join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-  join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')
-].filter(Boolean)
-const npmCli = npmCliCandidates.find((p) => p.endsWith('.js') && existsSync(p))
-assert.ok(npmCli, '定位 npm-cli.js')
-
 const tmp = mkdtempSync(join(tmpdir(), 'pm-pack-gate-'))
 try {
-  // 1) npm pack 真实打包到临时目录
-  execFileSync(process.execPath, [npmCli, 'pack', '--pack-destination', tmp], { cwd: PKG_DIR, stdio: 'pipe' })
+  const stagePkg = join(tmp, 'plugin-market')
+  cpSync(SRC_PKG_DIR, stagePkg, { recursive: true, filter: (src) => !src.includes('node_modules') })
+
+  function findNpmCli() {
+    if (process.env.npm_execpath && process.env.npm_execpath.endsWith('.js') && existsSync(process.env.npm_execpath)) return process.env.npm_execpath
+    const cmd = process.platform === 'win32' ? 'where.exe' : 'which'
+    const paths = execFileSync(cmd, ['npm'], { encoding: 'utf8' }).split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+    for (const p of paths) {
+      const dir = dirname(p)
+      for (const cand of [
+        join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+        join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+        join(dir, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')
+      ]) { if (existsSync(cand)) return resolve(cand) }
+    }
+    throw new Error('无法通过 PATH 上的 npm 定位 npm-cli.js')
+  }
+  const npmCli = findNpmCli()
+
+  // 1) npm pack（冒烟与 npm 暂存发布同生命周期）
+  execFileSync(process.execPath, [npmCli, 'pack', '--pack-destination', tmp], { cwd: stagePkg, stdio: 'pipe' })
   const npmTgz = join(tmp, `deepseek-harness-market-${pkg.version}.tgz`)
   assert.ok(statSync(npmTgz).size > 100000)
   const npmEntries = execFileSync('tar', ['-tzf', npmTgz], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean)
@@ -38,26 +47,21 @@ try {
     assert.ok(npmEntries.includes(req), `npm pack 产物缺少 ${req}`)
   }
 
-  // 2) pnpm pack（release.ps1 -CiPack 实际使用的命令）
-  const pnpmCli = join(process.env.LOCALAPPDATA || '', 'pnpm', 'bin', 'pnpm.cjs')
-  const pnpmFallback = ['pnpm']
+  // 2) pnpm pack（GitHub Release -CiPack 使用的命令），使用独立 stage 避免与 npm pack 串行写同一目录
+  const stagePnpm = join(tmp, 'stage-pnpm')
+  cpSync(SRC_PKG_DIR, stagePnpm, { recursive: true, filter: (src) => !src.includes('node_modules') })
   const pnpmOut = join(tmp, 'pnpm-out')
-  const fsMod = await import('node:fs')
-  fsMod.mkdirSync(pnpmOut, { recursive: true })
-  const globalPnpmCjs = process.env.APPDATA ? join(process.env.APPDATA, 'npm', 'node_modules', 'pnpm', 'bin', 'pnpm.cjs') : ''
-  if (globalPnpmCjs && existsSync(globalPnpmCjs)) {
-    execFileSync(process.execPath, [globalPnpmCjs, 'pack', '--pack-destination', pnpmOut], { cwd: PKG_DIR, stdio: 'pipe' })
-  } else {
-    execFileSync('pnpm', ['pack', '--pack-destination', pnpmOut], { cwd: PKG_DIR, stdio: 'pipe', shell: true })
-  }
+  mkdirSync(pnpmOut, { recursive: true })
+  execFileSync('pnpm', ['pack', '--pack-destination', pnpmOut], { cwd: stagePnpm, stdio: 'pipe', shell: true })
   const pnpmTgz = join(pnpmOut, `deepseek-harness-market-${pkg.version}.tgz`)
   const pnpmEntries = execFileSync('tar', ['-tzf', pnpmTgz], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean)
   for (const req of ['package/node_modules/dsh-market-ui/package.json', 'package/node_modules/dsh-market-ui/lib/client.js']) {
     assert.ok(pnpmEntries.includes(req), `pnpm pack 产物缺少 ${req}`)
   }
 
-  // 3) prepack 暂存目录已被 postpack 清理（不污染仓库 node_modules）
-  assert.equal(existsSync(join(PKG_DIR, 'node_modules', 'dsh-market-ui')), false, '打包后暂存副本已清理')
+  // 3) 暂存目录已被 postpack 清理，仓库本体 node_modules 未被触碰
+  assert.equal(existsSync(join(stagePkg, 'node_modules', 'dsh-market-ui')), false)
+  assert.equal(existsSync(join(stagePnpm, 'node_modules', 'dsh-market-ui')), false)
   console.log(`release-pack-contents：npm pack 与 pnpm pack 均包含内嵌 dsh-market-ui（npm ${npmEntries.length} 项 / pnpm ${pnpmEntries.length} 项），全部通过`)
 } finally {
   rmSync(tmp, { recursive: true, force: true })

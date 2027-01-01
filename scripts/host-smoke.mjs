@@ -273,7 +273,7 @@ try {
   // 2. 升级到第二个补丁版本的真实 tgz 并重启验证
   const m = expectedVersion.match(/^(\d+)\.(\d+)\.(\d+)$/)
   const nextVersion = m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : `${expectedVersion}-smoke.1`
-  const tgz2 = packVersionedTgz(nextVersion)
+  const tgz2 = argOf('--upgrade-tgz') || packVersionedTgz(nextVersion)
   console.log(`[smoke] 升级到更高补丁版本 tgz：${tgz2}`)
   runDsh(['plugin', '--profile', profileName, 'add', tgz2])
   await bootAndCheck('2. 升级 tgz 并重启', true, nextVersion)

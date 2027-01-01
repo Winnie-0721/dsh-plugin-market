@@ -195,6 +195,12 @@ jobs:
             echo "$SPEC 尚未公开——将提交暂存发布（暂存后仍需人工 2FA 批准才公开）"
           fi
 
+      # 发布前硬门禁：npm 暂存发布的包体必须与 GitHub Release 的 pnpm pack 一样内嵌 dsh-market-ui，
+      # 且不残留 file: 依赖，避免安装时从 registry 拉到第三方同名包。
+      - name: 校验 npm 暂存发布产物内嵌 UI 子包（npm pack --dry-run）
+        run: node scripts/check-pack-ui.mjs
+        working-directory: .
+
       # 本包在 npmjs.com 的 Trusted Publisher 只授予 `npm stage publish` 与 `npm dist-tag`，
       # 没有 `npm publish` → 用普通 `npm publish` 会被拒：
       #   403 OIDC permission denied for this action

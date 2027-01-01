@@ -64,6 +64,13 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.20.0",
-    "dsh-market-ui": "file:ui-market"
+    "dsh-market-ui": "1.5.0"
+  },
+  "bundleDependencies": [
+    "dsh-market-ui"
+  ],
+  "scripts": {
+    "prepack": "node scripts/prepare-bundled-ui.mjs",
+    "postpack": "node scripts/clean-bundled-ui.mjs"
   }
 }

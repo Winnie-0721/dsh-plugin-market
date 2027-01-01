@@ -158,7 +158,7 @@ async function invoke(route, method, path, body) {
   let thrown = null
   try {
     await Promise.race([
-      Promise.resolve(route.handler(req, res)),
+      Promise.resolve(route.handler(req, res, { principal: { kind: "owner" } })),
       new Promise((_, rej) => setTimeout(() => rej(new Error('handler 超时 20s')), 20000).unref()),
     ])
   } catch (e) {

@@ -49,7 +49,7 @@ async function request(path, payload) {
     socket: { remoteAddress: '127.0.0.1' }
   })
   let out
-  await handler(req, { writeHead() {}, setHeader() {}, end(chunk) { out = JSON.parse(chunk) } })
+  await handler(req, { writeHead() {}, setHeader() {}, end(chunk) { out = JSON.parse(chunk) } }, { principal: { kind: 'owner' } })
   return out
 }
 

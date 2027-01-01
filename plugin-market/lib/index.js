@@ -21,6 +21,7 @@ import {
   pickQueryInt,
   pickQueryText,
   readJsonObject,
+  requireOwnerPeer,
   requireSameOrigin,
   sendError,
   sendJson,
@@ -2075,8 +2076,12 @@ export function apply(ctx, config) {
   const disposeRoute = webServer.register({
     kind: 'prefix',
     path: ROUTE_PREFIX,
-    handler: async (req, res) => {
+    // 默认要求认证（官方 WebRoute.auth 默认 'required'），并在统一前缀入口强制 owner 校验：
+    // 市场全部路由（包括只读目录、状态与设置）都只对 owner 开放，避免后续新增子路由漏挂鉴权。
+    auth: 'required',
+    handler: async (req, res, peer) => {
       try {
+        if (!requireOwnerPeer(req, res, peer)) return
         await routes.dispatch(req, res)
       } catch (error) {
         // 这里只负责让客户端拿到一个能读的 500；细节进日志与 hint，不假装成功。

@@ -106,6 +106,7 @@ window.__ModuleLoader__.load({
         type: 'button',
         className: 'dshpm-switch',
         role: 'switch',
+        disabled: props.disabled === true,
         'aria-checked': props.checked ? 'true' : 'false',
         'aria-label': props.label,
         title: props.title || props.label,
@@ -113,38 +114,109 @@ window.__ModuleLoader__.load({
       });
     }
 
+    function normalizePrefs(p) {
+      var src = p && typeof p === 'object' ? p : {};
+      return {
+        pluginsTab: src.pluginsTab !== false,
+        sidebarEntry: src.sidebarEntry === true,
+        channel: typeof src.channel === 'string' ? src.channel : ''
+      };
+    }
+
+    function applyPatchToPrefs(base, patch) {
+      var next = { pluginsTab: base.pluginsTab, sidebarEntry: base.sidebarEntry, channel: base.channel || '' };
+      if (typeof patch.pluginsTab === 'boolean') next.pluginsTab = patch.pluginsTab;
+      if (typeof patch.sidebarEntry === 'boolean') next.sidebarEntry = patch.sidebarEntry;
+      if (Object.prototype.hasOwnProperty.call(patch, 'channel')) next.channel = patch.channel === null ? '' : String(patch.channel || '');
+      return next;
+    }
+
     function MarketSettingsForm() {
-      var state = React.useState({ pluginsTab: true, sidebarEntry: false, channel: '' });
+      var initial = { pluginsTab: true, sidebarEntry: false, channel: '' };
+      var state = React.useState(initial);
       var prefs = state[0], setPrefs = state[1];
+      var loadedState = React.useState(false);
+      var loaded = loadedState[0], setLoaded = loadedState[1];
       var noticeState = React.useState(null);
       var notice = noticeState[0], setNotice = noticeState[1];
+      var prefsRef = React.useRef(initial);
+      var confirmedRef = React.useRef(initial);
+      var pendingRef = React.useRef([]);
+      var queueRef = React.useRef(Promise.resolve());
+      var loadedRef = React.useRef(false);
+      var aliveRef = React.useRef(true);
+
+      function update(next) {
+        var normalized = { pluginsTab: next.pluginsTab !== false, sidebarEntry: next.sidebarEntry === true, channel: next.channel || '' };
+        prefsRef.current = normalized;
+        if (aliveRef.current) setPrefs(normalized);
+      }
+      function syncLocalFromQueue() {
+        var next = confirmedRef.current;
+        for (var i = 0; i < pendingRef.current.length; i += 1) next = applyPatchToPrefs(next, pendingRef.current[i].patch);
+        update(next);
+      }
+      function removePending(item) {
+        var idx = pendingRef.current.indexOf(item);
+        if (idx !== -1) pendingRef.current.splice(idx, 1);
+      }
+
       React.useEffect(function () {
-        var alive = true;
-        readStatusPrefs().then(function (p) { if (alive && p) setPrefs({ pluginsTab: p.pluginsTab !== false, sidebarEntry: p.sidebarEntry === true, channel: p.channel || '' }); });
-        return function () { alive = false; };
+        aliveRef.current = true;
+        var onPrefsChanged = function (ev) {
+          var detail = ev && ev.detail;
+          if (!detail || typeof detail !== 'object') return;
+          if (typeof detail.pluginsTab !== 'boolean' && typeof detail.sidebarEntry !== 'boolean' && detail.channel === undefined) return;
+          // 外部面板已确认的广播：只刷新本地已确认基线（叠加本地面板尚未确认的队列操作），不再向外广播。
+          confirmedRef.current = normalizePrefs(detail);
+          syncLocalFromQueue();
+        };
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          window.addEventListener(PREFS_EVENT, onPrefsChanged);
+        }
+        readStatusPrefs().then(function (p) {
+          if (!aliveRef.current || !p || typeof p !== 'object') return;
+          confirmedRef.current = normalizePrefs(p);
+          loadedRef.current = true;
+          setLoaded(true);
+          syncLocalFromQueue();
+        });
+        return function () {
+          aliveRef.current = false;
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener(PREFS_EVENT, onPrefsChanged);
+          }
+        };
       }, []);
 
-      function update(next) { setPrefs({ pluginsTab: next.pluginsTab, sidebarEntry: next.sidebarEntry, channel: next.channel || '' }); }
       function save(field, value) {
-        var nextTab = field === 'pluginsTab' ? value : prefs.pluginsTab;
-        var nextSide = field === 'sidebarEntry' ? value : prefs.sidebarEntry;
-        if (!nextTab && !nextSide) { setNotice(t('notice.lastDoorClosed')); return; }
-        var prev = prefs;
-        var optimistic = { pluginsTab: nextTab, sidebarEntry: nextSide, channel: field === 'channel' ? value : prefs.channel };
-        update(optimistic);
-        broadcastPrefs(optimistic);
+        if (!loadedRef.current) return; // 未从 /status 读到真实配置前绝不提交
+        var patch;
+        if (field === 'pluginsTab') patch = { pluginsTab: value === true };
+        else if (field === 'sidebarEntry') patch = { sidebarEntry: value === true };
+        else if (field === 'channel') patch = { channel: value === '' ? null : value };
+        else return;
+        // 前端预检基于当前已知（含已排队）状态，最终由服务端权威校验。
+        var next = applyPatchToPrefs(prefsRef.current, patch);
+        if (!next.pluginsTab && !next.sidebarEntry) { setNotice(t('notice.lastDoorClosed')); return; }
+        update(next);
         setNotice(null);
-        var body = { pluginsTab: nextTab, sidebarEntry: nextSide };
-        if (field === 'channel') body.channel = value === '' ? null : value;
-        else if (prefs.channel) body.channel = prefs.channel;
-        postPrefs(body).then(function (saved) {
-          update(saved);
-          broadcastPrefs(saved);
-        }).catch(function () {
-          update(prev);
-          broadcastPrefs(prev);
-          setNotice(t('notice.prefsFailed'));
-        });
+        var item = { patch: patch };
+        pendingRef.current.push(item);
+        var run = function () {
+          return postPrefs(patch).then(function (saved) {
+            confirmedRef.current = normalizePrefs(saved);
+            removePending(item);
+            syncLocalFromQueue();
+            // 只在服务端确认成功后广播给其它页面；失败回滚不广播，避免其它页面闪烁。
+            broadcastPrefs(saved);
+          }, function () {
+            removePending(item);
+            syncLocalFromQueue();
+            if (aliveRef.current) setNotice(t('notice.prefsFailed'));
+          });
+        };
+        queueRef.current = queueRef.current.then(run, run);
       }
 
       return el('div', { className: 'dshpm-configCard' },
@@ -152,13 +224,13 @@ window.__ModuleLoader__.load({
         notice ? el('div', { style: { color: 'var(--dsw-alias-state-warn-text,#b45309)' } }, notice) : null,
         el('div', { className: 'dshpm-configRow' },
           el('div', { className: 'dshpm-configLabel' }, el('span', null, t('config.pluginsTab')), el('span', { className: 'dshpm-configHint' }, t('config.pluginsTabHint'))),
-          el(Switch, { checked: prefs.pluginsTab, onToggle: function () { save('pluginsTab', !prefs.pluginsTab); }, label: t('config.pluginsTab') })),
+          el(Switch, { checked: prefs.pluginsTab, disabled: !loaded, onToggle: function () { save('pluginsTab', !prefs.pluginsTab); }, label: t('config.pluginsTab') })),
         el('div', { className: 'dshpm-configRow' },
           el('div', { className: 'dshpm-configLabel' }, el('span', null, t('config.sidebarEntry')), el('span', { className: 'dshpm-configHint' }, t('config.sidebarEntryHint'))),
-          el(Switch, { checked: prefs.sidebarEntry, onToggle: function () { save('sidebarEntry', !prefs.sidebarEntry); }, label: t('config.sidebarEntry') })),
+          el(Switch, { checked: prefs.sidebarEntry, disabled: !loaded, onToggle: function () { save('sidebarEntry', !prefs.sidebarEntry); }, label: t('config.sidebarEntry') })),
         el('div', { className: 'dshpm-configRow' },
           el('div', { className: 'dshpm-configLabel' }, el('span', null, t('config.channel'))),
-          el('select', { value: prefs.channel || '', className: 'dshpm-select', onChange: function (ev) { save('channel', ev.target.value); } },
+          el('select', { value: prefs.channel || '', disabled: !loaded, className: 'dshpm-select', onChange: function (ev) { save('channel', ev.target.value); } },
             el('option', { value: '' }, t('config.channelAuto')),
             el('option', { value: 'stable' }, t('config.channelStable')),
             el('option', { value: 'beta' }, t('config.channelBeta')),

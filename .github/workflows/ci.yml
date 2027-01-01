@@ -47,7 +47,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.14.0'
+          node-version: '24.22.3'
 
       - name: 安装指定版本 DSH CLI
         run: npm install -g --no-audit --no-fund @deepseek-ai/dsh@${{ matrix.dsh-version }}

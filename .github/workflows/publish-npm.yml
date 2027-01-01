@@ -64,7 +64,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.14.0'
+          node-version: '24.22.3'
           # 故意不写 registry-url：npmjs 是默认 registry；写它反而会让 setup-node
           # 注入 NODE_AUTH_TOKEN=github.token（对 npm 无效），可能盖过 OIDC。
 

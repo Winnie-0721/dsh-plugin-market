@@ -134,7 +134,7 @@ async function postInstall(body) {
   if (!route) return { thrown: new Error('插件路由未注册'), out: { status: 0, body: '', ended: false } }
   const { res, out } = makeRes()
   try {
-    await route.handler(makeReq('POST', '/plugin-market/install', JSON.stringify(body)), res)
+    await route.handler(makeReq('POST', '/plugin-market/install', JSON.stringify(body)), res, { principal: { kind: 'owner' } })
   } catch (error) {
     return { thrown: error, out }
   }

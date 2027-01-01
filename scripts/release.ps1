@@ -551,6 +551,11 @@ if ($CiPack) {
   } finally { Pop-Location }
   $tgz = Join-Path $distDir "$($manifest.name)-$version.tgz"
   if (-not (Test-Path $tgz)) { throw "没有生成预期的 tarball：$tgz" }
+  $tgzEntries = & tar -tf $tgz
+  if (-not ($tgzEntries -contains 'package/node_modules/dsh-market-ui/package.json')) {
+    throw '发布 tarball 缺少内嵌的 node_modules/dsh-market-ui/package.json（bundleDependencies 未生效）'
+  }
+  Ok 'tarball 内含内嵌 dsh-market-ui 子包（安装 tgz 即可解析，不依赖 file: 或第三方同名包）'
   Ok ("tarball: " + (Split-Path $tgz -Leaf) + "（" + [math]::Round((Get-Item $tgz).Length / 1KB) + " KB）")
 
   Push-Location $root
@@ -619,8 +624,15 @@ Step '3/5 写入版本'
 if (-not $LocalOnly -and $version -ne $current) {
   $raw = Get-Content $manifestPath -Raw -Encoding UTF8
   $updated = $raw -replace '"version"\s*:\s*"[^"]+"', ('"version": "' + $version + '"')
+  $updated = $updated -replace '"dsh-market-ui"\s*:\s*"\d+\.\d+\.\d+"', ('"dsh-market-ui": "' + $version + '"')
   [System.IO.File]::WriteAllText($manifestPath, $updated, [System.Text.UTF8Encoding]::new($false))
-  Ok "package.json version → $version"
+  $uiManifestPath = Join-Path $pkgDir 'ui-market\package.json'
+  if (Test-Path $uiManifestPath) {
+    $uiRaw = Get-Content $uiManifestPath -Raw -Encoding UTF8
+    $uiUpdated = $uiRaw -replace '"version"\s*:\s*"[^"]+"', ('"version": "' + $version + '"')
+    [System.IO.File]::WriteAllText($uiManifestPath, $uiUpdated, [System.Text.UTF8Encoding]::new($false))
+  }
+  Ok "package.json / ui-market version 与 dependencies.dsh-market-ui 同步 → $version"
 }
 if ($LocalOnly) {
   Write-Host ''

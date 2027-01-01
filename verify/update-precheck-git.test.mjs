@@ -42,7 +42,7 @@ async function serve(manager, catalogExtra = {}) {
   }
   const mod = await import(entry + '?probe=' + Math.random())
   mod.apply(ctx)
-  const server = http.createServer((req, res) => { void route.handler(req, res) })
+  const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
   return { port: server.address().port, close: () => { server.close(); catalogServer.close() } }
 }
@@ -162,7 +162,7 @@ await check('update-state 事件把阶段同步到作业 publicView.phase', asyn
   const mod = await import(entry + '?probe=' + Math.random())
   mod.apply(ctx)
   assert.equal(handlers.length, 1, 'apply 应订阅官方 plugin-manager/update-state 事件')
-  const server = http.createServer((req, res) => { void route.handler(req, res) })
+  const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
   try {
     const sub = await request(server.address().port, 'POST', '/plugin-market/install', { name: 'demo-plugin', spec: 'demo-plugin', kind: 'update', async: true })
@@ -231,7 +231,7 @@ await check('install-state 更新 attempt；install-log 入缓冲已脱敏；/di
   mod.apply(ctx)
   assert.ok((handlers['plugin-manager/install-state'] || []).length === 1, '应订阅 install-state')
   assert.ok((handlers['plugin-manager/install-log'] || []).length === 1, '应订阅 install-log')
-  const server = http.createServer((req, res) => { void route.handler(req, res) })
+  const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
   try {
     const port = server.address().port

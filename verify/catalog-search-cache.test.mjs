@@ -273,7 +273,120 @@ await awaitCheck('sortPlugins(name) 预计算小写键保持全序与大小写�
   ]
   assert.deepEqual(sortPlugins(items, 'name').map((x) => x.id), ['d/4', 'a/1', 'b/2', 'c/3'])
 })
-console.log('')
+
+// ── [6] MARKET-PERF-03：capabilities 失效正确性 + 快照级缓存无 16,384 清空抖动 ──
+console.log('\n[6] 搜索缓存整改：字段原地修改立即失效 & 2 万条目录不反复全量重建')
+
+const { getSearchCacheDiagnostics } = await import('../plugin-market/lib/catalog.js')
+
+await awaitCheck('同一 item 引用原地修改 capabilities（push / 替换 / 清空）后搜索立即反映新结果', () => {
+  const target = normalizeItem({
+    name: 'cap-target',
+    owner: 'owner',
+    url: 'https://github.com/owner/cap-target',
+    description: { zh: '普通工具', en: 'plain tool' },
+    capabilities: ['network']
+  })
+  const list = [target]
+  assert.equal(filterPlugins(list, { query: 'fs-write' }).length, 0, '初始不应命中未声明的 fs-write')
+  assert.equal(filterPlugins(list, { query: 'network' }).length, 1, '初始 network 命中')
+
+  // 1) 原地 push（数组引用不变，最容易骗过只比对引用或只缓存 WeakMap 的实现）
+  target.capabilities.push('fs-write')
+  assert.equal(filterPlugins(list, { query: 'fs-write' }).length, 1, '原地 push capabilities 后必须立即能搜到')
+  assert.equal(filterPlugins(list, { query: 'network' }).length, 1, '原有 capability 仍能搜到')
+
+  // 2) 原地清空并换成别的能力：旧能力不能留下旧结果
+  target.capabilities.splice(0, target.capabilities.length, 'terminal')
+  assert.equal(filterPlugins(list, { query: 'fs-write' }).length, 0, '删除旧 capability 后不能再搜到旧值')
+  assert.equal(filterPlugins(list, { query: 'network' }).length, 0, '删除 network 后不能再搜到 network')
+  assert.equal(filterPlugins(list, { query: 'terminal' }).length, 1, '新 capability 必须能搜到')
+
+  // 3) 替换整个 capabilities 数组为 null（变回未扫描）
+  target.capabilities = null
+  assert.equal(filterPlugins(list, { query: 'terminal' }).length, 0, 'capabilities 置 null 后不能残留旧缓存')
+
+  // 4) description 内层字段原地改写也不能吃旧缓存
+  target.description.en = 'teleport gate'
+  assert.equal(filterPlugins(list, { query: 'teleport' }).length, 1, '原地改 description.en 后必须立即命中')
+})
+
+await awaitCheck('同一快照数组原地替换元素（引用/URL 相同但 capabilities 不同）不串槽位', () => {
+  const a = normalizeItem({ name: 'slot-a', owner: 'o', url: 'https://github.com/o/shared-slot', capabilities: ['alpha-cap'] })
+  const b = normalizeItem({ name: 'slot-b', owner: 'o', url: 'https://github.com/o/shared-slot', capabilities: ['beta-cap'] })
+  const list = [a]
+  assert.equal(filterPlugins(list, { query: 'alpha-cap' }).length, 1)
+  assert.equal(filterPlugins(list, { query: 'beta-cap' }).length, 0)
+  list[0] = b
+  assert.equal(filterPlugins(list, { query: 'beta-cap' }).length, 1, '同一数组下标换成新对象后必须按新元素匹配')
+  assert.equal(filterPlugins(list, { query: 'alpha-cap' }).length, 0, '旧元素 capabilities 不能残留')
+})
+
+await awaitCheck('新快照（新数组 + capabilities 变化）立即生效，且互不污染', () => {
+  const before = [normalizeItem({ name: 'p', owner: 'o', url: 'https://github.com/o/p', capabilities: ['old-skill'] })]
+  const after = [normalizeItem({ name: 'p', owner: 'o', url: 'https://github.com/o/p', capabilities: ['new-skill'] })]
+  assert.equal(filterPlugins(before, { query: 'old-skill' }).length, 1)
+  assert.equal(filterPlugins(before, { query: 'new-skill' }).length, 0)
+  assert.equal(filterPlugins(after, { query: 'new-skill' }).length, 1)
+  assert.equal(filterPlugins(after, { query: 'old-skill' }).length, 0, '新快照同 URL 不得命中旧快照的 capabilities')
+  assert.equal(filterPlugins(before, { query: 'old-skill' }).length, 1, '回到旧数组查询也应按其自身内容回答')
+  assert.deepEqual(getSearchCacheDiagnostics().activeSnapshotItems, 1)
+})
+
+await awaitCheck('20,000 条目录（> 18,281）：同一快照连续搜索 + 分类过滤后零全量重建', () => {
+  const N = 20000
+  const plugins = Array.from({ length: N }, (_, i) => normalizeItem({
+    name: 'plugin-' + i,
+    owner: 'owner' + (i % 500),
+    url: 'https://github.com/owner' + (i % 500) + '/plugin-' + i,
+    category: i % 2 === 0 ? 'tools' : 'ui',
+    description: { zh: '第 ' + i + ' 个工具插件', en: 'catalog tool ' + i },
+    capabilities: i % 2 === 0 ? ['network', 'fs-read'] : ['clipboard']
+  }))
+  // 预热：建立该快照槽位
+  const warmHits = ids(filterPlugins(plugins, { query: 'network' }))
+  const afterWarm = getSearchCacheDiagnostics()
+
+  // 连续多轮不同查询 + 交替分类过滤（过滤不能破坏下标对齐导致重复重建）
+  for (let round = 0; round < 5; round += 1) {
+    const q = round % 2 === 0 ? 'network' : 'clipboard'
+    const cat = round % 2 === 0 ? 'all' : 'ui'
+    filterPlugins(plugins, { query: q, category: cat })
+  }
+  const back = filterPlugins(plugins, { query: 'network' })
+  const afterLoops = getSearchCacheDiagnostics()
+  assert.equal(afterLoops.builds - afterWarm.builds, 0, '同一快照暖缓存后任何连续搜索/切分类都不应重新折叠字段')
+  assert.deepEqual(ids(back), warmHits, '暖缓存结果必须与首轮完全一致')
+})
+
+await awaitCheck('20,000 条目录：每轮 joinInstalled 产生全新对象拷贝也不触发 16,384 式全量重建', () => {
+  const N = 20000
+  const raw = Array.from({ length: N }, (_, i) => normalizeItem({
+    name: 'plug-' + i,
+    owner: 'owner' + (i % 500),
+    url: 'https://github.com/owner' + (i % 500) + '/plug-' + i,
+    description: { zh: '工具 ' + i, en: 'tool ' + i },
+    capabilities: i % 2 === 0 ? ['network'] : ['ui']
+  }))
+  // 冷启动第 0 轮（用 joinInstalled 后的新数组作为活动快照）
+  const firstJoined = joinInstalled(raw, [{ name: 'other', version: '1.0.0' }])
+  filterPlugins(firstJoined, { query: 'network' })
+  const baseline = getSearchCacheDiagnostics()
+
+  // 模拟真实 /catalog 每轮 bundles 状态变化 → joinInstalled 每次生成整批 {...item} 新对象
+  for (let round = 1; round <= 5; round += 1) {
+    const before = getSearchCacheDiagnostics()
+    const joined = joinInstalled(raw, [{ name: 'other', version: '1.0.' + round }])
+    assert.notEqual(joined, firstJoined)
+    const hits = filterPlugins(joined, { query: 'network' })
+    const after = getSearchCacheDiagnostics()
+    assert.equal(hits.length, N / 2, '搜索结果必须准确')
+    assert.equal(after.builds - before.builds, 0, '第 ' + round + ' 轮全新拷贝不应重算任何字段折叠（跨拷贝代缓存命中）')
+  }
+  const total = getSearchCacheDiagnostics()
+  assert.equal(total.builds - baseline.builds, 0, '5 轮 20,000 条全新拷贝累计字段重折叠次数必须为 0')
+  assert.equal(total.generationRotations - baseline.generationRotations, 0, '20,000 条工作集不应触发代轮换（无硬顶 clear 抖动）')
+})
 if (failures.length > 0) {
   console.log(`目录搜索记忆化回归：${passed} 通过，${failures.length} 失败`)
   for (const failure of failures) console.log(`  ✗ ${failure.name}: ${failure.message}`)

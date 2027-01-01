@@ -10,9 +10,9 @@
  * 不碰磁盘，直接给合并后的校验结论。
  */
 
-import { mkdir, readFile as fsReadFile, writeFile as fsWriteFile } from 'node:fs/promises'
+import { mkdir, readFile as fsReadFile, rename as fsRename, unlink as fsUnlink, writeFile as fsWriteFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 export const MARKET_PREF_CHANNELS = Object.freeze(['stable', 'beta', 'dev'])
 export const DEFAULT_MARKET_PREFS = Object.freeze({ pluginsTab: true, sidebarEntry: false })
@@ -57,7 +57,8 @@ export function validateMarketPrefs(input, current = DEFAULT_MARKET_PREFS) {
  * @param {string} [options.dir] - 目录（默认 `~/.dsh/plugin-market` 或传入的 profileDir），文件名 market-prefs.json。
  * @param {string} [options.profileDir] - 同 dir，语义为 profile 目录。
  * @param {Function} [options.readFile] - 注入读文件函数 `(path, encoding) => Promise<string>`。
- * @param {Function} [options.writeFile] - 注入写文件函数 `(path, content, encoding) => Promise<void>`。
+ * @param {Function} [options.writeFile] - 注入写文件函数 `(path, content, encoding) => Promise<void>`（注入后按原契约直写目标路径）。
+ * @param {Function} [options.renameFile] - 注入原子替换函数 `(tmpPath, targetPath) => Promise<void>`（默认 fs.rename）。
  */
 export function createMarketPrefs(options = {}) {
   const dir = options.dir ?? options.profileDir ?? join(homedir(), '.dsh', 'plugin-market')
@@ -65,10 +66,12 @@ export function createMarketPrefs(options = {}) {
     ? options.filePath
     : join(dir, 'market-prefs.json')
   const readFileImpl = typeof options.readFile === 'function' ? options.readFile : fsReadFile
-  const writeFileImpl = typeof options.writeFile === 'function' ? options.writeFile : fsWriteFile
-  const useDefaultIo = readFileImpl === fsReadFile && writeFileImpl === fsWriteFile
+  const hasCustomWrite = typeof options.writeFile === 'function'
+  const writeFileImpl = hasCustomWrite ? options.writeFile : fsWriteFile
+  const renameImpl = typeof options.renameFile === 'function' ? options.renameFile : fsRename
+  let tmpSeq = 0
 
-  async function read() {
+  async function readFromDisk() {
     try {
       const text = await readFileImpl(filePath, 'utf8')
       const raw = typeof text === 'string' ? JSON.parse(text) : text
@@ -80,14 +83,55 @@ export function createMarketPrefs(options = {}) {
     }
   }
 
+  /** 原子写入：默认 IO 先写同目录临时文件再 rename 替换（Windows 占用错误做有限重试）。 */
+  async function writeContent(content) {
+    if (hasCustomWrite) {
+      // 保留注入 writeFile 的原契约：直接以目标路径与内容回调。
+      await writeFileImpl(filePath, content, 'utf8')
+      return
+    }
+    await mkdir(dirname(filePath), { recursive: true })
+    const tmpPath = join(dirname(filePath), '.' + basename(filePath) + '.' + process.pid + '.' + (tmpSeq += 1) + '.tmp')
+    try {
+      await writeFileImpl(tmpPath, content, 'utf8')
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          await renameImpl(tmpPath, filePath)
+          break
+        } catch (error) {
+          const code = error && error.code
+          const retryable = code === 'EPERM' || code === 'EACCES' || code === 'EBUSY'
+          if (!retryable || attempt >= 5) throw error
+          await new Promise((resolve) => setTimeout(resolve, 15 * Math.pow(2, attempt)))
+        }
+      }
+    } catch (error) {
+      try { await fsUnlink(tmpPath) } catch (_) { /* 临时文件可能已替换或不存在 */ }
+      throw error
+    }
+  }
+
+  // 实例级串行队列：读-合并-写整体排队执行；单笔失败不阻塞后续写入，也不使队列 Promise reject。
+  let queue = Promise.resolve()
+
   /** 合并并写入；校验不过（最后一扇门关闭）时不落盘，原样返回校验结果。 */
-  async function write(patch) {
-    const current = await read()
+  async function writeOnce(patch) {
+    const current = await readFromDisk()
     const checked = validateMarketPrefs(patch, current)
     if (!checked.ok) return checked
-    if (useDefaultIo) await mkdir(dirname(filePath), { recursive: true })
-    await writeFileImpl(filePath, JSON.stringify(checked.value, null, 2) + '\n', 'utf8')
+    await writeContent(JSON.stringify(checked.value, null, 2) + '\n')
     return { ok: true, value: checked.value }
+  }
+
+  function write(patch) {
+    const run = queue.then(() => writeOnce(patch), () => writeOnce(patch))
+    queue = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  /** 读取持久化偏好；排队等待已提交的写入完成后读取一致状态。 */
+  function read() {
+    return queue.then(() => readFromDisk(), () => readFromDisk())
   }
 
   return { filePath, read, write, update: write }

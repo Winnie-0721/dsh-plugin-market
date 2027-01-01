@@ -65,6 +65,87 @@ await check('显式 filePath 优先于 dir；非法 JSON 读回默认值', async
   assert.deepEqual(await prefs.read(), DEFAULT_MARKET_PREFS)
 })
 
+await check('并发 24 次写不同字段/通道：串行读-合并-写不丢更新，结果与顺序执行一致', async () => {
+  let stored = JSON.stringify({ pluginsTab: true, sidebarEntry: true, channel: 'stable' })
+  let inFlight = 0
+  let maxInFlight = 0
+  const prefs = createMarketPrefs({
+    filePath: '/x/concurrent.json',
+    readFile: async () => stored,
+    writeFile: async (p, c) => {
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      await new Promise((r) => setTimeout(r, 1 + Math.floor(Math.random() * 4)))
+      stored = c
+      inFlight -= 1
+    }
+  })
+  const patches = []
+  const channels = ['beta', 'dev', null, 'stable']
+  for (let i = 0; i < 24; i += 1) {
+    patches.push(i % 2 === 0 ? { sidebarEntry: i % 6 === 0 ? false : true } : { channel: channels[i % 4] })
+  }
+  // 初始 pluginsTab=true 贯穿全程，最后一扇门始终开启
+  const results = await Promise.all(patches.map((p) => prefs.write(p)))
+  assert.ok(results.every((r) => r.ok === true))
+  assert.equal(maxInFlight, 1, '并发 write 的写入段必须串行执行（maxInFlight=1）')
+  // 用同一份初始值顺序重放同样的 patch 作为基准
+  let expected = { pluginsTab: true, sidebarEntry: true, channel: 'stable' }
+  for (let i = 0; i < patches.length; i += 1) {
+    const ref = validateMarketPrefs(patches[i], expected)
+    assert.equal(ref.ok, true)
+    expected = ref.value
+    assert.deepEqual(results[i].value, expected, '第 ' + i + ' 笔写返回的 value 必须基于前一笔写入后的状态')
+  }
+  assert.deepEqual(await prefs.read(), expected)
+  assert.deepEqual(JSON.parse(stored), expected)
+})
+
+await check('单笔写抛错/落盘失败不会卡死队列，后续 write 与 read 继续正常处理', async () => {
+  let stored = JSON.stringify({ pluginsTab: true, sidebarEntry: false })
+  let failNext = true
+  const prefs = createMarketPrefs({
+    filePath: '/x/fail-once.json',
+    readFile: async () => stored,
+    writeFile: async (p, c) => {
+      if (failNext) { failNext = false; throw new Error('simulated disk full') }
+      await new Promise((r) => setTimeout(r, 2))
+      stored = c
+    }
+  })
+  await assert.rejects(prefs.write({ channel: 'beta' }), /simulated disk full/)
+  const mid = await prefs.write({ channel: 'dev' })
+  assert.equal(mid.ok, true)
+  const after = await prefs.write({ channel: 'stable' })
+  assert.equal(after.ok, true)
+  assert.deepEqual(after.value, { pluginsTab: true, sidebarEntry: false, channel: 'stable' })
+  assert.deepEqual(await prefs.read(), { pluginsTab: true, sidebarEntry: false, channel: 'stable' })
+  assert.deepEqual(JSON.parse(stored), after.value)
+})
+
+await check('默认 IO（未注入 writeFile）：并发写采用临时文件 + rename 原子替换，落盘为合法 JSON 且无残留临时文件', async () => {
+  const { mkdtemp, readFile, readdir, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-market-prefs-'))
+  try {
+    const prefs = createMarketPrefs({ dir })
+    const tasks = []
+    for (let i = 0; i < 25; i += 1) {
+      tasks.push(prefs.write(i % 3 === 0 ? { channel: 'beta' } : i % 3 === 1 ? { channel: null } : { sidebarEntry: i % 2 === 1 }))
+    }
+    const results = await Promise.all(tasks)
+    assert.ok(results.every((r) => r.ok))
+    const raw = await readFile(prefs.filePath, 'utf8')
+    const parsed = JSON.parse(raw)
+    assert.deepEqual(parsed, await prefs.read())
+    const names = await readdir(dir)
+    assert.deepEqual(names, ['market-prefs.json'], '目录中只保留目标文件，无残留 .tmp')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 if (failures.length > 0) {
   console.log(`\nmarket-prefs：${passed}/${passed + failures.length} 通过`)
   process.exit(1)

@@ -452,19 +452,52 @@ function foldText(value) {
 
 const FIELD_SEPARATOR = '\u0000'
 const URL_QUERY_HINT = /[/.]/
-const searchFieldsCache = new WeakMap()
-/**
- * 跨对象拷贝的折叠缓存：joinInstalled 每次请求都用 {...item} 生成新对象，单用 WeakMap 会导致每次搜索都对
- * 全目录 ~3 万个字段重算 NFKD（真实快照实测一次冷折叠约 50ms CPU，卡住宿主事件循环）。目录条目的 url 唯一且
- * 在拷贝间不变，用它做二级索引并在命中时核对原始字段字符串，完全一致时直接复用折叠结果（只花字符串比较的时间）。
- * 容量封顶 16384，满时整体清空，避免长驻内存无限增长。
- */
-const SEARCH_ENTRY_CACHE_CAP = 16384
-const searchEntryCache = new Map()
+// 命中前必须核对的全部参与搜索的原始字段（含 capabilities）：WeakMap 只保证键不泄漏，
+// 不保证 item 没被原地改过（例如 capabilities.push(...) 或改 description），不做逐字段核对就会返回旧折叠结果。
+function sameSearchInput(item, entry) {
+  const description = item.description
+  const descZh = description && typeof description === 'object' ? (description.zh || '') : (description || '')
+  const descEn = description && typeof description === 'object' ? (description.en || '') : ''
+  return entry.raw0 === (typeof item.id === 'string' ? item.id : '') &&
+    entry.raw1 === (typeof item.name === 'string' ? item.name : '') &&
+    entry.raw2 === (typeof item.owner === 'string' ? item.owner : '') &&
+    entry.raw3 === (typeof item.npm === 'string' ? item.npm : '') &&
+    entry.raw4 === descZh &&
+    entry.raw5 === descEn &&
+    entry.raw6 === (typeof item.url === 'string' ? item.url : '') &&
+    entry.rawCaps === (Array.isArray(item.capabilities) ? item.capabilities.join(' ') : '')
+}
 
-function searchFieldsOf(item) {
-  const cached = searchFieldsCache.get(item)
-  if (cached !== undefined) return cached
+// 第 2 层：按 item 引用的 WeakMap（无全局条数硬顶、从不整体 clear）：item 不可达后条目由 GC 自动回收，
+// 不会跨快照长期驻留；每次命中都做 sameSearchInput 全字段核对，原地改 capabilities 等字段立即失效重算。
+const searchFieldsCache = new WeakMap()
+
+// 第 1 层：快照级 fields 槽位缓存。只保留当前活动快照数组引用对应的一份槽位表；新快照数组切换时
+// 直接替换整个引用，旧槽位表及其 entry 立即解除强引用交给 GC，不做 16,384 硬顶 clear。
+// 槽位按**原数组下标**对齐（切分类/installed 过滤不丢槽位），值只存 entry（不额外持强 item 引用），
+// 命中前同样过 sameSearchInput，因此 list 原地换元素或改字段都安全。
+let activeSearchSnapshot = null // { list, length, slots: Array<entry | undefined> }
+
+// 第 3 层：跨对象拷贝的折叠复用（joinInstalled 每次请求用 {...item} 造全新对象，WeakMap 永远 miss）。
+// 旧实现用 url → entry 的单个 Map，16384 满时 clear()，导致 18,281 条目录每次全新拷贝都全量重折叠。
+// 改为**双代轮换（generational）**：当前代容量 32768（> 18,281 与 20,000 目录规模，正常工作集装得下、
+// 根本不轮换）；即使超过当前代容量，旧条目进入上一代继续服役一轮，查找先查当前代再查上一代，
+// 彻底避免「整代同时失效 → 下次请求全量冷启动」的抖动。value 只存折叠结果与原始字符串（不存 item 对象），
+// 内存上界固定（最多 2 代），命中前同样逐字段核对全部搜索输入（含 capabilities）。
+const SEARCH_COPY_CACHE_CAP = 32768
+let copyFoldCurrent = new Map()
+let copyFoldPrevious = new Map()
+
+// 公开只读诊断计数（测试用它断言「没有全量重建」，不依赖机器耗时的脆弱阈值）。
+const searchCacheDiagnostics = { builds: 0, itemHits: 0, slotHits: 0, copyHits: 0, snapshotSwitches: 0, generationRotations: 0 }
+export function getSearchCacheDiagnostics() {
+  return {
+    ...searchCacheDiagnostics,
+    activeSnapshotItems: activeSearchSnapshot === null ? 0 : activeSearchSnapshot.length
+  }
+}
+
+function buildSearchEntry(item) {
   const idRaw = typeof item.id === 'string' ? item.id : ''
   const nameRaw = typeof item.name === 'string' ? item.name : ''
   const ownerRaw = typeof item.owner === 'string' ? item.owner : ''
@@ -472,24 +505,71 @@ function searchFieldsOf(item) {
   const urlRaw = typeof item.url === 'string' ? item.url : ''
   const descZh = item.description && typeof item.description === 'object' ? (item.description.zh || '') : (item.description || '')
   const descEn = item.description && typeof item.description === 'object' ? (item.description.en || '') : ''
-  const urlKey = urlRaw !== '' ? urlRaw : ''
+  const capsRaw = Array.isArray(item.capabilities) ? item.capabilities.join(' ') : ''
+  const fields = [idRaw, nameRaw, ownerRaw, npmRaw, descZh, descEn, capsRaw]
+    .map(foldText)
+    .filter((value) => value !== '')
+  searchCacheDiagnostics.builds += 1
+  return {
+    fields,
+    hay: fields.join(FIELD_SEPARATOR),
+    url: foldText(urlRaw),
+    raw0: idRaw,
+    raw1: nameRaw,
+    raw2: ownerRaw,
+    raw3: npmRaw,
+    raw4: descZh,
+    raw5: descEn,
+    raw6: urlRaw,
+    rawCaps: capsRaw
+  }
+}
+
+function searchFieldsAtSlot(slots, index, item) {
+  const slot = slots[index]
+  if (slot !== undefined && sameSearchInput(item, slot)) {
+    searchCacheDiagnostics.slotHits += 1
+    return slot
+  }
+  const cached = searchFieldsCache.get(item)
+  if (cached !== undefined && sameSearchInput(item, cached)) {
+    searchCacheDiagnostics.itemHits += 1
+    slots[index] = cached
+    return cached
+  }
+  const urlKey = typeof item.url === 'string' ? item.url : ''
   if (urlKey !== '') {
-    const hit = searchEntryCache.get(urlKey)
-    if (hit !== undefined && hit.raw0 === idRaw && hit.raw1 === nameRaw && hit.raw2 === ownerRaw && hit.raw3 === npmRaw && hit.raw4 === descZh && hit.raw5 === descEn) {
+    const fromCurrent = copyFoldCurrent.get(urlKey)
+    const fromPrevious = fromCurrent === undefined ? copyFoldPrevious.get(urlKey) : undefined
+    const hit = fromCurrent !== undefined && sameSearchInput(item, fromCurrent)
+      ? fromCurrent
+      : (fromPrevious !== undefined && sameSearchInput(item, fromPrevious) ? fromPrevious : undefined)
+    if (hit !== undefined) {
+      searchCacheDiagnostics.copyHits += 1
       searchFieldsCache.set(item, hit)
+      if (fromCurrent === undefined) {
+        if (copyFoldCurrent.size >= SEARCH_COPY_CACHE_CAP) rotateCopyFoldGeneration()
+        copyFoldCurrent.set(urlKey, hit)
+      }
+      slots[index] = hit
       return hit
     }
   }
-  const fields = [idRaw, nameRaw, ownerRaw, npmRaw, descZh, descEn, Array.isArray(item.capabilities) ? item.capabilities.join(' ') : '']
-    .map(foldText)
-    .filter((value) => value !== '')
-  const entry = { fields, hay: fields.join(FIELD_SEPARATOR), url: foldText(urlRaw), raw0: idRaw, raw1: nameRaw, raw2: ownerRaw, raw3: npmRaw, raw4: descZh, raw5: descEn }
+  const entry = buildSearchEntry(item)
   searchFieldsCache.set(item, entry)
   if (urlKey !== '') {
-    if (searchEntryCache.size >= SEARCH_ENTRY_CACHE_CAP) searchEntryCache.clear()
-    searchEntryCache.set(urlKey, entry)
+    if (copyFoldCurrent.size >= SEARCH_COPY_CACHE_CAP) rotateCopyFoldGeneration()
+    copyFoldCurrent.set(urlKey, entry)
   }
+  slots[index] = entry
   return entry
+}
+
+function rotateCopyFoldGeneration() {
+  // 仅丢弃上一代（更早的字符串折叠结果），上一代里的内容仍有机会被当前请求重新命中/提升。
+  copyFoldPrevious = copyFoldCurrent
+  copyFoldCurrent = new Map()
+  searchCacheDiagnostics.generationRotations += 1
 }
 
 /**
@@ -601,8 +681,8 @@ function expandQueryToken(token) {
  * 每个查询词仍必须落在**同一个字段**里命中（字面或某个同义词在该字段内成立），
  * 不允许跨字段拼凑；url 仍只对「地址形状」的字面查询词开放，同义词不参与 url 匹配。
  */
-function matchTokensResult(item, expandedTokens) {
-  const { fields, hay, url } = searchFieldsOf(item)
+function matchTokensResult(entry, expandedTokens) {
+  const { fields, hay, url } = entry
   if (fields.length === 0 && url === '') return null
   let allLiteral = true
   for (let i = 0; i < expandedTokens.length; i += 1) {
@@ -654,20 +734,36 @@ export function filterPlugins(plugins, options = {}) {
       : null
 
   const filtered = []
-  for (const item of list) {
+  const filteredIndices = []
+  for (let index = 0; index < list.length; index += 1) {
+    const item = list[index]
     if (category !== null && item.category !== category) continue
     if (options.installedOnly === true && item.installed !== true) continue
     if (options.updatesOnly === true && item.updateAvailable !== true) continue
     filtered.push(item)
+    filteredIndices.push(index)
   }
   if (tokens.length === 0) return filtered
   const expandedTokens = tokens.map(expandQueryToken)
+  let snapshot = activeSearchSnapshot
+  if (snapshot === null || snapshot.list !== list) {
+    searchCacheDiagnostics.snapshotSwitches += 1
+    snapshot = { list, length: list.length, slots: new Array(list.length) }
+    activeSearchSnapshot = snapshot
+  } else if (snapshot.length !== list.length) {
+    // 同一数组引用被 push/splice 改长度时同步扩容/收缩槽位，内容仍由逐槽位 item+字段核对保证新鲜。
+    snapshot.slots.length = list.length
+    snapshot.length = list.length
+  }
+  const { slots } = snapshot
   // 字面命中优先：全部查询词都字面命中的排在前，靠同义词命中的排在后；
   // 两组各自保持原有输入顺序（稳定分组，不调用 sortPlugins，不改显式排序语义）。
   const literalHits = []
   const synonymHits = []
-  for (const item of filtered) {
-    const matched = matchTokensResult(item, expandedTokens)
+  for (let index = 0; index < filtered.length; index += 1) {
+    const item = filtered[index]
+    const entry = searchFieldsAtSlot(slots, filteredIndices[index], item)
+    const matched = matchTokensResult(entry, expandedTokens)
     if (matched === true) literalHits.push(item)
     else if (matched === false) synonymHits.push(item)
   }

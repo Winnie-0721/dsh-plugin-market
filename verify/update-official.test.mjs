@@ -46,7 +46,7 @@ async function serve(manager) {
   }
   const mod = await import(entry + '?probe=' + Math.random())
   mod.apply(ctx)
-  const server = http.createServer((req, res) => { void route.handler(req, res) })
+  const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
   return { port: server.address().port, close: () => { server.close(); catalogServer.close() } }
 }

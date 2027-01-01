@@ -46,6 +46,10 @@ export const ERROR_TEXT = {
     message: '这个请求不是从本机页面发出的。',
     hint: '在市场界面里操作；用脚本时带上 Origin，或 Sec-Fetch-Site: same-origin。'
   },
+  'owner-required': {
+    message: '这个接口只有 DSH 所有者（owner）才能访问。',
+    hint: '请用 DSH 所有者账号登录后再操作；非所有者（访客 / liveshare 成员等）只能浏览已开放的内容。'
+  },
   'method-not-allowed': {
     message: '这个地址不支持这种请求方式。',
     hint: '按响应 Allow 头里允许的方法重试。'
@@ -224,6 +228,30 @@ export function requireSameOrigin(req, res) {
   sendError(res, 403, 'cross-origin', {
     hint: `市场只接受来自本页面的写请求。本次收到：Origin=${origin}、Sec-Fetch-Site=${site}、来源地址=${address}。`
       + '在本页内重试；脚本请带上 Origin 或 Sec-Fetch-Site: same-origin，桌面端请从应用内操作。'
+  })
+  return false
+}
+
+/**
+ * Peer owner 授权（MARKET-SAFE-01）。
+ *
+ * 官方 WebServer 在 `webserver/authorize` 认证通过后把 PeerScope 作为 handler 的第三个参数传入
+ * （见 @deepseek-ai/dsh-host-webserver WebRoute.handler 与 dsh-client-connection rpc-host.ts 对
+ * Exact Connection Fetch 路由的处理：`peer.principal.kind !== 'owner'` 一律 403）。
+ * 同源校验只防跨站伪造，不构成 owner 授权；匿名准入（anonymous）或非 owner 身份一律拒绝。
+ */
+export function isOwnerPeer(peer) {
+  return peer !== null && typeof peer === 'object' && peer.principal !== null
+    && typeof peer.principal === 'object' && peer.principal.kind === 'owner'
+}
+
+/** 非 owner（含缺失 peer）返回 403 owner-required 并返回 false；owner 返回 true。 */
+export function requireOwnerPeer(req, res, peer) {
+  if (isOwnerPeer(peer)) return true
+  const kind = peer && peer.principal && typeof peer.principal.kind === 'string' ? peer.principal.kind : 'anonymous'
+  sendError(res, 403, 'owner-required', {
+    message: '只有 DSH 所有者（owner）才能使用插件市场接口。',
+    hint: `当前请求身份为 ${kind}（非 owner）。请用 DSH 所有者身份登录后重试；安装、卸载与更新插件属于所有者权限。`
   })
   return false
 }

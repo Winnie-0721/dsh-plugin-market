@@ -23,7 +23,7 @@ const ctx = {
 mod.apply(ctx)
 if (route === null) throw new Error('apply 没有注册路由')
 
-const server = http.createServer((req, res) => { void route.handler(req, res) })
+const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
 await listenLocal(server)
 const port = server.address().port
 

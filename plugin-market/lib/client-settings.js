@@ -47,7 +47,9 @@ window.__ModuleLoader__.load({
         'config.channelBeta': '测试版（beta / rc）',
         'config.channelDev': '开发预览（dev）',
         'notice.lastDoorClosed': '至少要保留一个市场入口（官方插件页标签或独立侧边栏入口）。',
-        'notice.prefsFailed': '保存插件市场设置失败，已恢复原设置。'
+        'notice.prefsFailed': '保存插件市场设置失败，已恢复原设置。',
+        'notice.prefsLoadFailed': '读取插件市场设置失败，开关暂不可用。',
+        'action.retryLoad': '重试'
       },
       en: {
         'config.title': 'Plugin market settings',
@@ -61,7 +63,9 @@ window.__ModuleLoader__.load({
         'config.channelBeta': 'Beta (beta / rc)',
         'config.channelDev': 'Dev preview (dev)',
         'notice.lastDoorClosed': 'At least one market entry must stay enabled (either the Plugins tab or the sidebar entry).',
-        'notice.prefsFailed': 'Could not save plugin market settings; reverted.'
+        'notice.prefsFailed': 'Could not save plugin market settings; reverted.',
+        'notice.prefsLoadFailed': 'Could not load plugin market settings; controls are temporarily unavailable.',
+        'action.retryLoad': 'Retry'
       }
     };
 
@@ -144,6 +148,8 @@ window.__ModuleLoader__.load({
       var pendingRef = React.useRef([]);
       var queueRef = React.useRef(Promise.resolve());
       var loadedRef = React.useRef(false);
+      var loadingState = React.useState(false);
+      var loading = loadingState[0], setLoading = loadingState[1];
       var aliveRef = React.useRef(true);
 
       function update(next) {
@@ -161,6 +167,24 @@ window.__ModuleLoader__.load({
         if (idx !== -1) pendingRef.current.splice(idx, 1);
       }
 
+      function loadPrefs() {
+        setLoading(true);
+        return readStatusPrefs().then(function (p) {
+          if (aliveRef.current) setLoading(false);
+          if (!aliveRef.current) return false;
+          if (!p || typeof p !== 'object') {
+            setNotice(t('notice.prefsLoadFailed'));
+            return false;
+          }
+          confirmedRef.current = normalizePrefs(p);
+          loadedRef.current = true;
+          setLoaded(true);
+          setNotice(null);
+          syncLocalFromQueue();
+          return true;
+        });
+      }
+
       React.useEffect(function () {
         aliveRef.current = true;
         var onPrefsChanged = function (ev) {
@@ -169,18 +193,14 @@ window.__ModuleLoader__.load({
           if (typeof detail.pluginsTab !== 'boolean' && typeof detail.sidebarEntry !== 'boolean' && detail.channel === undefined) return;
           // 外部面板已确认的广播：只刷新本地已确认基线（叠加本地面板尚未确认的队列操作），不再向外广播。
           confirmedRef.current = normalizePrefs(detail);
+          loadedRef.current = true;
+          setLoaded(true);
           syncLocalFromQueue();
         };
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
           window.addEventListener(PREFS_EVENT, onPrefsChanged);
         }
-        readStatusPrefs().then(function (p) {
-          if (!aliveRef.current || !p || typeof p !== 'object') return;
-          confirmedRef.current = normalizePrefs(p);
-          loadedRef.current = true;
-          setLoaded(true);
-          syncLocalFromQueue();
-        });
+        loadPrefs();
         return function () {
           aliveRef.current = false;
           if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
@@ -221,7 +241,16 @@ window.__ModuleLoader__.load({
 
       return el('div', { className: 'dshpm-configCard' },
         el('div', { style: { fontWeight: 600 } }, t('config.title')),
-        notice ? el('div', { style: { color: 'var(--dsw-alias-state-warn-text,#b45309)' } }, notice) : null,
+        notice ? el('div', { style: { color: 'var(--dsw-alias-state-warn-text,#b45309)' } },
+          notice,
+          !loaded ? el('button', {
+            type: 'button',
+            className: 'dshpm-retryLoadBtn',
+            style: { marginLeft: '10px' },
+            disabled: loading,
+            onClick: function () { if (!loading) loadPrefs(); }
+          }, loading ? '…' : t('action.retryLoad')) : null
+        ) : null,
         el('div', { className: 'dshpm-configRow' },
           el('div', { className: 'dshpm-configLabel' }, el('span', null, t('config.pluginsTab')), el('span', { className: 'dshpm-configHint' }, t('config.pluginsTabHint'))),
           el(Switch, { checked: prefs.pluginsTab, disabled: !loaded, onToggle: function () { save('pluginsTab', !prefs.pluginsTab); }, label: t('config.pluginsTab') })),

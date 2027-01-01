@@ -330,8 +330,39 @@ await check('跨面板同步：另一面板确认后广播 PREFS_EVENT，本面�
   assert.equal(b.controls().channel.props.value, 'beta', 'B 卸载后不再响应广播')
 })
 
+await check('初次加载 /status 失败：提示错误并提供重试按钮，重试成功后解除禁用且不广播', async () => {
+  let attempts = 0
+  const env = createSandboxEnv(async (url) => {
+    assert.equal(url, '/plugin-market/status')
+    attempts += 1
+    if (attempts === 1) return { json: async () => ({ ok: false }) }
+    return okPrefs({ pluginsTab: false, sidebarEntry: true, channel: 'beta' })
+  })
+  const panel = env.mountPanel()
+  await flush()
+  let c = panel.controls()
+  assert.equal(attempts, 1)
+  assert.equal(c.tab.props.disabled, true)
+  assert.ok(c.notice, '初次加载失败必须显示提示条')
+  assert.ok(String(c.notice.children[0]).includes('读取插件市场设置失败'))
+  const retryBtn = c.notice.children.find((ch) => ch && ch.props && ch.props.className === 'dshpm-retryLoadBtn')
+  assert.ok(retryBtn, '提示条内包含重试按钮')
+  assert.equal(retryBtn.props.disabled, false)
+  // 重试进行中防连点
+  retryBtn.props.onClick()
+  await flush()
+  c = panel.controls()
+  assert.equal(attempts, 2, '点击重试触发第二次 /status 请求')
+  assert.equal(c.tab.props.disabled, false, '重试成功后开关解除禁用')
+  assert.equal(c.tab.props['aria-checked'], 'false')
+  assert.equal(c.notice, null, '重试成功后错误提示消失')
+  assert.equal(env.getBroadcasts().length, 0, '初次加载/重试不对外广播')
+  panel.unmount()
+})
+
 if (failures.length > 0) {
   console.log(`\nmarket-prefs-race：${passed}/${passed + failures.length} 通过`)
   process.exit(1)
 }
 console.log(`\nmarket-prefs-race：${passed}/${passed} 全通过`)
+

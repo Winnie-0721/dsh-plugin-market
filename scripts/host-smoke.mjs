@@ -74,6 +74,7 @@ function resolveDshEntry() {
   throw new Error('找不到全局安装的 @deepseek-ai/dsh/lib/bin.js；请先 npm install -g @deepseek-ai/dsh 或用 --dsh 指定 bin.js')
 }
 
+try { execFileSync('pnpm', ['--version'], { stdio: 'pipe', shell: process.platform === 'win32' }) } catch { throw new Error('PATH 上未找到 pnpm（dsh plugin 命令依赖 pnpm）。CI 请先运行 pnpm/action-setup，本机请先安装 pnpm。') }
 const dshJs = resolveDshEntry()
 const home = mkdtempSync(join(tmpdir(), 'dshpm-smoke-'))
 const workDir = mkdtempSync(join(tmpdir(), 'dshpm-pack-'))

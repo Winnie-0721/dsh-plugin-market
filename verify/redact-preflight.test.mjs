@@ -100,6 +100,7 @@ function makeFixture(overrides = {}) {
   mkdirSync(join(pkgDir, 'locale'), { recursive: true })
   const pkg = {
     name: 'demo-market', version: '1.0.0', main: 'lib/index.js', icon: 'icon.svg',
+    dsh: { client: { platform: 'web' } },
     exports: { '.': './lib/index.js', './client': './lib/client.js', './package.json': './package.json', './icon': './icon.svg' },
     files: ['lib', 'locale', 'icon.svg', 'cordis.patch.yml'],
     ...overrides

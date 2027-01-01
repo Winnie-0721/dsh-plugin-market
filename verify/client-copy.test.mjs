@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const source = readFileSync(process.argv[2] ?? 'plugin-market/lib/client.js', 'utf8')
+const source = readFileSync(process.argv[2] ?? 'plugin-market/ui-market/lib/client.js', 'utf8')
 let passed = 0
 const failures = []
 function check(name, fn) {
@@ -176,7 +176,7 @@ check('被 pnpm 供应链策略拦下 ≠ 连不上源：不许再劝人配镜�
 check('回执文案精简（用户反馈：toast 尽量短）', () => {
   assert.match(zhBlock, /"notice\.refreshOk": "已刷新 \{count\} 个插件"/, '刷新回执只留计数')
   assert.match(zhBlock, /"notice\.updatesFound": "\{count\} 个插件有新版本。"/, '发现回执一句话')
-  assert.match(zhBlock, /"notice\.updatesNone": "全部都是最新版本。"/, '无更新回执一句话')
+  assert.match(zhBlock, /"notice\.updatesNone": "暂无可自动更新的插件。"/, '无更新回执一句话')
   assert.match(zhBlock, /"notice\.updateAllDone": "更新完成：成功 \{ok\}、失败 \{fail\}。"/, '批量汇总去后缀')
   // 英文侧同步精简，且不残留旧长句
   assert.equal(enBlock.includes('Catalog refreshed: {count} plugins'), false, 'en 旧刷新长句应已删除')
@@ -247,7 +247,7 @@ check('样式表里有完整的 @keyframes 定义，且被引用的都在', () =
   const referenced = new Set([...css.matchAll(/animation:\s*([A-Za-z][A-Za-z0-9_-]*)/g)].map((m) => m[1]).filter((name) => !name.startsWith('none')))
   const missing = [...referenced].filter((name) => !defined.has(name))
   assert.deepEqual(missing, [], `被引用但没定义的动画：${missing.join(', ')}`)
-  for (const required of ['dshpm-rise', 'dshpm-fade', 'dshpm-expand', 'dshpm-shimmer', 'dshpm-spin']) {
+  for (const required of ['dshpm-rise', 'dshpm-fade', 'dshpm-expand', 'dshpm-pulse', 'dshpm-spin']) {
     assert.ok(defined.has(required), `缺少关键帧 ${required}`)
   }
 })
@@ -255,12 +255,10 @@ check('升入类动画一律用 backwards：用 forwards/both 会把 transform �
   const offenders = [...css.matchAll(/animation:([^;{}]*);/g)]
     .map((m) => m[1])
     .filter((decl) => /\b(forwards|both)\b/.test(decl))
-    // 允许的唯一例外：提示条倒计时线（纯装饰，没有 hover 位移）
-    .filter((decl) => !/dshpm-countdown/.test(decl))
   assert.deepEqual(offenders, [], `这些动画用了 forwards/both：${offenders.join(' | ')}`)
 })
 check('带 hover 位移的类没有被 forwards/both 动画占住 transform', () => {
-  for (const selector of ['.dshpm-card', '.dshpm-row', '.dshpm-updateRow', '.dshpm-btn', '.dshpm-entry']) {
+  for (const selector of ['.dshpm-card', '.dshpm-updateRow', '.dshpm-btn']) {
     const rules = [...css.matchAll(new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1])
     for (const body of rules) {
       if (!/animation:/.test(body)) continue
@@ -276,13 +274,92 @@ check('基础样式里没有给会被动画的元素写 opacity:0', () => {
     .filter((selector) => !/prefers-reduced-motion|data-open="false"|dshpm-skeleton/.test(selector))
   assert.deepEqual(offenders, [], `这些规则在基础态把元素设成不可见：${offenders.join(' | ')}`)
 })
-check('prefers-reduced-motion 里同时关掉 animation 与 transition', () => {
-  const at = css.indexOf('@media (prefers-reduced-motion: reduce)')
-  assert.ok(at > 0, '必须有 prefers-reduced-motion 分支')
-  const block = css.slice(at, css.indexOf('}', css.indexOf('{', at)) + 1)
-  assert.match(block, /animation\s*:\s*none/, 'reduced-motion 下必须关掉动画')
-  assert.match(block, /transition\s*:\s*none/, 'reduced-motion 下必须关掉过渡')
-  assert.match(block, /dshpm-root/, 'reduced-motion 分支要覆盖面板内所有元素')
+// 从 @media (...) { 开始按花括号配平提取完整媒体查询块（不受内部规则顺序与条数影响）。
+function extractBracedBlock(styleText, startIndex) {
+  const open = styleText.indexOf('{', startIndex)
+  if (open < 0) return ''
+  let depth = 1, i = open + 1
+  while (i < styleText.length && depth > 0) {
+    if (styleText[i] === '{') depth += 1
+    else if (styleText[i] === '}') depth -= 1
+    i += 1
+  }
+  return styleText.slice(startIndex, i)
+}
+function extractReducedBlocks(styleText) {
+  const blocks = []
+  for (const m of styleText.matchAll(/@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{/g)) {
+    blocks.push(extractBracedBlock(styleText, m.index))
+  }
+  return blocks.join('\n')
+}
+
+check('prefers-reduced-motion 关掉普通动画/过渡、覆盖 root/弹层/回顶，且 spinner 保留降级脉冲', () => {
+  const reduced = extractReducedBlocks(css)
+  assert.ok(reduced.length > 0, '必须有 prefers-reduced-motion 分支')
+  assert.equal(extractReducedBlocks(css).length > 0, true)
+  assert.match(reduced, /animation\s*:\s*none\s*!important/, 'reduced-motion 下必须关掉 animation')
+  assert.match(reduced, /transition\s*:\s*none\s*!important/, 'reduced-motion 下必须关掉 transition')
+  assert.match(reduced, /\.dshpm-root/, '覆盖 .dshpm-root 内元素')
+  assert.match(reduced, /\.dshpm-modalLayer/, '覆盖 root 外的弹窗层')
+  assert.match(reduced, /\.dshpm-top/, '覆盖 root 外的回顶按钮容器')
+  const lastKill = reduced.lastIndexOf('transition:none !important')
+  const afterKill = reduced.slice(lastKill)
+  assert.match(afterKill, /\.dshpm-spinner[^{]*\{[^}]*animation\s*:/, 'reduced-motion 下 spinner 应保留降级加载反馈')
+})
+
+check('减弱动效下 dismissNotice 直接卸载、不留 200ms 透明占位', () => {
+  const fnAt = source.indexOf('function dismissNotice()')
+  const body = source.slice(fnAt, source.indexOf('if (noticeClosing) return;', fnAt))
+  assert.match(body, /marketReducedMotion\(\)/, 'dismissNotice 开头要判 prefers-reduced-motion')
+  assert.match(body, /setNotice\(/, '减弱动效分支直接清空 notice')
+})
+
+check('@keyframes 只动 transform / opacity（不碰 background-position、width 等重绘/重排属性）', () => {
+  const ALLOWED = new Set(['transform', 'opacity'])
+  const cleanCss = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const violations = []
+  const re = /@keyframes\s+([A-Za-z0-9_-]+)\s*\{/g
+  let m
+  while ((m = re.exec(cleanCss))) {
+    const body = extractBracedBlock(cleanCss, m.index)
+    for (const stop of body.matchAll(/\{([^{}]*)\}/g)) {
+      for (const decl of stop[1].split(';')) {
+        const prop = decl.split(':')[0]?.trim().toLowerCase()
+        if (prop && !ALLOWED.has(prop)) violations.push('@keyframes ' + m[1] + ': ' + prop)
+      }
+    }
+  }
+  assert.deepEqual(violations, [], '关键帧里有非合成器属性：' + violations.join(' | '))
+})
+
+check('transition 只过渡安全属性（禁止 box-shadow、background 简写、宽高、margin、all 等）', () => {
+  const ALLOWED = new Set(['transform', 'opacity', 'color', 'background-color', 'border-color', 'visibility', 'none'])
+  const cleanCss = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const violations = []
+  for (const m of cleanCss.matchAll(/\btransition\s*:\s*([^;}]+)/g)) {
+    const value = m[1]
+    const parts = []
+    let depth = 0, cur = ''
+    for (const ch of value) {
+      if (ch === '(') depth += 1
+      else if (ch === ')') depth = Math.max(0, depth - 1)
+      if (ch === ',' && depth === 0) { parts.push(cur.trim()); cur = '' } else cur += ch
+    }
+    if (cur.trim()) parts.push(cur.trim())
+    for (const p of parts) {
+      if (!p) continue
+      const prop = p.split(/\s+/)[0].toLowerCase()
+      if (!ALLOWED.has(prop)) violations.push('transition:' + value.trim() + '（不允许的属性：' + prop + '）')
+    }
+  }
+  assert.deepEqual(violations, [], '有不允许的过渡属性：\n' + violations.join('\n'))
+})
+
+check('不使用 will-change，避免列表 GPU 图层膨胀；骨架屏不碰 background-position', () => {
+  assert.equal(/\bwill-change\s*:/.test(css), false, 'CSS 中不应出现 will-change')
+  assert.equal(css.includes('dshpm-shimmer'), false, '0.18s 高频扫光 dshpm-shimmer 已移除')
+  assert.equal(css.includes('.dshpm-row '), false, '死类 .dshpm-row 规则已删除')
 })
 
 console.log('\n[3] 新增 UI 的标记与位置')
@@ -321,7 +398,7 @@ check('已安装列表两个页签都会加载（角标与列表都依赖它）'
   assert.ok(!/if \(tab !== "installed"\) return undefined;\s*\n\s*loadInstalled/.test(source), '不应再按页签条件加载')
   assert.ok(at > 0)
 })
-check('写操作只重读已安装列表：/status 挂载时读一次、目录只在刷新目录时重抓（性能）', () => {
+check('写操作按页签重读本地状态，/status 只读一次', () => {
   // /status 只回 plugin.version + manager.available，写操作不改变它 → 不该挂在任何 tick 上。
   assert.match(source, /React\.useEffect\(function \(\) \{\s*\n\s*loadStatus\(\);\s*\n\s*\}, \[\]\);/,
     'loadStatus 必须只在挂载时读一次（依赖数组为空）')
@@ -330,9 +407,10 @@ check('写操作只重读已安装列表：/status 挂载时读一次、目录�
   assert.match(source, /function bumpCatalog\(\)/, '要有独立的目录重读入口')
   assert.match(source, /\[tab, query, category, sort, page, catalogTick\]/, '目录 effect 依赖 catalogTick 而非写操作 tick')
   assert.match(source, /\[installedTick\]/, '已安装 effect 依赖 installedTick')
-  // 刷新目录成功/失败都要同时重抓目录 + 重读已安装（updateAvailable 依赖目录 join）。
-  assert.match(source, /bumpCatalog\(\);\s*\n\s*bumpTick\(\);/, '刷新目录后要同时重抓目录与重读已安装')
-  // 写操作函数仍只调 bumpTick（只重读已安装），不碰目录。
+  const tick = source.slice(source.indexOf('function bumpTick()'), source.indexOf('function bumpCatalog()'))
+  assert.match(tick, /bumpInstalledTick\(/)
+  assert.match(tick, /tabRefForCb.current === "discover"\) bumpCatalog\(\)/)
+  assert.doesNotMatch(tick, /api\.refresh\(/)
   assert.equal(/\[tick\]/.test(source), false, '不应再存在共享的 [tick] 依赖')
 })
 check('「重试」必须重抓它自己那一页的数据（发现页重抓目录、可更新页重读已安装）', () => {

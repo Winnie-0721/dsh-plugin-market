@@ -20,8 +20,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const source = readFileSync(new URL('../plugin-market/lib/client.js', import.meta.url), 'utf8')
-const pkg = JSON.parse(readFileSync(new URL('../plugin-market/package.json', import.meta.url), 'utf8'))
+const source = readFileSync(new URL('../plugin-market/ui-market/lib/client.js', import.meta.url), 'utf8')
+const pkg = JSON.parse(readFileSync(new URL('../plugin-market/ui-market/package.json', import.meta.url), 'utf8'))
 
 let passed = 0
 const failures = []

@@ -29,6 +29,7 @@
  *
  * 用法：node verify/body-lifecycle.test.mjs
  */
+import { listenLocal } from './lib/listen-local.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import net from 'node:net'
@@ -50,7 +51,7 @@ async function checkAsync(name, fn) {
 }
 
 function listen(server) {
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)))
+  return listenLocal(server)
 }
 function closeConnections(server) {
   if (typeof server.closeAllConnections === 'function') server.closeAllConnections()

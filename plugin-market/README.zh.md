@@ -12,10 +12,10 @@
 </p>
 
 <p align="center"><strong>装进 DeepSeek Harness 里的插件市场。</strong></p>
-<p align="center">侧边栏底部一个入口：浏览、搜索社区目录，安装、更新、启用 / 停用、卸载，全程不离开 GUI。</p>
+<p align="center">内置「插件」页顶部的「插件市场」标签（侧边栏入口可在设置里开启）：浏览、搜索社区目录，安装、更新、启用 / 停用、卸载，全程不离开 GUI。</p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-discover.png" alt="插件市场：发现 / 已安装 / 可更新三个页签、搜索、分类与真实插件卡片" width="880" />
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-discover.png" alt="插件市场：官方插件页内的发现与可更新两个标签，支持搜索与分类" width="880" />
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@
 启用/停用、卸载，都在侧边栏里完成，和你在手机上装 App 是同一套心智。下面的每一条都是这个定位的落地：
 
 - **目录大，读得快。** 社区精选目录 [awesome-dsh-plugin](https://awesome-dsh-plugin.com/plugins.json) 4400+ 条（每日更新）；读取 **npm 镜像优先、官方源兜底**，抓取、缓存、重试、降级全在宿主进程，浏览器只读自家接口——列表始终秒开。
-- **更新每一步都看得见。** 左键是合并状态机「检查更新 → 一键更新（N）/ 重新检查」，行内逐条「更新到 x.y.z」；每条结果留在自己那行，跑完给一条**如实**的汇总回执（待重启计成功、失败原因原样写在那一行，不糊弄）。
+- **更新结果可核对。** 批量更新按顺序执行。需要重启的更新会单独提示，回装旧版计为失败，取消、跳过和待核实的操作分别统计。目录不可用或版本未知时会说明检查范围。
 - **市场会更新自己，而且不再被单条线路卡死。** 启动自动查一次本体更新，有新版本按钮直接亮「更新到 x.y.z」，四态齐全：插件市场更新 → 正在更新… → 更新成功 → 再次检查；按 npm 公开版本自检并走官方 updateBundle 更新，装完**不假装已生效**。GitHub 的几条通道**各自独立地会挂**（`api.github.com` 匿名限流、`raw` 时通时断、jsDelivr 主域名 `ECONNRESET`、公共加速前缀整体下线），所以每一次请求都按「每类服务一组候选线路」逐个试，并**记住本轮证明能用的那条**提前；公共加速服务常用 **200 + 自己的 HTML 错误页**敷衍上游失败，这类载荷被当场识破、不会把一条死线路记成可用。另外 `DSHM_GITHUB_PROXY` 可给一个自建前缀（**插到候选最前**，而不是替换整张表——替换会把一次镜像故障变成整条通道不可用）。实测：改装前本机 `check()` 12.4s 全失败（四个源一个都没成）；改装后连跑三轮**每次都成功**（5.8s / 7.1s / 8.4s），最坏耗时不比改装前差（预算默认等于单次超时，所以只是把那段时间摊给几条线路）。见 [API-CONTRACT §2.8.1](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md)。
 - **新装的插件当场生效，不用重启。** 宿主**故意不**对已装的包做热应用——`pluginManager.installBundle` 在调用 `reload()` **之前**就返回 `restart-required`——所以这一步由市场自己做：把一个刚装好的插件通过市场自己的 `Include` 子树挂进正在运行的组合（输入文件是 `<profile>/.deepseek-harness-market/` 下一次性的 `hot-<pid>-N.yml`（本插件专属目录，不与参考项目 dshmarket 共用），每次启动擦掉，因为持久化仍归 `dsh.profile.bundles`）。面板随后写「不用重启」，**重启横幅也不会亮**。六条边界都做了断言：只支持纯 `id`/`name` insert 的 patch（`config:` 块、行内 `config: {}`、或任何别的键都会整体作废并如实回「重启后生效」）；热挂载目录与文件名带本插件专属前缀与进程 pid，不与参考项目 dshmarket 共用 `.dsh-market/hot-N.yml`；**升级永远不热挂**（替换活着的包时 Node 的 ESM 缓存给旧模块，挂上去只是演戏）；挂载 / 卸载都有硬超时（10s，卡在等服务的插件不能把请求挂死）；挂载失败回滚（销毁半挂子树 + 删输入文件）；没能确认停止的卸载报 `false`，不谎报已卸掉。见 [API-CONTRACT §2.4.1](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md)；逻辑移植自官方 [dsh-market](https://github.com/dsh-market/dsh-market) 的 `src/hot.ts`（保留形状，不抄代码）。
 - **「要重启」这件事如实说，而且刷新页面丢不掉。** 需要重启宿主的改动，面板不会悄悄变绿；记账在**宿主半**（`/status.pendingRestart`）而不是页面内存里，所以刷新只丢界面、丢不掉事实。`dsh web` / CLI 下还给一键**「重启 DSH」**（detached 等待、死透再拉起，探活先见过宿主死过一次才自动刷新页面）。**能不能一键重启按部署环境判，而不是一律拒绝或一律允许**：systemd 服务下 systemd 默认 `KillMode=control-group` 会把重启助手连坐清掉（服务被杀且不会自己回来）、桌面壳下替代进程会被单实例锁挡在门外（壳的 IPC 白名单里也没有「请壳重启自己」这种消息、宿主一退出壳就当致命故障，三条独立的理由见 [API-CONTRACT §2.6](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md) 与 [ROADMAP 第 6 条](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/ROADMAP.md)）、`--inspect` 调试会话会被打断——三种情况各自给出**不同的下一步**（`systemctl restart` / 关窗重开 / 断开调试器），合成一句会让用户去试不可能成功的办法。识别 systemd 要**两个信号**：`INVOCATION_ID` 是继承的，只看它会把普通终端和 CI runner 也关掉（那是比原 bug 更坏的 bug），所以还要看父进程是不是 unit 的主进程。见 [API-CONTRACT §2.10](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md)。
@@ -41,17 +41,16 @@
 
 ## 界面速览
 
-**入口在侧边栏底部、账号行上方，带可更新角标：**
+**主入口位于官方插件页，可在设置中开启独立侧栏入口。**
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-entry-sidebar.png" alt="侧边栏底部的插件市场入口，带更新角标" width="640" />
 </p>
 
-**「可更新」页：合并状态机（一键更新（2）/ 再次检查）、逐条「更新到 x.y.z」、行内结果与汇总回执**
-（下图为验收环境：列表是注入的夹具更新，一条成功待重启、一条占用失败）：
+**可更新页支持逐条更新和一键更新。下图使用两条测试数据。**
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-updates.png" alt="可更新页：一键更新、逐条更新到指定版本、行内成功与失败回执" width="880" />
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-updates.png" alt="可更新页的一键更新与逐条更新按钮" width="880" />
 </p>
 
 ## 快速开始
@@ -60,9 +59,9 @@
 dsh plugin --profile web add deepseek-harness-market
 ```
 
-1. 装完重启一次 `dsh web`（或让桌面端重新组合），刷新页面——入口出现在侧边栏**底部**、账号行上方。
-2. **发现**页搜索、按分类挑插件 → 点「安装」；**已安装**页管启用 / 停用与卸载。
-3. **可更新**页带计数角标：左键「检查更新 → 一键更新（N）」按顺序逐个跑，一条失败不影响其余；右键管市场自己的更新（「插件市场更新 / 再次检查」）。
+1. 装完重启一次 `dsh web`（或让桌面端重新组合），刷新页面——打开官方**「插件」**面板，点顶部的**「插件市场」**标签即可进入（或在右上角「添加插件」下拉菜单点「浏览插件市场」）。习惯独立侧边栏入口的话，可在市场详情页的设置卡里打开「显示独立侧边栏入口」（至少保留一个入口）。
+2. 在**发现**页搜索或按分类选择插件，点击「安装」。启用、停用与卸载请前往宿主的「插件 → 我的」。
+3. 进入**可更新**页会自动检查插件与市场本身。可逐条更新，有两项及以上时可点「一键更新（N）」。市场自身有新版本时会显示独立提示。
 4. Windows 一键安装（含 profile 备份与回滚）：
 
    ```powershell
@@ -86,8 +85,8 @@ dsh plugin --profile web add deepseek-harness-market
 一个 npm 包同时带两半，按官方插件规范装进宿主：
 
 - **host 半（仓库进程）**：只 named-export `name` / `inject` / `apply` 的 Cordis function plugin；`ctx.webServer` 注册一条 prefix 路由，`ctx.get('pluginManager')` 可选桥接安装能力。目录抓取、缓存、重试、校验、自更新下载都在这里——**浏览器不碰网络与文件系统**。
-- **client 半（浏览器）**：`lib/client.js` 单文件 bundle，经 `window.__ModuleLoader__.load({ id, factory })` 注册，除 `require("react")` 外零依赖。
-- **席位与声明**：入口注册官方 `sidebar.panellist`（排在已有面板之后、紧邻「更多」之上），面板注册 `main` 的 `plugin-market` 键，导航走 `ctx.layout.selectPanel`；`package.json` 声明 `dsh.bundle.patch`（bundle 补丁层）与 `dsh.client`（`platform: web` + `./client` 导出）。
+- **client 半（浏览器）**：`ui-market/lib/client.js` 单文件 bundle，经 `window.__ModuleLoader__.load({ id, factory })` 注册，除 `require("react")` 外零依赖。
+- **席位与声明**：主入口注册官方 `plugins.tab`（`order: -1`），并在 `plugins.add.actions` 菜单与 `plugins.bundle.config` 配置卡注册对应项；可选的独立侧边栏（`sidebar.panellist`）与 `main` 面板由一个门控成对挂载（默认关，含「最后一扇门」保护），导航走 `ctx.layout.selectPanel`；`package.json` 声明 `dsh.bundle.patch`（bundle 补丁层）与 `dsh.client`（`platform: web` + `./client` 导出）。
 - **接口是冻结的**：host ↔ client 的端点、响应与错误码以 [docs/API-CONTRACT.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md) 为准，改契约先改文档与回归测试；与官方规范的逐条对照见 [docs/PLUGIN-MARKET.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/PLUGIN-MARKET.md)。
 
 ## 数据来源
@@ -130,19 +129,19 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-门禁**自动发现** `verify/*.test.mjs`（当前 **46 套**：文案键、状态机、安装 spec、自更新通道、
+门禁**自动发现** `verify/*.test.mjs`（涵盖文案键、状态机、安装 spec、自更新通道、
 来源判定、发布工作流回归……），逐套跑。其中
 [`release-workflow.test.mjs`](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/verify/release-workflow.test.mjs) 有一条**反向断言**：
 `pack-release.yml` 里不得出现 `npm stage publish`——把发布步骤再写一遍正是**吃过两次**的那个 bug
 （[真因与 CI 实际证明了什么，RELEASING §4.2.1](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/RELEASING.md)）。
-真实浏览器 e2e 共 **90 条**，不进门禁（要浏览器与 scratch 宿主），改客户端半或自更新通道后手动跑；
+真实浏览器 e2e 不进门禁（要浏览器与 scratch 宿主），改客户端半或自更新通道后手动跑；
 独立验收报告见 [verify/REPORT.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/verify/REPORT.md)。
 
 ## 仓库结构
 
 | 路径 | 内容 |
 |---|---|
-| [plugin-market/](https://github.com/Winnie-0721/dsh-plugin-market/tree/main/plugin-market) | 插件包本体：host 半（`lib/index.js` / `catalog.js` / `catalog-npm.js` / `http.js` / `self-update.js` / `github-routes.js` / `hot-mount.js` / `restart.js` / `restart-policy.js` / `restart-helper.cjs`）+ web client 半（`lib/client.js` 单文件 bundle）+ `cordis.patch.yml` |
+| [plugin-market/](https://github.com/Winnie-0721/dsh-plugin-market/tree/main/plugin-market) | 插件包本体：host 半（`lib/index.js` / `catalog.js` / `catalog-npm.js` / `http.js` / `self-update.js` / `github-routes.js` / `hot-mount.js` / `restart.js` / `restart-policy.js` / `restart-helper.cjs`）+ web client 半（`ui-market/lib/client.js` 单文件 bundle）+ `cordis.patch.yml` |
 | [.github/workflows/](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/.github/workflows/publish-npm.yml) | `pack-release.yml`（标签 → 门禁 → 打包 → 建 Release）与 `publish-npm.yml`（**唯一**的 npm 发布实现，经 `workflow_call` 被复用） |
 | [docs/API-CONTRACT.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md) | host ↔ client 的冻结接口契约（端点、响应约定、目录抓取策略） |
 | [docs/PLUGIN-MARKET.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/PLUGIN-MARKET.md) | 设计与官方规范逐条对照、数据源决策、安全决定、限制、验收结论 |

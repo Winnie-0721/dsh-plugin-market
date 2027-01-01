@@ -12,10 +12,10 @@
 </p>
 
 <p align="center"><strong>A plugin market that lives inside DeepSeek Harness.</strong></p>
-<p align="center">One entry at the bottom of the sidebar: browse and search the community catalog, install, update, enable / disable, uninstall — all without leaving the GUI.</p>
+<p align="center">A “Plugin market” tab inside the built-in “Plugins” page (sidebar entry optional): browse and search the community catalog, install, update, enable / disable, uninstall — all without leaving the GUI.</p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-discover.png" alt="Plugin market: Discover / Installed / Updates tabs, search, categories and real plugin cards" width="880" />
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-discover.png" alt="Plugin market: Discover and Updates tabs inside the official Plugins page, with search and categories" width="880" />
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@ browse, inspect, install, update, enable/disable and uninstall, all inside the s
 mental model you already have from installing apps on your phone. Everything below is that positioning made concrete:
 
 - **A big catalog that loads fast.** The community-curated [awesome-dsh-plugin](https://awesome-dsh-plugin.com/plugins.json) catalog with 4400+ entries (updated daily); it reads **npm mirror first with the official URL as fallback**, and fetching, caching, retries and degradation all happen in the host process — the browser only talks to our own endpoints, so the list is always instant.
-- **Every update step is visible.** The left button is one merged state machine: “Check for updates → Update all (N) / Check again”; each row updates to x.y.z on its own; every result stays on its own row and a run ends with one **honest** summary (restart-pending counts as success, failure reasons are written verbatim on that row — no sugar-coating).
+- **Update results.** Batch updates run in sequence. The market flags pending restarts, counts rollbacks as failures, and reports cancelled, skipped and unverified jobs separately. It also flags stale or missing catalog data.
 - **The market updates itself — and no longer dies with a single route.** It checks for a new build once at startup; when one exists the button goes straight to “Update to x.y.z”. All four states are covered: Update the market → Updating… → Update succeeded → Check again; downloads pass three checks (path shape + `sha256` + artifact self-verification), and after installing it **never pretends it already took effect**. GitHub's transports fail independently (`api.github.com` rate-limits anonymously, `raw` comes and goes, jsDelivr's main host `ECONNRESET`s, public acceleration prefixes go down wholesale), so every request walks a per-service candidate list and **remembers the route that just worked**; a public prefix answering **200 with its own HTML error page** is caught on the spot rather than recorded as a working route. `DSHM_GITHUB_PROXY` supplies your own prefix, which is **put at the head of the list rather than replacing it** — replacing it would turn one mirror outage into a dead channel. Measured: before, `check()` cost 12.4 s and failed on every source; after, three consecutive runs all **succeeded** (5.8 s / 7.1 s / 8.4 s), and the worst case is no slower than before (the budget defaults to the per-call timeout, so that time is merely shared across routes). Written up in [API-CONTRACT §2.8.1](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md).
 - **Fresh installs go live without a restart.** The host deliberately does *not* hot-apply an update to a package it already has — `pluginManager.installBundle` returns `restart-required` *before* it ever calls `reload()` — so the market does that step itself: it mounts the freshly installed plugin into the running composition through its own `Include` subtree (a throwaway file under `<profile>/.deepseek-harness-market/` (hot-<pid>-N.yml; this plugin's own directory, not shared with the reference dshmarket), wiped on every boot, because durable state stays with `dsh.profile.bundles`). The panel then says “no restart needed” and **no restart banner lights up**. Six honest limits, each one tested: plain-insert patches only (a `config:` block, an inline `config: {}`, or any key other than `id`/`name` voids it and you get the restart notice instead); the hot-mount directory and hot-<pid>-N.yml filename are this plugin's own and never touch dshmarket's .dsh-market seeds; **upgrades are never hot-mounted** (replacing a live package leaves Node's ESM cache serving the old module — the mount would be theatre); a hard timeout (10 s) so a plugin waiting on a service that never arrives cannot wedge the request; a failed mount rolls back — the half-mounted subtree is disposed and the input file removed; an unmount that cannot confirm teardown reports `false` rather than claiming success. Written up in [API-CONTRACT §2.4.1](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md); ported (in shape, not code) from the official [dsh-market](https://github.com/dsh-market/dsh-market) `src/hot.ts`.
 - **“Restart required” is told the truth about.** When a change only takes effect after a host restart, the panel says so instead of quietly turning green — and it **survives a page refresh**, because the ledger lives in the host process (`/status.pendingRestart`), not in page memory. On CLI/`dsh web` installs it also offers a one-click **“Restart DSH”** (a detached waiter that relaunches only after the old process is really dead, and the page only reloads after observing the host die once). **Whether one-click restart is available is decided per deployment rather than refused or allowed outright**: under systemd the default `KillMode=control-group` takes the restart helper down with the unit (the service is killed and does not come back), in the desktop app the replacement is refused by the shell's single-instance lock (the shell's IPC whitelist also has no “restart yourself” message, exiting is treated as a fatal failure, and that failure dialog contains a *disable all third-party plugins* button — three independently sufficient reasons, written up in [API-CONTRACT §2.6](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md) and [ROADMAP item 6](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/ROADMAP.md)), and an attached `--inspect` session would be cut off. Each gets its **own next step** (`systemctl restart` / close the window and reopen / detach the debugger) — collapsing them into one sentence sends the user to try something that cannot work. Detecting systemd takes **two signals**: `INVOCATION_ID` is inherited, so that alone would also disable the button for ordinary terminals and CI runners, which is a worse bug than the one being fixed; the parent process has to be the unit's own main process. Written up in [API-CONTRACT §2.10](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md).
@@ -42,17 +42,16 @@ mental model you already have from installing apps on your phone. Everything bel
 
 ## UI at a glance
 
-**The entry sits at the bottom of the sidebar, above the account row, with an updates badge:**
+**Open the market from the built-in Plugins page. The standalone sidebar entry is optional.**
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-entry-sidebar.png" alt="Plugin market entry at the bottom of the sidebar, with an updates badge" width="640" />
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-entry-sidebar.png" alt="Optional plugin market entry in the sidebar, with an updates badge" width="640" />
 </p>
 
-**The “Updates” page: merged state machine (Update all (2) / Check again), per-row “Update to x.y.z”, inline results and the summary**
-(the screenshot below is the acceptance environment: the list is a pair of injected fixture updates — one succeeds pending restart, one fails with a file lock):
+**The Updates tab offers individual and batch updates. The screenshot uses two test entries.**
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-updates.png" alt="Updates page: update-all, per-row updates to a specific version, inline success and failure results" width="880" />
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-plugin-market/main/docs/assets/market-updates.png" alt="Individual and batch actions on the Updates tab" width="880" />
 </p>
 
 ## Quick Start
@@ -61,9 +60,9 @@ mental model you already have from installing apps on your phone. Everything bel
 dsh plugin --profile web add deepseek-harness-market
 ```
 
-1. After installing, restart `dsh web` once (or let the desktop app recompose) and refresh — the entry appears at the **bottom** of the sidebar, above the account row.
-2. On **Discover**, search or filter by category → click “Install”; the **Installed** tab manages enable / disable and uninstall.
-3. The **Updates** tab carries a count badge: the left button runs “Check for updates → Update all (N)” sequentially — one failure never blocks the rest; the right button (“Update the market / Check again”) manages the market's own updates.
+1. After installing, restart `dsh web` once (or let the desktop app recompose) and refresh — open the built-in **Plugins** panel and click the **Plugin market** tab at the top (or choose “Browse the plugin market” in the “Add plugin” dropdown). To use a standalone sidebar entry instead, turn it on in the market settings card on the market bundle page (at least one entry must stay enabled).
+2. Search or filter by category in **Discover** and select **Install**. Use the built-in **Plugins** page to enable, disable or remove plugins.
+3. Open **Updates** to check plugins and the market automatically. Update a single row or choose **Update all (N)** when at least two updates are available. A separate banner appears when the market has an update.
 4. One-shot Windows install (with profile backup and rollback):
 
    ```powershell
@@ -87,7 +86,7 @@ dsh plugin --profile web add deepseek-harness-market
 One npm package carries both halves, installed into the host per the official plugin spec:
 
 - **Host half (repo process)**: a Cordis function plugin that only named-exports `name` / `inject` / `apply`; `ctx.webServer` registers a single prefix route, and `ctx.get('pluginManager')` optionally bridges install capabilities. Catalog fetching, caching, retries, verification and self-update downloads all happen here — **the browser never touches the network or the filesystem**.
-- **Client half (browser)**: `lib/client.js`, a single-file bundle registered through `window.__ModuleLoader__.load({ id, factory })`, with zero dependencies beyond `require("react")`.
+- **Client half (browser)**: `ui-market/lib/client.js`, a single-file bundle registered through `window.__ModuleLoader__.load({ id, factory })`, with zero dependencies beyond `require("react")`.
 - **Seats and declarations**: the entry registers the official `sidebar.panellist`（排在已有面板之后、紧邻「更多」之上）, the panel registers the `plugin-market` key on `main`, navigation goes through `ctx.layout.selectPanel`; `package.json` declares `dsh.bundle.patch` (the bundle patch layer) and `dsh.client` (`platform: web` plus the `./client` export).
 - **The contract is frozen**: host ↔ client endpoints, responses and error codes are governed by [docs/API-CONTRACT.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md) — update the docs and regression tests before changing the contract; the line-by-line comparison against the official spec is in [docs/PLUGIN-MARKET.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/PLUGIN-MARKET.md).
 
@@ -131,20 +130,20 @@ pwsh -File scripts\release.ps1 -LocalOnly
 pwsh -File scripts\release.ps1 -Bump patch
 ```
 
-The gate auto-discovers `verify/*.test.mjs` (**currently 46 suites** — copy keys, state machines, install spec,
+The gate auto-discovers `verify/*.test.mjs` (including copy keys, state machines, install spec,
 self-update channel, source classification, the OIDC/release-workflow regression…), and
 [`release-workflow.test.mjs`](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/verify/release-workflow.test.mjs)
 adds a **reverse assertion**: `pack-release.yml` must not contain `npm stage publish` — writing the publish
 steps a second time is exactly the bug that broke releases twice
 ([root cause + what CI actually proved, RELEASING §4.2.1](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/RELEASING.md)).
-Real-browser e2e is **90 assertions** and stays out of the gate (it needs a browser and a scratch host).
+Real-browser e2e stays out of the gate (it needs a browser and a scratch host).
 The independent acceptance report is [verify/REPORT.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/verify/REPORT.md).
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| [plugin-market/](https://github.com/Winnie-0721/dsh-plugin-market/tree/main/plugin-market) | The plugin package itself: host half (`lib/index.js` / `catalog.js` / `catalog-npm.js` / `http.js` / `self-update.js` / `github-routes.js` / `hot-mount.js` / `restart.js` / `restart-policy.js` / `restart-helper.cjs`) + web client half (`lib/client.js`, single-file bundle) + `cordis.patch.yml` |
+| [plugin-market/](https://github.com/Winnie-0721/dsh-plugin-market/tree/main/plugin-market) | The plugin package itself: host half (`lib/index.js` / `catalog.js` / `catalog-npm.js` / `http.js` / `self-update.js` / `github-routes.js` / `hot-mount.js` / `restart.js` / `restart-policy.js` / `restart-helper.cjs`) + web client half (`ui-market/lib/client.js`, single-file bundle) + `cordis.patch.yml` |
 | [.github/workflows/](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/.github/workflows/publish-npm.yml) | `pack-release.yml` (tag → gate → pack → GitHub Release) and `publish-npm.yml` (**the only** npm-publish implementation, reused via `workflow_call`) |
 | [docs/API-CONTRACT.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/API-CONTRACT.md) | The frozen host ↔ client contract (endpoints, response conventions, catalog fetching strategy) |
 | [docs/PLUGIN-MARKET.md](https://github.com/Winnie-0721/dsh-plugin-market/blob/main/docs/PLUGIN-MARKET.md) | Design and line-by-line comparison with the official spec, data-source decisions, security decisions, limitations, acceptance results |

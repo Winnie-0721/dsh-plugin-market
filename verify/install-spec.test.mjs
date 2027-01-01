@@ -14,6 +14,7 @@
 //
 // 用法：node verify/install-spec.test.mjs [plugin-market/lib/index.js]
 // 退出码：0 = 全部通过；1 = 有失败
+import { listenLocal } from './lib/listen-local.mjs'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { Readable } from 'node:stream'
@@ -52,7 +53,7 @@ const catalogServer = createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
   res.end(JSON.stringify(FIXTURE))
 })
-await new Promise((resolve) => catalogServer.listen(0, '127.0.0.1', resolve))
+await listenLocal(catalogServer)
 const catalogUrl = `http://127.0.0.1:${catalogServer.address().port}/plugins.json`
 process.env.DSHM_REGISTRY_URL = catalogUrl
 

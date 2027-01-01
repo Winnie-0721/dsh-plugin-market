@@ -374,7 +374,7 @@ await check('作业消失时**不得**直接下「没装上」的结论（先回
   // 而作业队列因模块重载被清空。此时若直接说「必要时重装」，用户会把装好的东西再装一遍。
   // 客户端不是可 import 的模块（factory 闭包），所以按源码形状 + 键名钉住这个分支。
   const fs = await import('node:fs')
-  const client = fs.readFileSync('plugin-market/lib/client.js', 'utf8')
+  const client = fs.readFileSync('plugin-market/ui-market/lib/client.js', 'utf8')
   assert.match(client, /function confirmAfterJobGone\(/, '必须有「作业追丢后回读」的函数')
   // 断言必须落在**作业消失的那条分支里**：函数定义本身也会匹配 `confirmAfterJobGone(`，
   // 所以要先切出 `if (!found) {` 到它闭合的这段，再要求里面**真的调用**了它。
@@ -382,7 +382,7 @@ await check('作业消失时**不得**直接下「没装上」的结论（先回
   const notFoundAt = client.indexOf('if (!found) {')
   assert.ok(notFoundAt > 0, '找不到「作业消失」分支')
   const branch = client.slice(notFoundAt, client.indexOf('\n            }', notFoundAt))
-  assert.match(branch, /confirmAfterJobGone\(label, report\)/, '作业消失分支必须**真的调用**回读，而不是直接报失败')
+  assert.match(branch, /confirmAfterJobGone\(label, report, target, silent\)/, '作业消失分支必须**真的调用**回读，而不是直接报失败')
   assert.doesNotMatch(branch, /report\(\{ ok: false/, '这条分支不得在回读之前就断言失败')
   // 回读要真的调 /installed
   const fnStart = client.indexOf('function confirmAfterJobGone(')

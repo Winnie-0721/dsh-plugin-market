@@ -21,7 +21,7 @@ import { readFileSync } from 'node:fs'
 
 const hostSource = readFileSync(new URL('../plugin-market/lib/index.js', import.meta.url), 'utf8')
 const httpSource = readFileSync(new URL('../plugin-market/lib/http.js', import.meta.url), 'utf8')
-const clientSource = readFileSync(new URL('../plugin-market/lib/client.js', import.meta.url), 'utf8')
+const clientSource = readFileSync(new URL('../plugin-market/ui-market/lib/client.js', import.meta.url), 'utf8')
 
 /**
  * 从给定源码里按函数名抠出函数源码。

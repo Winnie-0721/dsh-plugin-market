@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const source = readFileSync(join(here, '..', 'plugin-market', 'lib', 'client.js'), 'utf8')
+const source = readFileSync(join(here, '..', 'plugin-market', 'ui-market', 'lib', 'client.js'), 'utf8')
 
 let passed = 0
 const failures = []
@@ -116,7 +116,7 @@ await checkAsync('awaitJob 首次 running 后继续轮询，直到 succeeded 才
 console.log('\n[3] 进入「发现」页自动刷新目录（60s 冷却去重）')
 
 await checkAsync('首次进入触发 api.refresh 并重读目录；60s 内切回发现不重复打 /refresh', async () => {
-  const src = readFileSync(join(here, '..', 'plugin-market', 'lib', 'client.js'), 'utf8')
+  const src = readFileSync(join(here, '..', 'plugin-market', 'ui-market', 'lib', 'client.js'), 'utf8')
   const marker = '      React.useEffect(function () {\n        if (tab !== "discover") return undefined;\n        var now = Date.now();'
   const start = src.indexOf(marker)
   assert.ok(start >= 0, '找不到自动刷新 effect')
@@ -132,6 +132,7 @@ await checkAsync('首次进入触发 api.refresh 并重读目录；60s 内切回
     Date: { now: () => fakeNow },
     api: { refresh() { refreshCalls += 1; return Promise.resolve({ ok: true, count: 100 }) } },
     bumpCatalog() { bumpCalls += 1 },
+    bumpInstalledTick() {},
   }
   sandbox.tab = 'updates'
   sandbox.autoRefreshSeqRef = { current: 0 }
@@ -160,7 +161,7 @@ await checkAsync('首次进入触发 api.refresh 并重读目录；60s 内切回
 })
 
 await checkAsync('进入「可更新」页自动同时检查插件更新与市场本体更新（30s 冷却去重）', async () => {
-  const src = readFileSync(join(here, '..', 'plugin-market', 'lib', 'client.js'), 'utf8')
+  const src = readFileSync(join(here, '..', 'plugin-market', 'ui-market', 'lib', 'client.js'), 'utf8')
   const start = src.indexOf('      // 进入「可更新」页自动检查：')
   assert.ok(start >= 0, '找不到可更新自动检查块')
   const end = src.indexOf('      }, [tab]);', start) + '      }, [tab]);'.length
@@ -169,6 +170,7 @@ await checkAsync('进入「可更新」页自动同时检查插件更新与市�
   const sandbox = {
     React: { useEffect(fn) { return fn() } },
     Date: { now: () => fakeNow },
+    installed: { data: {} },
     selfUpdate: { phase: 'idle' },
     loadInstalled(opts) { if (opts && opts.announce) installedChecks += 1 },
     runSelfCheck(cb, manual) { selfChecks += 1; cb(null, {}) },

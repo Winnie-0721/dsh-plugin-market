@@ -27,7 +27,9 @@ import {
   CHANGE_APPLICATIONS
 } from './http.js'
 import {
+  compareVersions,
   createCatalogCache,
+  pinnedGitSpec,
   filterPlugins,
   joinBundles,
   joinInstalled,
@@ -256,8 +258,25 @@ function projectRegistries(raw) {
   }
 }
 
+function isProfilePackage(bundle) {
+  return bundle?.installed === true && (!bundle.availability || bundle.availability === 'profile') && !bundle.official
+}
+
+// 现代宿主省略 update 就是拒绝更新。只有真正缺少 updateBundle 方法的旧宿主
+// 才兼容按包名安装的 registry 依赖，绝不把 URL、别名或本地链接当成普通包。
+function updateCapability(bundle, manager) {
+  if (!isProfilePackage(bundle) || bundle.readOnlyReason || bundle.name === PLUGIN_NAME) return null
+  if (hasMethod(manager, 'updateBundle')) {
+    return bundle.update === 'registry' || bundle.update === 'git' ? bundle.update : null
+  }
+  if (bundle.update !== undefined) return bundle.update === 'registry' ? 'registry' : null
+  const source = optionalText(bundle.source)
+  return !source || source === bundle.name || (source.startsWith(bundle.name + '@') && !source.slice(bundle.name.length + 1).includes(':'))
+    ? 'registry' : null
+}
+
 /** 契约 §2.3 的 bundle 投影；readOnlyReason 是附加信息，界面据此禁用开关。 */
-function projectBundle(raw) {
+function projectBundle(raw, manager) {
   const bundle = raw !== null && typeof raw === 'object' ? raw : {}
   const name = optionalText(bundle.name) ?? ''
   return {
@@ -270,7 +289,7 @@ function projectBundle(raw) {
     // N6：official 直接读宿主给的 bundle.official，不再用包名前缀猜。
     market: name === PLUGIN_NAME,
     official: bundle.official === true,
-    update: optionalText(bundle.update),
+    update: updateCapability(bundle, manager),
     source: optionalText(bundle.source),
     availability: optionalText(bundle.availability),
     readOnlyReason: optionalText(bundle.readOnlyReason),
@@ -407,7 +426,7 @@ function unreadableApplicationError(application, stage) {
 }
 
 /** 装/更新之后能直接回读的 bundle 快照：以小写名字为键，避免大小写差异被当成两个包。 */
-function bundleSnapshot(bundles) {
+function bundleSnapshot(bundles, manager) {
   const map = new Map()
   for (const raw of Array.isArray(bundles) ? bundles : []) {
     const name = optionalText(raw?.name)
@@ -416,6 +435,7 @@ function bundleSnapshot(bundles) {
       name,
       version: optionalText(raw?.version),
       enabled: raw?.enabled === true,
+      update: updateCapability(raw, manager),
       failed: raw?.error !== null && raw?.error !== undefined
     })
   }
@@ -585,7 +605,7 @@ async function captureBundles(manager) {
   if (!hasMethod(manager, 'listBundles')) return null
   try {
     const bundles = await manager.listBundles()
-    return bundleSnapshot(bundles)
+    return bundleSnapshot(bundles, manager)
   } catch (error) {
     console.warn(`[${PLUGIN_NAME}] 回读已安装列表失败，本次操作不报激活状态：${describe(error)}`)
     return null
@@ -846,14 +866,8 @@ function pinnedNpmSpec(hit, spec) {
 function officialUpdateTarget(job) {
   const gitSpec = optionalText(job.gitSpec)
   if (gitSpec !== null) {
-    // 校验 # 后第一段是 40 位完整 commit（其余参数只允许一个 path:...）
-    const hashIdx = gitSpec.indexOf('#')
-    if (hashIdx < 0) return null
-    const parts = gitSpec.slice(hashIdx + 1).split('&')
-    const commits = parts.filter((part) => !part.startsWith('path:'))
-    const paths = parts.filter((part) => part.startsWith('path:'))
-    if (commits.length !== 1 || paths.length > 1 || !/^[0-9a-f]{40}$/i.test(commits[0])) return null
-    const name = optionalText(job.npm) ?? optionalText(job.name) ?? optionalText(job.bundleName)
+    if (!pinnedGitSpec(gitSpec)) return null
+    const name = optionalText(job.bundleName) ?? optionalText(job.npm) ?? optionalText(job.name)
     const versionRaw = optionalText(job.expectedVersion)
     if (name === null || versionRaw === null) return null
     const version = versionRaw.replace(/^v/, '')
@@ -1044,7 +1058,9 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
     if (!hasMethod(manager, 'listBundles')) return { available: false, bundles: [] }
     try {
       const bundles = await manager.listBundles()
-      return { available: true, bundles: Array.isArray(bundles) ? bundles : [] }
+      return { available: true, bundles: Array.isArray(bundles)
+        ? bundles.filter(isProfilePackage).map(bundle => ({ ...bundle, update: updateCapability(bundle, manager) }))
+        : [] }
     } catch (error) {
       console.warn(`[${PLUGIN_NAME}] 读取已安装列表失败，本次目录结果不带安装标记：${describe(error)}`)
       return { available: true, bundles: [] }
@@ -1083,6 +1099,20 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       // 更新优先走官方 updateBundle：它做版本/兼容性预检、精确版本写入，并在失败时
       // 回装旧版本（restorePrevious）。旧宿主没有这个方法时才退回 installBundle。
       const update = kind === 'update' ? officialUpdateTarget(job) : null
+      if (kind === 'update') {
+        const installed = before?.get(update?.name.toLowerCase())
+        if (update && (!installed?.update || (job.bundleName && installed.name !== job.bundleName))) {
+          const error = { code: 'invalid-spec', message: '当前安装来源不支持自动更新，请重新检查插件列表。' }
+          return { ok: false, payload: { changed: false, application: 'failed', error }, error }
+        }
+        const git = installed?.update === 'git' || !!job.gitSpec || !job.npm
+        if (!update || (git && (!update.spec || installed?.update !== 'git' || !hasMethod(manager, 'updateBundle')))) {
+          const error = git
+            ? { code: 'invalid-spec', message: '无法自动更新 Git 插件。', hint: '需要宿主支持 Git 更新，并提供同一仓库的完整提交地址。' }
+            : { code: 'invalid-spec', message: '目录缺少有效的目标版本。' }
+          return { ok: false, payload: { changed: false, application: 'failed', error }, error }
+        }
+      }
       if (update !== null && hasMethod(manager, 'updateBundle')) {
         const updateOptions = {}
         if (typeof requestId === 'string' && requestId !== '') updateOptions.requestId = requestId
@@ -1205,6 +1235,7 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
     // restored=true。绝不能把它记成成功（否则队列标记 succeeded、alreadyDone 吞掉重试）。
     const rollbackFailed = shape.updated === false && (shape.restored === true || shape.restoreFailed === true)
     const appliedOk = !rollbackFailed && (application === 'applied' || application === 'restart-required' || hotOk)
+    if (!pendingBuilds && application === 'cancelled') return { ok: false, state: 'cancelled', payload: result }
     if (!pendingBuilds && !appliedOk) {
       return {
         ok: false,
@@ -1379,12 +1410,22 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
 
       const loaded = await catalog.ensure()
       const catalogItems = loaded.ok === true ? loaded.cache.plugins : []
+      const bundles = joinBundles(rawBundles.map((raw) => {
+        const projected = projectBundle(raw, manager)
+        return { ...projected, manifestWarnings: bundleManifestWarnings(projected.name) }
+      }), catalogItems)
+      const snapshot = loaded.ok ? loaded.cache : null
       sendJson(res, 200, {
         ok: true,
-        bundles: joinBundles(rawBundles.map((raw) => {
-          const projected = projectBundle(raw)
-          return { ...projected, manifestWarnings: bundleManifestWarnings(projected.name) }
-        }), catalogItems),
+        catalog: {
+          available: snapshot !== null,
+          stale: snapshot?.stale === true || loaded.revalidating === true,
+          fetchedAt: snapshot?.fetchedAt ?? null,
+          error: loaded.ok ? snapshot.error ?? null : loaded.code,
+          unknown: bundles.filter((bundle) => bundle.update && compareVersions(bundle.version, bundle.latest) === null).length
+        },
+        installedCount: bundles.filter(isProfilePackage).length,
+        bundles,
         plugins: rawPlugins.map((plugin) => projectPlugin(plugin, rawBundles))
       })
     },
@@ -1511,11 +1552,11 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
               .replace(/\.git$/i, '')
             return base
           }
-          const expectedOrigin = originOf(spec)
+          const expectedOrigin = originOf(hit.url ?? '')
           const targetOrigin = originOf(requestedGitSpec)
-          if (originOf(hit?.url ?? '') !== expectedOrigin || targetOrigin !== expectedOrigin) {
+          if (!expectedOrigin || !pinnedGitSpec(requestedGitSpec) || targetOrigin !== expectedOrigin) {
             sendError(res, 400, 'invalid-spec', {
-              message: 'Git 更新地址与目录里该插件的仓库不是同一个。',
+              message: 'Git 更新需要目录中同一仓库的完整提交地址。',
               hint: '请使用目录里同一个仓库下的 commit 地址。'
             })
             return
@@ -2012,9 +2053,7 @@ export function apply(ctx, config) {
     ctx.on('plugin-manager/update-state', (progress) => { routes.__handlers.noteUpdateState(progress) })
     if (typeof routes.__handlers.noteInstallState === 'function') ctx.on('plugin-manager/install-state', (p) => { routes.__handlers.noteInstallState(p) })
     if (typeof routes.__handlers.noteInstallLog === 'function') ctx.on('plugin-manager/install-log', (c) => { routes.__handlers.noteInstallLog(c) })
-    ctx.on('plugin-manager/operation', (operation) => {
-      if (operation && operation.phase === 'settled' && typeof catalog.invalidate === 'function') catalog.invalidate()
-    })
+    // /catalog 和 /installed 每次读取当前 bundle 状态，插件操作无需清空上游目录与分片。
   }
 
   // 擦掉上一次进程留下的热挂载输入。**必须在这里做**：那棵子树是运行期专用的，

@@ -127,6 +127,8 @@ export function createInstallJobQueue(options = {}) {
       label: job.label,
       spec: job.spec,
       kind: job.kind,
+      expectedVersion: job.expectedVersion ?? null,
+      packageName: job.npm ?? job.bundleName ?? job.label,
       state: job.state,
       queuedAt: new Date(job.queuedAtMs).toISOString(),
       startedAt: job.startedAtMs === null ? null : new Date(job.startedAtMs).toISOString(),
@@ -184,7 +186,7 @@ export function createInstallJobQueue(options = {}) {
         approvedBuilds: job.approvedBuilds,
         // N2：这两个字段决定 runInstallJob 是否能走官方 updateBundle（officialUpdateTarget
         // 读 job.npm / job.expectedVersion），以及异步路径的版本回读对账。丢一个就退回旧路。
-      npm: job.npm,
+        npm: job.npm,
         expectedVersion: job.expectedVersion,
         gitSpec: job.gitSpec,
         bundleName: job.bundleName,
@@ -196,7 +198,11 @@ export function createInstallJobQueue(options = {}) {
         job.state = 'cancelled'
         job.payload = outcome.payload ?? null
       } else if (outcome !== null && typeof outcome === 'object' && outcome.ok === true) {
-        job.payload = outcome.payload ?? null
+        job.payload = {
+          ...outcome.payload,
+          ...(outcome.activation ? { activation: outcome.activation } : {}),
+          ...(outcome.hot?.attempted ? { hotMounted: outcome.hot.ok === true } : {})
+        }
         // N3：官方回装旧版成功时 payload 可能带 application='applied' + error，
         // payloadReallyApplied 只拦「真回滚」这一种，避免误伤既有队列语义（runJob.ok
         // 表示跑完了，payload 层的已装判断由 alreadyDone 第二道承担）。
@@ -280,7 +286,7 @@ export function createInstallJobQueue(options = {}) {
       const entries = [...jobs.values()].reverse()
       for (const job of entries) {
         if (job.state !== 'succeeded' || job.key !== key) continue
-        if (job.spec !== (input.spec ?? null)) continue
+        if (job.spec !== (input.spec ?? null) || job.gitSpec !== input.gitSpec || job.expectedVersion !== input.expectedVersion) continue
         if (job.finishedAtMs === null || now() - job.finishedAtMs > recentWindowMs) continue
         if (!payloadReallyApplied(job.payload)) continue
         return { ok: true, job: publicView(job), deduped: true, alreadyDone: true }

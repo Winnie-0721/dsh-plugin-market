@@ -92,14 +92,15 @@ check('目录里不存在的 @scope/<name> 不得命中同名条目（会装成�
   assert.equal(installed.find((i) => i.id === 'bycall/dsh-answer-reviewer').installed, false)
 })
 check('npm 名精确命中仍然有效（修复不能误伤正确匹配）', () => {
-  const joined = joinBundles([{ name: 'dsh-answer-reviewer', version: '0.1.0' }], catalog)
+  const joined = joinBundles([{ name: 'dsh-answer-reviewer', version: '0.1.0', update: 'registry' }], catalog)
   assert.equal(joined[0].latest, '0.7.6')
   assert.equal(joined[0].updateAvailable, true)
 })
 check('npm 为空的条目用仓库名兜底命中', () => {
-  const joined = joinBundles([{ name: 'repo-only', version: '0.9.0' }], catalog)
+  const joined = joinBundles([{ name: 'repo-only', version: '0.9.0', update: 'git' }], catalog)
   assert.equal(joined[0].latest, '1.0.0')
-  assert.equal(joined[0].updateAvailable, true)
+  assert.equal(joined[0].updateAvailable, false)
+  assert.equal(joined[0].updateBlocked, 'git-commit')
 })
 check('带 scope 的名字命中同 scope 的同名仓库条目（@owner/repo）', () => {
   const joined = joinBundles([{ name: '@acme/repo-only', version: '0.9.0' }], catalog)
@@ -145,10 +146,10 @@ check('**一方有 npm 时不判歧义是正确行为**（判成歧义会制造�
   //   非 npm 路径 0 个，所以它没有把它们报成 bug。这个断言把该结论钉住。）
   const mixed = [
     normalizeItem({ name: 'dup-repo', owner: 'aaa', npm: '@aaa/dup-repo', version: '0.1.0', url: 'https://github.com/aaa/dup-repo', category: 'other' }),
-    normalizeItem({ name: 'dup-repo', owner: 'bbb', version: '0.2.0', url: 'https://github.com/bbb/dup-repo', category: 'other' })
+    normalizeItem({ name: 'dup-repo', owner: 'bbb', version: '0.2.0', url: 'https://github.com/bbb/dup-repo#' + 'b'.repeat(40), category: 'other' })
   ]
   // 裸名 → 只可能来自 bbb（0.2.0），且 updateAvailable 必须为 true。
-  const bare = joinBundles([{ name: 'dup-repo', version: '0.1.0', enabled: true }], mixed)
+  const bare = joinBundles([{ name: 'dup-repo', version: '0.1.0', update: 'git', enabled: true }], mixed)
   assert.equal(bare[0].latest, '0.2.0', '裸名应命中 bbb（唯一可能是它的条目的那个）')
   assert.equal(bare[0].updateAvailable, true)
   // 带 scope 的 npm 名 → 精确命中 aaa，绝不被裸名规则抢走。

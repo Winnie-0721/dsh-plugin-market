@@ -1,6 +1,7 @@
 /**
  * N6 预检错误文案、git pinned 更新与 OPT-3 合并轮询的行为回归（门禁执行）。
  */
+import { listenLocal } from './lib/listen-local.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import vm from 'node:vm'
@@ -11,7 +12,7 @@ import { dirname, join } from 'node:path'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const entry = pathToFileURL(join(here, '..', 'plugin-market', 'lib', 'index.js')).href
-const clientSource = readFileSync(join(here, '..', 'plugin-market', 'lib', 'client.js'), 'utf8')
+const clientSource = readFileSync(join(here, '..', 'plugin-market', 'ui-market', 'lib', 'client.js'), 'utf8')
 
 let passed = 0
 const failures = []
@@ -20,7 +21,7 @@ async function check(name, fn) {
   catch (error) { failures.push({ name, message: error.message }); console.log(`  ✗ ${name}\n      ${error.message}`) }
 }
 
-const BUNDLE = { name: 'demo-plugin', version: '1.0.0', installed: true, enabled: true, availability: 'profile', official: false, source: 'demo-plugin@^1.0.0' }
+const BUNDLE = { name: 'demo-plugin', update: 'registry', version: '1.0.0', installed: true, enabled: true, availability: 'profile', official: false, source: 'demo-plugin@^1.0.0' }
 
 async function serve(manager, catalogExtra = {}) {
   const route = { handler: null }
@@ -28,7 +29,7 @@ async function serve(manager, catalogExtra = {}) {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ count: 1, plugins: [{ id: 'o/demo', name: 'demo-plugin', owner: 'o', npm: 'demo-plugin', url: 'https://github.com/o/demo', version: '2.0.0', description: 'demo', ...catalogExtra }] }))
   })
-  await new Promise((resolve) => catalogServer.listen(0, '127.0.0.1', resolve))
+  await listenLocal(catalogServer)
   process.env.DSHM_REGISTRY_URL = 'http://127.0.0.1:' + catalogServer.address().port + '/plugins.json'
   const ctx = {
     get(name) {
@@ -42,7 +43,7 @@ async function serve(manager, catalogExtra = {}) {
   const mod = await import(entry + '?probe=' + Math.random())
   mod.apply(ctx)
   const server = http.createServer((req, res) => { void route.handler(req, res) })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await listenLocal(server)
   return { port: server.address().port, close: () => { server.close(); catalogServer.close() } }
 }
 
@@ -95,7 +96,7 @@ await check('合法同源 gitSpec ⇒ updateBundle(name, version, { spec })，�
   const sha = 'a'.repeat(40)
   const calls = { update: [], install: [] }
   const manager = {
-    async listBundles() { return [BUNDLE] },
+    async listBundles() { return [{ ...BUNDLE, update: 'git' }] },
     async updateBundle(name, version, options) {
       calls.update.push({ name, version, options })
       return { from: '1.0.0', to: version, step: 'install', result: { application: 'applied', changed: true } }
@@ -147,7 +148,7 @@ await check('update-state 事件把阶段同步到作业 publicView.phase', asyn
   const handlers = []
   const route = { handler: null }
   const catalogServer = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ count: 1, plugins: [{ id: 'o/demo', name: 'demo-plugin', npm: 'demo-plugin', version: '2.0.0' }] })) })
-  await new Promise((r) => catalogServer.listen(0, '127.0.0.1', r))
+  await listenLocal(catalogServer)
   process.env.DSHM_REGISTRY_URL = 'http://127.0.0.1:' + catalogServer.address().port + '/plugins.json'
   const ctx = {
     get(name) {
@@ -162,7 +163,7 @@ await check('update-state 事件把阶段同步到作业 publicView.phase', asyn
   mod.apply(ctx)
   assert.equal(handlers.length, 1, 'apply 应订阅官方 plugin-manager/update-state 事件')
   const server = http.createServer((req, res) => { void route.handler(req, res) })
-  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  await listenLocal(server)
   try {
     const sub = await request(server.address().port, 'POST', '/plugin-market/install', { name: 'demo-plugin', spec: 'demo-plugin', kind: 'update', async: true })
     assert.equal(sub.status, 202)
@@ -215,7 +216,7 @@ await check('install-state 更新 attempt；install-log 入缓冲已脱敏；/di
   const handlers = {}
   const route = { handler: null }
   const catalogServer = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ count: 1, plugins: [{ id: 'o/demo', name: 'demo-plugin', npm: 'demo-plugin', version: '2.0.0' }] })) })
-  await new Promise((r) => catalogServer.listen(0, '127.0.0.1', r))
+  await listenLocal(catalogServer)
   process.env.DSHM_REGISTRY_URL = 'http://127.0.0.1:' + catalogServer.address().port + '/plugins.json'
   const ctx = {
     get(name) {
@@ -231,7 +232,7 @@ await check('install-state 更新 attempt；install-log 入缓冲已脱敏；/di
   assert.ok((handlers['plugin-manager/install-state'] || []).length === 1, '应订阅 install-state')
   assert.ok((handlers['plugin-manager/install-log'] || []).length === 1, '应订阅 install-log')
   const server = http.createServer((req, res) => { void route.handler(req, res) })
-  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  await listenLocal(server)
   try {
     const port = server.address().port
     const sub = await request(port, 'POST', '/plugin-market/install', { name: 'demo-plugin', spec: 'demo-plugin', kind: 'update', async: true })

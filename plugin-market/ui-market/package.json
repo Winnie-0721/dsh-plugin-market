@@ -1,0 +1,25 @@
+{
+  "name": "dsh-market-ui",
+  "version": "1.5.0",
+  "private": true,
+  "description": "Market UI component for deepseek-harness-market: renders the Plugin Market tabs, sidebar entry and settings against the host backend routes.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./lib/index.mjs",
+  "exports": {
+    ".": "./lib/index.mjs",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  }
+}

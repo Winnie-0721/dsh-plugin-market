@@ -2,15 +2,15 @@
  * 发布/打包前的一致性自检（P1-2，零依赖，Node 原生 fs）。
  *
  * 核对：
- *   1. cordis.patch.yml 中的包名 === package.json.name；
- *   2. lib/client.js 的 __ModuleLoader__.load({ id }) === package.json.name；
+ *   1. cordis.patch.yml 中包含 name === 主包 package.json.name 的宿主行；
+ *   2. 客户端模块（主包自带 lib/client.js，或主包声明的子包如 ui-market/）的 __ModuleLoader__.load id === 其所属包名；
  *   3. 若声明了 icon：相对路径、在包根内、files 覆盖、扩展名白名单、≤256 KiB；
- *   4. exports 包含 ./package.json 与 ./client，files 包含 lib、locale 等声明项。
+ *   4. exports 包含 ./package.json（以及主包自带 client 时的 ./client），files 包含 locale 与客户端子目录。
  *
  * 在仓库根执行：node scripts/preflight.mjs
  */
 
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,6 +18,15 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const PKG_DIR = join(ROOT, 'plugin-market')
 const MAX_ICON_BYTES = 256 * 1024
 const ICON_EXTS = new Set(['.svg', '.png', '.jpg', '.jpeg', '.webp'])
+
+function checkClientBundle(pkgDir, clientRel, expectedName, errors) {
+  const clientPath = join(pkgDir, ...clientRel.replace(/^\.\//, '').split('/'))
+  if (!existsSync(clientPath)) { errors.push(`缺少客户端文件 ${clientRel}`); return }
+  const client = readFileSync(clientPath, 'utf8')
+  const idMatch = client.match(/__ModuleLoader__\.load\s*\(\s*\{[\s\S]*?id\s*:\s*['"]([^'"]+)['"]/)
+  if (!idMatch) errors.push(`${clientRel} 里找不到 __ModuleLoader__.load 的 id`)
+  else if (idMatch[1] !== expectedName) errors.push(`client.js 模块 id (${idMatch[1]}) 与包名 (${expectedName}) 不一致`)
+}
 
 export function runPreflight(options = {}) {
   const pkgDir = options.pkgDir ? resolve(options.pkgDir) : PKG_DIR
@@ -29,24 +38,39 @@ export function runPreflight(options = {}) {
   try { pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) }
   catch (e) { return { ok: false, errors: [`package.json 不是合法 JSON：${e.message}`] } }
 
-  // 1) patch 里的 name 与 package.json.name 一致（patch 是纯字符串模板，取 name: 行核对）
+  // 1) patch 里至少一行 name 是主包名（主包宿主后端行）
   const patchPath = join(pkgDir, 'cordis.patch.yml')
   if (!existsSync(patchPath)) errors.push('缺少 cordis.patch.yml')
   else {
     const patch = readFileSync(patchPath, 'utf8')
-    const nameMatch = patch.match(/^\s*name:\s*['"]?([^'"\s#]+)['"]?\s*$/m)
-    if (!nameMatch) errors.push('cordis.patch.yml 里找不到 name 字段')
-    else if (nameMatch[1] !== pkg.name) errors.push(`cordis.patch.yml name (${nameMatch[1]}) 与 package.json.name (${pkg.name}) 不一致`)
+    const names = [...patch.matchAll(/^\s*name:\s*['"]?([^'"\s#]+)['"]?\s*$/gm)].map((m) => m[1])
+    if (names.length === 0) errors.push('cordis.patch.yml 里找不到 name 字段')
+    else if (!names.includes(pkg.name)) errors.push(`cordis.patch.yml name 列表 (${names.join(', ')}) 与 package.json.name (${pkg.name}) 不一致`)
   }
 
-  // 2) 客户端 bundle 的 __ModuleLoader__.load id === package.json.name
-  const clientPath = join(pkgDir, 'lib', 'client.js')
-  if (!existsSync(clientPath)) errors.push('缺少 lib/client.js')
-  else {
-    const client = readFileSync(clientPath, 'utf8')
-    const idMatch = client.match(/__ModuleLoader__\.load\s*\(\s*\{[\s\S]*?id\s*:\s*['"]([^'"]+)['"]/)
-    if (!idMatch) errors.push('lib/client.js 里找不到 __ModuleLoader__.load 的 id')
-    else if (idMatch[1] !== pkg.name) errors.push(`client.js 模块 id (${idMatch[1]}) 与 package.json.name (${pkg.name}) 不一致`)
+  // 2) 客户端 bundle：主包自带或子目录独立客户端模块
+  if (pkg.dsh && pkg.dsh.client) {
+    checkClientBundle(pkgDir, 'lib/client.js', pkg.name, errors)
+  } else {
+    // 查找声明了 dsh.client 的子目录（主市场 UI 拆出的独立客户端组件）
+    const subDirs = readdirSync(pkgDir, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'lib' && d.name !== 'node_modules')
+    let foundSubClient = false
+    for (const d of subDirs) {
+      const subManifestPath = join(pkgDir, d.name, 'package.json')
+      if (!existsSync(subManifestPath)) continue
+      const sub = JSON.parse(readFileSync(subManifestPath, 'utf8'))
+      if (sub.dsh && sub.dsh.client) {
+        foundSubClient = true
+        const clientRel = sub.exports && typeof sub.exports['./client'] === 'string' ? sub.exports['./client'] : (sub.exports && sub.exports['./client'] && sub.exports['./client'].default) || ''
+        if (!clientRel) errors.push(`${d.name}/package.json 声明了 dsh.client 但缺 exports["./client"]`)
+        else {
+          checkClientBundle(join(pkgDir, d.name), clientRel, sub.name, errors)
+          if (!Array.isArray(pkg.files) || !pkg.files.includes(d.name)) errors.push(`主包 files 未包含客户端子目录 ${d.name}`)
+        }
+        if (!sub.exports || typeof sub.exports['./package.json'] !== 'string') errors.push(`${d.name}/package.json 缺少 exports["./package.json"]`)
+      }
+    }
+    if (!foundSubClient) errors.push('主包未声明 dsh.client，且子目录里也没有声明 dsh.client 的 UI 组件')
   }
 
   // 3) icon 契约（按官方 package-meta.ts 的规则）
@@ -73,7 +97,7 @@ export function runPreflight(options = {}) {
 
   // 4) 基本 exports / files 自洽
   if (!pkg.exports || typeof pkg.exports['./package.json'] !== 'string') errors.push('exports 缺少 ./package.json（宿主读 display meta 需要）')
-  if (!pkg.exports || typeof pkg.exports['./client'] !== 'string') errors.push('exports 缺少 ./client')
+  if (pkg.dsh && pkg.dsh.client && (!pkg.exports || typeof pkg.exports['./client'] !== 'string')) errors.push('exports 缺少 ./client')
   const localeDir = join(pkgDir, 'locale')
   if (existsSync(localeDir) && (!Array.isArray(pkg.files) || !pkg.files.includes('locale'))) {
     errors.push('存在 locale/ 目录但 files 未包含 locale')
@@ -82,7 +106,8 @@ export function runPreflight(options = {}) {
   return { ok: errors.length === 0, errors, version: pkg.version, name: pkg.name }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Junction 下 argv 保留入口路径，import.meta.url 通常已经解析到实际目录。
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const result = runPreflight()
   if (!result.ok) {
     console.error('preflight 失败：')

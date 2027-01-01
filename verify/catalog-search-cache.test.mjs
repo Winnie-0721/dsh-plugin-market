@@ -117,15 +117,15 @@ check('新增条目后 joinBundles 能看到它（索引跟着数组走）', () 
   const withPet = [normalizeItem({ name: 'dsh-pet', owner: 'aaa', url: 'https://github.com/aaa/dsh-pet' })]
   assert.equal(joinBundles([{ name: 'dsh-pet', version: '1.0.0' }], withPet)[0].latest, null, '目录条目没有 version 就没有 latest')
 
-  const versioned = [normalizeItem({ name: 'dsh-pet', owner: 'aaa', url: 'https://github.com/aaa/dsh-pet', version: '2.0.0' })]
-  const joined = joinBundles([{ name: 'dsh-pet', version: '1.0.0' }], versioned)[0]
+  const versioned = [normalizeItem({ name: 'dsh-pet', owner: 'aaa', url: 'https://github.com/aaa/dsh-pet', npm: 'dsh-pet', version: '2.0.0' })]
+  const joined = joinBundles([{ name: 'dsh-pet', version: '1.0.0', update: 'registry' }], versioned)[0]
   assert.equal(joined.latest, '2.0.0')
   assert.equal(joined.updateAvailable, true)
 })
 
 check('joinInstalled 与 joinBundles 共用索引也不能互相污染（两个函数交替调用）', () => {
-  const plugins = [normalizeItem({ name: 'dsh-pet', owner: 'aaa', url: 'https://github.com/aaa/dsh-pet', version: '2.0.0' })]
-  const installed = joinInstalled(plugins, [{ name: 'dsh-pet', version: '1.0.0', enabled: true }])
+  const plugins = [normalizeItem({ name: 'dsh-pet', owner: 'aaa', url: 'https://github.com/aaa/dsh-pet', npm: 'dsh-pet', version: '2.0.0' })]
+  const installed = joinInstalled(plugins, [{ name: 'dsh-pet', version: '1.0.0', update: 'registry', enabled: true }])
   const bundles = joinBundles([{ name: 'dsh-pet', version: '1.0.0' }], plugins)
   assert.equal(installed[0].updateAvailable, true)
   assert.equal(bundles[0].latest, '2.0.0')
@@ -235,6 +235,44 @@ if (existsSync(snapshotPath)) {
   console.log('\n[3] 真实目录快照不存在，跳过（不影响门禁）')
 }
 
+// ── [5] 跨对象拷贝缓存与预计算排序（性能优化防回归） ──
+console.log('\n[5] 跨对象拷贝缓存与排序优化：语义严格不变')
+
+await awaitCheck('joinInstalled 拷贝出的新对象命中折叠缓存，结果与首次一致', async () => {
+  const raw = [
+    { name: 'AlphaTool', owner: 'OwnerA', url: 'https://github.com/OwnerA/AlphaTool', description: { zh: '同步工具', en: 'Sync tool' }, category: 'tools' },
+    { name: 'JoséTool', owner: 'José', url: 'https://github.com/Jose/JoseTool', description: { zh: 'CRAZY 插件', en: 'CRAZY' } }
+  ].map((item) => normalizeItem(item))
+  const bundles = [{ name: 'AlphaTool', version: '1.0.0' }]
+  const first = ids(filterPlugins(joinInstalled(raw, bundles), { query: 'sync' }))
+  const copied = joinInstalled(raw, bundles).map((item) => ({ ...item }))
+  assert.deepEqual(ids(filterPlugins(copied, { query: 'sync' })), first)
+  assert.deepEqual(ids(filterPlugins(copied, { query: 'jose' })), ids(filterPlugins(raw.map((x) => ({ ...x })), { query: 'jose' })))
+})
+
+await awaitCheck('URL 相同但字段内容不同：缓存绝不串数据（逐字段核对）', async () => {
+  const base = normalizeItem({ name: 'FirstName', owner: 'o', url: 'https://github.com/o/same', description: { zh: '独有词甲', en: 'UniqueAlpha' } })
+  const mutated = { ...base, name: 'SecondName', description: { ...base.description, en: 'UniqueBeta' } }
+  assert.equal(filterPlugins([base], { query: 'UniqueAlpha' }).length, 1)
+  assert.equal(filterPlugins([mutated], { query: 'UniqueAlpha' }).length, 0, '同 url 改字段后不能返回旧折叠缓存')
+  assert.equal(filterPlugins([mutated], { query: 'UniqueBeta' }).length, 1)
+})
+
+await awaitCheck('跨字段拼接边界不产生误命中（逐字段约束保持）', async () => {
+  const items = [normalizeItem({ name: 'abc', owner: 'def', url: 'https://github.com/def/abc', description: { en: '', zh: '' } })]
+  assert.equal(filterPlugins(items, { query: 'abcdef' }).length, 0, '拼接 haystack 不得放宽跨字段约束')
+})
+
+await awaitCheck('sortPlugins(name) 预计算小写键保持全序与大小写语义', async () => {
+  const { sortPlugins } = await import('../plugin-market/lib/catalog.js')
+  const items = [
+    { id: 'b/2', name: 'apple', owner: 'b' },
+    { id: 'a/1', name: 'Apple', owner: 'a' },
+    { id: 'c/3', name: '香蕉', owner: 'c' },
+    { id: 'd/4', name: null, owner: 'd' }
+  ]
+  assert.deepEqual(sortPlugins(items, 'name').map((x) => x.id), ['d/4', 'a/1', 'b/2', 'c/3'])
+})
 console.log('')
 if (failures.length > 0) {
   console.log(`目录搜索记忆化回归：${passed} 通过，${failures.length} 失败`)

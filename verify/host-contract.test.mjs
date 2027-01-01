@@ -663,7 +663,7 @@ check('/status 真的带上了 pendingRestart（源码形状：不是只记不�
   assert.match(statusBody, /pendingRestart: restartPendingSnapshot\(\)/, '/status 要把快照带出去（刷新页面才能恢复横幅）')
 })
 check('客户端会用 /status 的 pendingRestart 水合横幅（两侧接上，缺一即断）', () => {
-  const client = readFileSync(new URL('../plugin-market/lib/client.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../plugin-market/ui-market/lib/client.js', import.meta.url), 'utf8')
   assert.match(client, /function hydrateRestartFromStatus\(/, '要有水合函数')
   assert.match(client, /hydrateRestartFromStatus\(payload\)/, 'loadStatus 成功后要调用它')
   assert.match(client, /payload\.pendingRestart/, '要读宿主给的字段（名字对齐，不能各写各的）')

@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const source = readFileSync(process.argv[2] ?? 'plugin-market/lib/client.js', 'utf8')
+const source = readFileSync(process.argv[2] ?? 'plugin-market/ui-market/lib/client.js', 'utf8')
 const TICK = String.fromCharCode(96)
 const stylesAt = source.indexOf(`var STYLES = ${TICK}`)
 assert.ok(stylesAt > 0, '应当能找到 STYLES 模板字面量')
@@ -173,8 +173,8 @@ check('页面节距仍是 12px：root 与 page 外壳的 gap 不许动（e2e [9]
   const page = css.match(/\.dshpm-page\s*\{[^}]*\}/)
   assert.match(page[0], /gap:\s*12px/, '.dshpm-page 的 gap 必须是 12px')
 })
-check('卡片/行仍是 16px 大圆角（--dsw-radius-lg）', () => {
-  for (const selector of ['.dshpm-card', '.dshpm-row']) {
+check('卡片仍是 16px 大圆角（--dsw-radius-lg）', () => {
+  for (const selector of ['.dshpm-card']) {
     const rule = css.match(new RegExp(selector.replace(/\./g, '\\.') + '\\s*\\{[^}]*\\}'))
     assert.match(rule[0], /border-radius:\s*var\(--dsw-radius-lg,\s*16px\)/, `${selector} 必须还是 radius-lg`)
   }

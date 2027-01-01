@@ -9,6 +9,7 @@
  * 每条都先复现过真实的错，再钉住正确行为；注释写清「错在哪儿」与可达性。
  * 用法：node verify/robustness.test.mjs
  */
+import { listenLocal } from './lib/listen-local.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import net from 'node:net'
@@ -209,7 +210,7 @@ await checkAsync('客户端发一半就不动 ⇒ 超时后 settle（以前永�
   const server = http.createServer()
   let socket = null
   try {
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    await listenLocal(server)
     const port = server.address().port
     socket = net.connect(port, '127.0.0.1')
     await new Promise((resolve) => socket.once('connect', resolve))
@@ -252,7 +253,7 @@ check('默认超时常量存在且是个小值（不能退化成靠宿主 300s �
 })
 await checkAsync('正常请求体仍能读到（超时不能误伤）', async () => {
   const server = http.createServer()
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await listenLocal(server)
   const port = server.address().port
   let outcome = null
   server.on('request', (req, res) => {

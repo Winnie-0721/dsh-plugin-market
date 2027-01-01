@@ -36,7 +36,7 @@ import { dirname, join } from 'node:path'
 import { joinBundles, normalizeItem } from '../plugin-market/lib/catalog.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const source = readFileSync(join(here, '..', 'plugin-market', 'lib', 'client.js'), 'utf8')
+const source = readFileSync(join(here, '..', 'plugin-market', 'ui-market', 'lib', 'client.js'), 'utf8')
 
 let passed = 0
 const failures = []
@@ -95,20 +95,21 @@ const catalog = [gitOnly, npmItem, scopedItem]
 check('npm 为空、只有仓库 URL 的条目：updateSpec 是那条 URL（不是显示名）', () => {
   // 这条就是 2819 条 git-only 的代表：显示名 dsh-answer-reviewer 当 spec 发出去必然 400，
   // 真正的可安装 spec 是目录里的仓库地址。
-  const [joined] = joinBundles([{ name: 'dsh-answer-reviewer', version: '0.7.0' }], catalog)
-  assert.equal(joined.updateAvailable, true, '前置条件：这条应当被判成可更新')
+  const [joined] = joinBundles([{ name: 'dsh-answer-reviewer', version: '0.7.0', update: 'git' }], catalog)
+  assert.equal(joined.updateAvailable, false, '仓库 URL 可以安装，但未固定提交不能自动更新')
+  assert.equal(joined.updateBlocked, 'git-commit')
   assert.equal(joined.updateSpec, 'https://github.com/bycall/dsh-answer-reviewer',
     'updateSpec 必须是目录里那条的 spec（仓库地址）')
 })
 
 check('npm 条目的 updateSpec 是 npm 名', () => {
-  const [joined] = joinBundles([{ name: 'dsh-mobile', version: '0.6.9' }], catalog)
+  const [joined] = joinBundles([{ name: 'dsh-mobile', version: '0.6.9', update: 'registry' }], catalog)
   assert.equal(joined.updateAvailable, true)
   assert.equal(joined.updateSpec, 'dsh-mobile')
 })
 
 check('带 scope 的 npm 条目：updateSpec 保留 scope（不能剥成裸名）', () => {
-  const [joined] = joinBundles([{ name: '@furongjun1999/dsh-memory', version: '0.8.0' }], catalog)
+  const [joined] = joinBundles([{ name: '@furongjun1999/dsh-memory', version: '0.8.0', update: 'registry' }], catalog)
   assert.equal(joined.updateAvailable, true)
   assert.equal(joined.updateSpec, '@furongjun1999/dsh-memory')
 })

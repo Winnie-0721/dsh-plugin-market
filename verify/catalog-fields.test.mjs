@@ -51,7 +51,7 @@ import { normalizeItem, normalizeCatalog, filterPlugins, sortPlugins } from '../
 
 const here = dirname(fileURLToPath(import.meta.url))
 const catalogSource = readFileSync(join(here, '..', 'plugin-market', 'lib', 'catalog.js'), 'utf8')
-const clientSource = readFileSync(join(here, '..', 'plugin-market', 'lib', 'client.js'), 'utf8')
+const clientSource = readFileSync(join(here, '..', 'plugin-market', 'ui-market', 'lib', 'client.js'), 'utf8')
 
 let passed = 0
 const failures = []

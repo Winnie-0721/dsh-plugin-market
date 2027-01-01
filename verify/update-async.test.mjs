@@ -6,6 +6,7 @@
  * 这里用真实 lib/index.js + lib/install-jobs.js 起本地 HTTP 服务，发真实
  * async:true 请求并轮询 /install-jobs 到终态，观察 manager 实际调用了什么。
  */
+import { listenLocal } from './lib/listen-local.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { pathToFileURL } from 'node:url'
@@ -22,7 +23,7 @@ async function check(name, fn) {
   catch (error) { failures.push({ name, message: error.message }); console.log(`  ✗ ${name}\n      ${error.message}`) }
 }
 
-const BUNDLE = { name: 'demo-plugin', version: '1.0.0', installed: true, enabled: true, availability: 'profile', official: false, source: 'demo-plugin@^1.0.0' }
+const BUNDLE = { name: 'demo-plugin', update: 'registry', version: '1.0.0', installed: true, enabled: true, availability: 'profile', official: false, source: 'demo-plugin@^1.0.0' }
 
 async function serve(manager) {
   const route = { handler: null }
@@ -30,7 +31,7 @@ async function serve(manager) {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ count: 1, plugins: [{ id: 'o/demo', name: 'demo-plugin', owner: 'o', npm: 'demo-plugin', version: '2.0.0', description: 'demo' }] }))
   })
-  await new Promise((resolve) => catalogServer.listen(0, '127.0.0.1', resolve))
+  await listenLocal(catalogServer)
   process.env.DSHM_REGISTRY_URL = 'http://127.0.0.1:' + catalogServer.address().port + '/plugins.json'
   const ctx = {
     get(name) {
@@ -44,7 +45,7 @@ async function serve(manager) {
   const mod = await import(entry + '?probe=' + Math.random())
   mod.apply(ctx)
   const server = http.createServer((req, res) => { void route.handler(req, res) })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await listenLocal(server)
   return { port: server.address().port, close: () => { server.close(); catalogServer.close() } }
 }
 

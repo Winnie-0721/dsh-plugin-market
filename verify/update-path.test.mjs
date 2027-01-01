@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const host = readFileSync(join(here, '..', 'plugin-market', 'lib', 'index.js'), 'utf8')
-const client = readFileSync(join(here, '..', 'plugin-market', 'lib', 'client.js'), 'utf8')
+const client = readFileSync(join(here, '..', 'plugin-market', 'ui-market', 'lib', 'client.js'), 'utf8')
 
 let passed = 0
 const failures = []
@@ -47,7 +47,7 @@ check('officialUpdateTarget 支持 npm semver 与 git pinned commit，拒绝垃�
   assert.match(body, /optionalText\(job\.expectedVersion\)/, '取目录版本')
   assert.match(body, /SEMVER_LIKE\.test\(version\)/, '版本必须像 semver')
   assert.match(body, /job\.gitSpec/, 'N6：支持 git pinned commit 分支')
-  assert.match(body, /\[0-9a-f\]\{40\}/i, 'git commit 必须是完整 40 位十六进制')
+  assert.match(body, /pinnedGitSpec\(gitSpec\)/, '统一校验 Git 目标')
 })
 
 console.log('\n[2] 客户端把 kind 告诉服务端')

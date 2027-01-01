@@ -1,20 +1,20 @@
 # Plugin Market
 
-Browse and search the community plugin catalog right inside the DeepSeek Harness sidebar, and install, update, enable, disable and remove plugins without leaving the UI.
+Open **Plugin Market** from the built-in **Plugins** page to browse, search, install and update community plugins.
 
 ## Overview
 
 - **Discover**: search by plugin name, author or description, filter by category, sort by trending / newest / most downloaded / name, and page through results; hit **Install** and the host `pluginManager` takes over.
-- **Installed**: inspect bundles in the current profile and their running rows, expand details, enable / disable, or uninstall after confirmation; packages managed by host infrastructure are shown read-only with the reason.
-- **Updates**: see plugins with updates, run **Update all** one by one in order, or update a single row to a chosen version; each result stays on its own row and ends with an honest summary. Right-click manages updates for the market itself.
+- **Plugin management** is available on the host’s Plugins page. Use it to enable, disable or uninstall plugins.
+- **Updates** automatically checks plugins and the market. Update an individual plugin or run multiple updates in sequence. The summary lists cancelled, skipped and unverified jobs separately.
 - **Install queue**: installs run as asynchronous jobs — you do not have to wait for one before starting the next. Running and queued jobs are shown, and queued ones can be cancelled.
 - **Honest restart notices**: changes that need a restart are tracked by the host, so refreshing the page does not lose them. `dsh web` / CLI offers a **Restart DSH** button; on desktop, close the window and reopen it.
-- **Entry point**: registered in the official sidebar panel list (`sidebar.panellist`), after existing panels and directly above **More**; the badge on the icon shows how many updates are available.
+- **Standalone sidebar entry** is off by default. Enable it in the market settings card.
 
 ## How it works
 
 - **Host half**: registers one prefix route and owns catalog fetching, caching, retries, integrity checks and self-update downloads; the browser never touches the network or filesystem directly. The npm mirror is preferred with the official URL as fallback (override with `DSHM_NPM_MIRROR` / `DSHM_REGISTRY_URL`).
-- **Client half**: a single-file bundle in `lib/client.js` renders the **Discover / Installed / Updates** tabs, with copy following the host language.
+- **Client** uses the single-file bundle in `ui-market/lib/client.js` for **Discover** and **Updates**. Both tabs follow the host language.
 - **Hot mount**: a freshly installed pure `id`/`name` patch plugin can take effect immediately without a restart; upgrades always require a restart to take effect.
 
 ## Good to know

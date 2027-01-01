@@ -368,7 +368,16 @@ for (const tier of tiers) {
     'sortPlugins:downloads': () => sortPlugins(tier.plugins, 'downloads'),
     'sortPlugins:name': () => sortPlugins(tier.plugins, 'name'),
     'paginate': () => paginate(tier.plugins, 3, 24),
-    'joinInstalled(附加)': () => joinInstalled(tier.plugins, tier.bundles)
+    'joinInstalled(附加)': () => joinInstalled(tier.plugins, tier.bundles),
+    'joinInstalled(equal copies)': () => joinInstalled(tier.plugins, tier.bundles.map((bundle) => ({ ...bundle }))),
+    'joinInstalled(version change)': (() => {
+      let changed = false
+      const next = tier.bundles.map((bundle, i) => i === 0 ? { ...bundle, version: '999.0.0' } : bundle)
+      return () => {
+        changed = !changed
+        return joinInstalled(tier.plugins, changed ? next : tier.bundles)
+      }
+    })()
   }
 
   const opResults = {}

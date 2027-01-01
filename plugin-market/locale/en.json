@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Plugin Market",
-    "description": "Browse and search the community plugin catalog in the sidebar, and install, update, enable, disable and remove plugins without leaving the GUI. One package ships both the host half and the web client half.",
+    "description": "Host backend of DeepSeek Harness Plugin Market: provides the community catalog, install, update and self-update APIs. The UI is provided by the separate \"Plugin Market UI\" component in the same bundle, which can be toggled independently.",
     "detail": "docs/DETAIL.md"
   }
 }

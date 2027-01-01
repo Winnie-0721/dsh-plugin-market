@@ -437,9 +437,22 @@ foreach ($file in $libFiles) {
 Ok ("node --check 通过：" + (($libFiles | ForEach-Object { $_.Name }) -join '、'))
 
 if ($manifest.dsh.bundle.patch -ne './cordis.patch.yml') { throw 'package.json 缺 dsh.bundle.patch' }
-if ($manifest.dsh.client.platform -ne 'web') { throw 'package.json 的 dsh.client.platform 必须是 web' }
-if ($manifest.exports.'./client' -ne './lib/client.js') { throw 'package.json 缺 exports["./client"]' }
-Ok 'dsh.bundle.patch / dsh.client.platform / exports["./client"] 齐全'
+$uiManifest = $null
+$uiClientRel = ''
+if ($null -ne $manifest.dsh.client) {
+  if ($manifest.dsh.client.platform -ne 'web') { throw 'package.json 的 dsh.client.platform 必须是 web' }
+  if ($manifest.exports.'./client' -ne './lib/client.js') { throw 'package.json 缺 exports["./client"]' }
+  $clientText = Get-Content (Join-Path $pkgDir 'lib\client.js') -Raw -Encoding UTF8
+  $expectedClientId = $manifest.name
+} else {
+  $uiManifest = Get-Content (Join-Path $pkgDir 'ui-market\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ($uiManifest.dsh.client.platform -ne 'web') { throw 'ui-market/package.json 的 dsh.client.platform 必须是 web' }
+  if ($uiManifest.exports.'./client' -ne './lib/client.js') { throw 'ui-market/package.json 缺 exports["./client"]' }
+  $uiClientRel = Join-Path 'ui-market' ($uiManifest.exports.'./client' -replace '^\./', '' -replace '/', '\')
+  $clientText = Get-Content (Join-Path $pkgDir $uiClientRel) -Raw -Encoding UTF8
+  $expectedClientId = $uiManifest.name
+}
+Ok 'dsh.bundle.patch 与客户端模块（主包或 ui-market 子组件）声明齐全'
 
 $patchFile = Join-Path $pkgDir 'cordis.patch.yml'
 if (-not (Test-Path $patchFile)) { throw '缺 cordis.patch.yml' }
@@ -449,9 +462,8 @@ if ($patchText -notmatch [regex]::Escape("name: $($manifest.name)")) {
 }
 Ok "cordis.patch.yml 行 name 与包名一致（$($manifest.name)）"
 
-$clientText = Get-Content (Join-Path $pkgDir 'lib\client.js') -Raw -Encoding UTF8
 if ($clientText -notmatch '__ModuleLoader__\s*\.\s*load') { throw 'client bundle 缺 __ModuleLoader__.load' }
-if ($clientText -notmatch ('id\s*:\s*"' + [regex]::Escape($manifest.name) + '"')) { throw 'client bundle 的 id 与包名不一致' }
+if ($clientText -notmatch ('id\s*:\s*"' + [regex]::Escape($expectedClientId) + '"')) { throw 'client bundle 的 id 与所属包名不一致' }
 if ($clientText -match 'eval\s*\(' -or $clientText -match 'new\s+Function\s*\(') { throw 'client bundle 含 eval/new Function' }
 Ok 'client bundle：有 loader 注册、id 与包名一致、无 eval/new Function'
 

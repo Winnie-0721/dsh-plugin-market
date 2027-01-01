@@ -159,7 +159,7 @@ Query 参数（全部可选，未知参数忽略）：
   3. **裸仓库名**——只在**同一个仓库**的多条之间共享；不同 owner 争用同名时判歧义、不匹配。
   **不再把 `@scope/name` 剥掉 scope 去查**：那会让目录里不存在的 `@随便/<name>` 命中同名的另一个包
   （假「已安装/可更新」，点更新还会装成别的包）。差别在 **owner 要不要对上**。
-- `updateAvailable`：**仅当目录版本严格高于已安装版本**时为 `true`（`compareVersions(catalogVersion, installedVersion) > 0`）；版本相同、目录版本更低、任一侧缺失或不可比较 → `false`。`latest` 始终是目录里的当前版本（可低于已装版本），UI 不得据此渲染「更新」按钮。
+- `updateAvailable`：**目录版本严格高于已安装版本且宿主支持该目标**时为 `true`（`compareVersions(catalogVersion, installedVersion) > 0`）；版本相同、目录版本更低、任一侧缺失或不可比较 → `false`。`latest` 始终是目录里的当前版本（可低于已装版本），UI 不得据此渲染「更新」按钮。
 - `page`：请求值超出末页时**收敛到末页**（v1.1.6），响应额外带 `page.requestedPage` 反映原始请求值；`total` 始终是筛选后的真实条数，`pages = max(1, ceil(total/pageSize))`。
 - `categories` 只包含目录里存在且计数 >0 的分类，按 `count` 降序。
 - `query` 匹配 `id`/`name`/`owner`/`npm`/描述/能力，以及**地址形状**的词才参与匹配的 `url`
@@ -192,6 +192,8 @@ Query 参数（全部可选，未知参数忽略）：
 
 - `bundles` 直接投影 `pluginManager.listBundles()`：`name`、`version`、`description`、`enabled`、`installed`、`removable`、`rows`；`official` = 名称以 `@deepseek-ai/` 开头；`market` = 名称为 `deepseek-harness-market`。
 - `error` 为 `null` 或 `{ "code": string, "diagnostic"?: string }`。
+- 新增可选的 `catalog` 对象。字段 `available` 表示有可用快照，`stale` 表示正在重新验证或刷新失败，`fetchedAt` 为快照时间，`error` 为错误码，`unknown` 只统计宿主支持市场更新、但版本缺失或无法比较的包。顶层 `installedCount` 仅统计当前 profile 已安装的第三方包，不含内置和未安装的可选包。`bundles` 仍保留完整清单。目录不可用时仍返回已安装列表。
+- 发现页和更新页共用更新判定。有 `updateBundle` 方法的宿主必须明确返回 `update: "registry"` 或 `update: "git"`。缺失和 null 均表示不可自动更新。仅在没有 `updateBundle` 的旧宿主上兼容按包名安装的 npm 依赖。匹配到的目录项附带 `installedName`。两种视图均可返回 `updateBlocked`（`git-commit`、`unsupported` 或 null）和固定提交的 `gitSpec`。插件安装状态变化后保留远程快照、分片和 ETag。
 - `latest` / `updateAvailable` 通过与目录缓存 join 得到；目录不可用时为 `null` / `false`。`latest` = 目录当前版本（可能低于已装版本）；`updateAvailable` 仅当目录版本 **严格更高** 时为 `true`。
 - `updateSpec`（v1.3.0 新增）：**这条目录条目真正该用的安装 spec**（`npm` → 仓库地址），取自
   与 `latest` **同一条**匹配结果（同一个循环里取，避免「显示更新到 2.0.0、实际装 1.0.0 那条的 spec」）。
@@ -211,6 +213,8 @@ Query 参数（全部可选，未知参数忽略）：
 - `manager.available=false` 时：`bundles: []`、`plugins: []`，并额外返回 `"manager": { "available": false }`。
 
 ### 2.4 `POST /plugin-market/install`
+
+Git 更新的 `gitSpec` 必须指向目录内同一仓库，包含完整 40 位提交哈希。缺少有效目标或宿主不支持 Git 更新时拒绝操作。只有旧宿主没有 `updateBundle` 且目标为有效 npm 包时才允许更新降级到 `installBundle`。作业快照可携带 `expectedVersion` 和 `packageName`，用于页面重载后核对结果。
 
 请求：
 
@@ -966,63 +970,11 @@ window.__ModuleLoader__.load({
   - `slots`（必需）：`slots.inject(key, () => slots.register(options, Component))`。
   - `layout`：`layout.selectPanel("plugin-market")`。
   - `locale`：`locale.getLocale().active`（`zh`/`en`）+ `locale.subscribe`。
-- 注册两处：
-  1. `ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'plugin-market' }, MarketPage))`
-  2. `ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name: 'sidebar.footer.action', id: 'plugin-market', order: 15, label: () => t('market.title') }, MarketEntry))`
-- `MarketEntry` 收到框架 props（`wide`、`usePanelInfo` 等）：
-  - 整行按钮：图标 + 文案「插件市场」；`wide === false` 时只留图标（56px 轨道）。
-  - 点击调用 `layout.selectPanel('plugin-market')`；`layout` 不可用时按钮禁用并给出 tooltip。
-  - 用 `props.usePanelInfo(info => info.activePanelId === 'plugin-market')` 做选中态；该 hook 不存在时按未选中渲染。
-- `MarketPage` 只读 `plugin-market` 路由，不直接访问宿主服务：
-  - 顶部：标题「插件市场」+ 版本号 + **一个按钮**：「刷新目录」（标题右侧的 `.dshpm-headerActions`）。
-    原先的「更新插件」与「检查市场更新」按用户要求删掉了：前者由第三个页签取代，后者搬进「可更新」页页头，
-    连同两者的反馈（忙碌态 spinner + `aria-busy` + 回执气泡）一起搬过去。
-  - 「可更新」页页头右侧的**两个按钮（样式统一为 primary）**，v1.1.4 起左边是一颗**合并状态机**。
-    **v1.2.0 用户第四轮改正**：主动作由**数据**决定，不再由「有没有手动点过检查」决定——
-    **列表里有可更新插件（`bundles.length > 0`）时，首屏就是「一键更新（N）」**，不需要先点一次
-    「检查更新」。理由是那一页打开时列表已把 N 条摆出来、页签角标也是 N，信息早就到手，
-    再让用户去「检查」一件刚刚已经确认的事就是多余的一步（用户原话：
-    「有更新时检查更新状态机应该为一键更新」）。
-    `checkPhase`（`idle` / `checked`）继续保留，但**只用于「没有更新时」**区分文案：
-    没检查过 →「检查更新」，检查过 →「重新检查」——不再参与主动作的判定
-    （那个区分本身仍然有意义：没检查过不该谎称「已检查」，这条不放松）。
-    点主动作：有更新 → 一键更新（按顺序逐个执行同一条安装接口、每条结果留在该行、
-    跑完给一条汇总回执，卡在「要先批准构建脚本」上就暂停）；没更新 → 重读列表（带回执）。
-    原页脚那颗独立的「重新检查」已合并进这颗按钮（`drawerFoot` 删除）。
-    右边是「插件市场更新」（原「检查市场更新」改名，状态机：插件市场更新 / 检查中… / 更新到 x.y.z /
-    重新检查——检查完没有新版本时不再显示「已是最新」，避免与插件的更新状态混淆）。逐条的「更新到 x.y.z」仍然保留。
-  - 「可更新」页的数据来自 `/installed` 的 `updateAvailable`/`latest`（宿主已把目录 join 进去），
-    因此不依赖发现页的目录请求是否完成；点页签会重读一次并给一条结果回执。
-  - **自动检查规则**（v1.1.4，用户定的）：
-    1. 每次启动 DSH（client 模块 `apply` 执行时）→ 立刻检查一次**市场本体**更新（`GET /self-update`，
-       宿主侧 10 分钟缓存），结果写进模块级状态机——发现新版本时可更新页的按钮一打开就是
-       「更新到 x.y.z」；**没更新则不改按钮**，首次进入仍是初始的「插件市场更新」
-       （`runSelfCheck(onResult, manual)`：「再次检查」只属于用户手动点过的那次，自动检查
-       不替用户把状态机按到「已检查过」——用户报过「第一次进入就是再次检查」）；
-    2. 启动后**每 1 小时** → 检查一次**插件**更新（`GET /installed`，绕过 5 分钟计数 TTL），刷新侧边栏与
-       页签角标；「多出新更新」且市场页开着时补一条回执（否则不打扰）。
-    调度带 `schedulerStarted` 守卫（`apply` 可能被 HMR 调多次），定时器 `unref()`——否则 Node 下回归测试
-    进程会被这个每小时的定时器拖住、永远不退出。
-  - 侧边栏入口在 `updateAvailable` 计数 > 0 时渲染角标；计数由 `/installed` 结果驱动（模块级 5 分钟 TTL + 在途请求复用），入口与面板共享同一份。
-  - 有更新时的提示：**悬浮回执气泡（Android toast 那种）**——`.dshpm-notice` 用 `position:fixed`
-    贴视口底部居中（`left:0; right:0; margin:0 auto` 水平居中，`max-width:min(560px, 100vw-32px)`），
-    **不占文档流**，出现或消失都不推动布局、也不必滚动才看得见。成功/信息类 4.6s 自动收起并带倒计时线；
-    **收起有退场动画**：先翻 `data-open="false"` 沉下去（200ms，`NOTICE_CLOSE_MS`）再卸载，不是凭空消失；
-    毛玻璃（`backdrop-filter`）+ 分层投影。警告/错误保留到手动关闭。
-    标题上方**不再放**顶部进度条（截图反馈那条黑杠已删）：写操作的进行中状态由
-    触发它的按钮（spinner + `aria-busy` + 禁用）与回执气泡表达。
-  - 页签：`发现`（目录）/ `已安装` / `可更新`（带可更新计数角标，排在已安装右边；点它会切过去并带回执地重读）。
-    页签栏与页面由两张注册表驱动（v1.1.6）：`MARKET_TABS`（`{ id, label, badge, onClick }`，数组顺序即页签顺序）
-    与 `MARKET_PANES`（`id → 渲染函数`）；新增一个页面 = 各加一项，渲染循环不动。页签按钮带 `data-tab`，
-    高度由 CSS 固定（`min-height:32px` + `inline-flex`），有没有角标都一样高。
-  - **页面统一布局（v1.1.6，用户报「三个切换页面高度不对齐」）**：三页共用一层外壳 `.dshpm-page`
-    （`display:flex; flex-direction:column; gap:12px; flex:1 0 auto`，带 `data-page` 与 `role="tabpanel"`）——
-    页面级节距统一成一个单位 12px（外壳、`.dshpm-root`、各页内容容器一致；卡片/列表行**内部**仍是 8px），
-    内容不足一屏时页面撑满剩余高度（几页等高），内容超长时仍由 `.dshpm-root` 自己滚动。
-    `.dshpm-page` 的 `flex:1 0 auto` 覆盖 `.dshpm-root > *` 的 `0 0 auto`，收缩权仍为 0，
-    所以不引入第二个滚动容器、任何区块都不会被压扁（§4 的自动最小尺寸约束不变）。
-    可更新页作为整页时用 `.dshpm-updatesPage` 去掉卡片的内边距与边框（那 12px 内边距正是三页错位的根因），
-    `.dshpm-updatesPanel` 基类保留以便别处复用这张卡片。
+- 主入口为官方 `plugins.tab`，同时提供添加菜单和详情设置。可选的 `sidebar.panellist` 与 `main` 成对挂载。
+- 市场内部只有「发现」和「可更新」两个页签，启停和卸载由宿主「插件 → 我的」提供。页头显示版本和统计，结果以面板内联通知展示。
+- 进入「可更新」页自动检查市场和插件，30 秒内切回可复用结果。重复点击当前页签可主动重读已安装列表。后台每小时检查插件，角标复用已安装列表计数。
+- 每个可更新插件有独立操作。两项及以上显示「一键更新（N）」，按顺序等待终态。取消、跳过、待核实单列。队列去重命中运行中的任务时继续跟踪该任务。任务丢失后，更新必须回读到对应包的目标版本才算成功。
+- 目录不可用、正在重新验证、有不可比较版本或只支持手动更新的项目时说明检查范围。已安装且无可用更新的卡片禁用安装按钮。
   - 发现页：搜索框（回车或 300ms 防抖）、分类 chips、排序下拉、卡片网格、分页（上一页/下一页 + 第 x/y 页）。
     **翻页会把列表滚回顶部（v1.3.0，用户要求）**：分页器长在列表**最底部**，点完「下一页」时用户
     正看着新页的**末尾**，最想看的第一条在屏幕外上方。所以翻页统一走一个 `goToPage`：改页码 +
@@ -1034,68 +986,13 @@ window.__ModuleLoader__.load({
     列表头部回到视口内），并用变异测试证明断言**会红**（`_verify/pager-mutation.mjs`：3 被杀 / 0 存活 /
     1 无效——「顺序调换」那个实测无行为差异，是无效变异体而不是覆盖缺口）。
   - 卡片：名称 + 作者 + 描述（按界面语言）+ star/下载 + 版本 + 分类 + 「安装」/「已安装」/「更新」按钮 + 「详情」。
-  - 「已安装」页：**结构上做不到的动作直接不渲染**（v1.3.0，用户要求「隐藏已安装下的开关或卸载不可以的项目」）。
-    这里的关键是把两种"不能点"**严格分开**，因为正确处置是相反的：
-    - **结构上做不到** ⇒ **不渲染**。四种情形：宿主给了 `readOnlyReason`
-      （`management-required` / `unaddressable` / `not-removable`）、`reason` 查不到文案而 `readOnly:true`、
-      `removable:false`、`market:true`（市场不能卸载自己）。渲染成永远点不动的灰按钮不是"保守"，
-      而是在承诺一个永远不会发生的动作——用户会反复点、去猜为什么点不动。
-    - **临时不可用**（写操作进行中、批量更新在跑、这一条正在处理）⇒ **保留控件、只禁用**。
-      否则操作期间按钮时隐时现，用户会以为功能丢了，那比灰着更吓人。
-    两条判据不同，**不能一起砍**：但注意 `removable:false` **两个动作都不能给**（见下条）。
-    - **`removable:false` ⇒ 开关也一并锁住（v1.3.0 修）**。此前 `toggle` 只看 `readOnlyReason`
-      （`toggle: !locked`），而 `remove` 还看 `removable`（`remove: !locked && !marketSelf && !notRemovable`）
-      ——两条判据不同源，于是 `removable:false` 且 `readOnlyReason` 为空/查不到文案的包
-      **卸载按钮不渲染、开关却照常可点**。点下去宿主回 `400 not-allowed`，界面上就是
-      「这个操作被宿主拒绝」：一个永远不可能成功的控件。
-      实测规模（真宿主 `/installed`，desktop profile，30 个 bundle）：`removable=false` 共 **22** 条，
-      `readOnlyReason` 非空只有 **3** 条（`management-required`），剩下 **19** 条
-      （`@deepseek-ai/dsh-headless`、`dsh-sdk-app`、`dsh-subagent-codex`、`dsh-acp-app`、
-      `dsh-experimental-*` …）就是这一类。
-      为什么 `removable:false` 能当独立判据（读了宿主实现，不是猜）：`selectBundle(name, enabled)` 对这类包
-      **两个方向都没有可写目标**——禁用方向 `previous.includes(name)` 为 false（官方 bundle 由 base 间接引入，
-      名字不在 profile 的 `dsh.profile.bundles` 里）会静默跳过；启用方向 `bundleManifest` 取不到就抛
-      `ManagementFailure("not-bundle")`。宿主已经用 `removable:false` 表达了「这个包不归 profile 管」。
-      这不违反 v1.2.0 那条约定：`locked` 的判据（`readOnlyReason` 查不到文案时**不要凭空锁住**）
-      **一行没动**——`removable` 是宿主直接给的布尔值，不依赖任何文案。
-    - **隐藏了动作就必须在同一行说明原因**：控件没了 tooltip 也没了，只留"东西不见了"是最难排查的状态。
-    - 同理，详情里 `entryId` 缺失的条目开关也不渲染（`toggleEntry` 用 `entryId` 发请求，缺它就是**假开关**：
-      能点、点了静默返回），改为用已有的 `installed.noEntryId` / `badge.disabled` / `badge.enabled` 报状态。
-    - **整卡不渲染（v1.3.0 续）**：`shouldHideInstalledCard` —— **开关和卸载都做不到**时整张卡片也不画。
-      于是 `removable:false` 的包现在**整卡隐藏**（用户选定的口径：做不到的动作就整卡藏掉，
-      别留一个点不动的按钮）。只有还有一个动作能用的（`market:true` 但可停用）卡片才留着，
-      否则会把一个**本来可用**的功能一起藏掉。三个配套约束：
-      ① `readOnly === true`（宿主没有 pluginManager）时**绝不隐藏任何卡片**——那种情况下每个包
-      都"不可操作"，字面执行会把整页藏空。这条豁免**是可测的**：`readOnly` 来自 `/status`
-      （挂载时读一次），而 `/installed` 是**另一个请求**，所以"status 说没有管理器、列表仍回得来"
-      是真实可构造的形状（本仓库 index.js 自己就写着「宿主服务可能比本插件晚注册」）。
-      e2e `[18]` 用探针造出这个形状并量到：只读态渲染 **7 行**（正常态 5 行——托管与不可移除两个被藏）、
-      开关 **0 个**（豁免只是"显示"，不是"解锁"）。
-      > 我一度把这条豁免判成"防御性、不可达、变异体无效"——**那是因为我当时没给它场景**。
-      > 补上 `[18]` 之后它立刻变成真缺口并被杀掉（5/5）。教训：**"测不到"必须区分
-      > 「不存在」与「我没造出场景」**，否则会把一个真缺口写成"无效"而放过去。
-      ② 摘要的数字**必须等于实际渲染的行数**——藏了卡片还写总数就是"数字在说谎"，
-      差额用 `installed.hiddenCount` 写在明面上；
-      ③ 全都被藏光时**不能回落到"没装插件"那个空状态**——那与"这页没有可操作的项"是两回事，
-      用 `installed.allHidden.*` 分开说，并指向 `dsh plugin list`。
-    真浏览器断言在 e2e `[17]`（含**反向对照**：普通包必须仍然有开关和卸载——只测"隐藏"的话，
-    把按钮或整卡全删了也能全绿；`removable:false` 与宿主托管的两张卡片都必须**不渲染**）
-    与 `[18]`（全局只读豁免）；
-    变异测试 `_verify/installed-hide-mutation.mjs` **5/5 被杀**（含"摘要报总数"与"全局只读"两条）。
-    单元级：`verify/installed-capabilities.test.mjs` **11 条**，把 `installedCapabilities` 与
-    `shouldHideInstalledCard` 两个真函数抠出来执行（含「查不到文案时不凭空锁住」这条 v1.2.0 约定
-    仍然成立的反向断言）。
-  - 详情：可展开区域，显示完整描述、能力标签、仓库/目录页外链（`target="_blank" rel="noreferrer"`）。
-  - 已安装页：bundle 行（名称、版本、启用开关、卸载按钮、有更新时「更新到 x.y.z」）。
-  - 可更新页：与已安装页同一份 `/installed` 数据，只显示 `updateAvailable === true` 的条目；空态区分「全部都是最新」与「目录还没就绪」；页脚不再有独立按钮（「重新检查」已并入页头的状态机按钮）。三个页签互相切换时另一侧的内容卸载（同一时间只有一份在 DOM 里）。
+  - 详情对话框展示描述、能力标签和外部链接。
   - 状态：加载中（骨架/转圈）、空结果（说明 + 建议）、失败（原因 + 重试 + 现在怎么办）、目录过期提示。
   - **错误归类（v1.1.6）**：正文不是市场约定的 JSON 时（反向代理 / 运营商劫持 / 登录页，
     常见于 HTTP 200 却返回 HTML），错误码取 `badResponse` 而**不是** `internal`——后者的三段文案
     是「宿主内部出错 / 看宿主日志」，与真实原因（被代理拦了）对不上，而 `err.badResponse.*`
     此前没有任何地方产生、成了死文案。4xx/5xx 仍按状态码归类。
-  - **目录过期横幅的原因（v1.1.6）**：`catalog.error` 在 `/status` 里是**字符串错误码**、
-    在 `/catalog` 里**不存在**，客户端两个形态都要认；认不出的码原样显示（`原因未知` 会让人
-    没法判断是网络、限流还是源站挂了）。
+  - 目录过期原因取自 `catalog.error`。未知错误码可直接展示。
   - **忙碌态按作业 key 归位（v1.1.6）**：每个写操作登记自己的 key（`install:<包名>` / `remove:` /
     `toggle:` / `refresh` / `self-update`），结束时**只清自己那把**。同一时刻同 key 的重复提交
     被直接吞掉（守卫读 ref 而非 state，否则同一批事件里连点两次会失效）。这样并发操作不会
@@ -1153,10 +1050,8 @@ window.__ModuleLoader__.load({
    - 端到端（`verify/self-update-live.ps1`）：临时把当前版本降到低于最新标签 → 真的下载 → 校验 →
      `pnpm add` 装进 scratch profile（依赖变为 `file:` 指向下载物）→ 结束时按字节还原本地 `package.json`。
 10. **同一路径的 GET 与 POST 必须只有一个路由登记项**：路由表以 path 为键，登记两次会互相覆盖，`GET /self-update` 会变成 405。改这里要重跑 §5 第 9 条的 GET 断言。
-11. **真实浏览器渲染**（`verify/ui-check.ps1` → `verify/market-ui.e2e.mjs`，90 条）：侧边栏入口可点开面板；头部只剩「刷新目录」一个按钮；页签栏是 `发现 / 已安装 / 可更新`，有 2 个可更新插件时页签角标显示 `2`；切到「可更新」页能看到两条记录，页头右侧**首屏就是「一键更新（2）」**与「插件市场更新」（带 `data-state`；启动时的自动检查没更新时停在 `checking`→`idle`，**首次进入必须是「插件市场更新」而不是「再次检查」**——用户报过的 bug，手动点过之后才到 `ready`）且**两颗都带 `--primary`**、页脚没有独立按钮（`drawerFoot` 为 0）、**有更新时不再存在多余的「检查更新」按钮**（用户第四轮：`["检查更新","插件市场更新"]` 是错的，应为 `["一键更新（2）","插件市场更新"]`）；每行仍有自己的「更新到 x.y.z」；点批量按钮时第一条返回 `restart-required`（**必须计为成功**并显示「重启 DSH 后生效」）、第二条由 CDP 注入 `EPERM` diagnostic 失败——汇总回执必须写「成功 1、失败 1」，失败行必须显示「文件被 DSH 占用」的专用短句，且批量进行中（按钮 `aria-busy`）页面里 `.dshpm-progress` 必须为 0（顶部黑条已删）；restart-required 之后必须出现「重启 DSH」横幅按钮（`.dshpm-restartBtn`：空闲态、可点、tooltip 写明流式截断；**e2e 绝不点击它**——会真的退出验收宿主，真实生命周期由第 14 条覆盖）；卡片/列表行的 `animation-name` 含 `dshpm-rise` 且 `animation-fill-mode` 是 `backwards`；切到 `prefers-reduced-motion: reduce` 后 `animation-name` 变 `none` 而列表行仍然可见（行数不变）；发现页搜索框**聚焦并输入关键字**后必须只有一颗清除键（`.dshpm-search` 内 `button` 精确 1——Chromium 对 `input[type=search]` 在这个状态下会自己再画一颗原生 ✕、按 `accent-color` 上色，靠 `.dshpm-input::-webkit-search-cancel-button` 的 `appearance:none` + `display:none` 关掉；e2e 在**生效的样式表里挑出我们这条**规则（宿主自己的 `._3Y3Nma_search` 同名规则不算数）、截图 `market-search-clear.png`，并断言点它会把输入框与按钮一起复位。原生 ✕ 只在聚焦时才画，失焦的截图验不出问题，所以截图前重新聚焦并打出 `activeElement`）；**三个页签页面共用一套布局**（v1.1.6，用户报「高度不对齐」）：三个 `.dshpm-tab` 按钮等高、页签由注册表生成并带 `data-tab`（顺序 `discover/installed/updates`）、每页 `.dshpm-page` 的「页签底边 → 页面顶边」节距都是 12px、**三个页面的第一行内容顶边完全一致**（容差 1px）、内容不足一屏时已安装与可更新两页等高，截图 `market-tab-alignment.png`。注意页面入场动画（`dshpm-rise` 自 `translateY(7px)` 起）与页签底线 0.26s 过渡会污染几何测量，断言前必须等动画落位）。
-12. **文案与动效不变量**（`verify/client-copy.test.mjs`）：zh/en 键集完全一致；代码里用到的每个 `t("字面量键")` 都在两种语言里存在；没有僵尸文案键；被引用的 `@keyframes` 都有定义；没有任何升入动画用 `forwards`/`both`；顶部黑条进度条（`.dshpm-progress`）不存在；更新失败的 `EPERM`/拒绝访问必须被 `fileLockedDetail` 识别并切到 `err.file-locked.*`（三处接入：错误气泡、可更新行内、已安装行错误）；回执文案保持精简形态（`已刷新 {count} 个插件` 等）；「检查更新」合并状态机存在（`checkPhase`/`onCheckUpdates`/页脚 `drawerFoot` 已删、插件市场更新按钮同为 primary），
-且**有更新时必须直接给「一键更新（N）」**（`var canUpdateAll = bundles.length > 0;`——不许再有
-`checked && bundles.length > 0` 这个「先点一次检查」的前置条件；v1.2.0 用户第四轮改正）；`restart-required` 带 `applied: true` 且行内/批量按 `applied` 计成功（`已是最新` 与裸 `一键更新` 两个键已删除）；搜索框只有一颗清除键（样式表必须带 `.dshpm-input::-webkit-search-cancel-button` 的 `-webkit-appearance:none` + `display:none`，输入框保持 `type: "search"` 不靠改类型去重，我们那颗按 `props.queryInput` 条件渲染并接 `onQueryClear`）。
+11. **真实浏览器渲染**（`verify/ui-check.ps1`）。在临时宿主下用 CDP 模拟目录和异步作业，核对两个页签、更新计数、顺序提交、重启提示、构建批准、动效、分页和只读状态。
+12. **客户端回归**（`verify/client-copy.test.mjs`、`verify/client-update-behavior.test.mjs`）。校验中英文文案、按钮行为、批量计数和丢失作业后的版本核对。
 13. **安装 spec 钉版本**（`verify/install-spec.test.mjs`）：`pinnedNpmSpec` 在装之前被调用、只认「spec === 目录里的裸 npm 名 + 版本像 semver」、钉出 `name@version`；行为上，`POST /install {name}` 与 `{spec:裸名}` 都让假 `installBundle` 收到 `dsh-context@0.63.0`，GitHub 条目的 spec 保持 URL 原样。
 14. **重启助手**（`verify/restart-helper.test.mjs`，离线、不碰真实 DSH）：启动规格必须 `detached` + `windowsHide` + `ELECTRON_RUN_AS_NODE=1`，helper 脚本缺失或参数不合法在 spawn 之前就拒绝；幂等（第二次请求回 `already` 且不再 spawn）；真助手两向——父 pid 已死则拉起且拉起前 env 里 `ELECTRON_RUN_AS_NODE` 已删（子进程必须 `detached` 才能在创建者退出后活着，Windows 实测），父 pid 活着则等满期限放弃、绝不拉起。客户端接线在第 12 条里盯：`POST /restart` 被真的调用、`restart-failed` 进错误码表、各写操作点亮横幅、探活「先见过死」才 `location.reload()`、60s 超时如实提示。
 15. **目录身份层与内容校验**（`verify/catalog-identity.test.mjs`，写这条时 36 条、**现在是 38 条**，v1.1.6 新增）：

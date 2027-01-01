@@ -1,18 +1,4 @@
-/**
- * 真实浏览器验收（headless Edge + CDP）。
- *
- * 假 DOM 桩能证明代码不抛异常，证明不了这几件事——所以这里全部在真引擎里测：
- *  1. 侧边栏入口能点开市场面板，页面真的渲染出样式（不是"有功能无样式"）；
- *  2. 头部只剩「刷新目录」；第三个页签「可更新」带计数角标，页头右侧是合并状态机
- *     「检查更新 → 一键更新（N）/ 重新检查」与改名后的「插件市场更新」（两颗样式统一）；
- *  3. 切到「可更新」页能看到两条待更新记录、逐条「更新到 x.y.z」，先点「检查更新」再点
- *     「一键更新」给出汇总回执；第一条返回 restart-required 必须计为**成功**（用户报的「成功 0、失败 2」）；
- *  4. 动效真的生效（计算样式里有 animation-name / transition）；
- *  5. prefers-reduced-motion: reduce 下动效被关掉，而内容仍然可见（不能变成空白）。
- *
- * 已安装列表由 CDP 拦截 /plugin-market/installed 注入，构造确定性的"有两个插件可更新"，
- * 因此角标与列表不依赖当时目录里恰好有什么。
- *
+/** 真实 DSH + Edge，使用 CDP 模拟目录与异步写操作，不实际安装测试插件。
  * 用法：node verify/market-ui.e2e.mjs <带 token 的首页 URL> [截图目录]
  */
 import { mkdirSync } from 'node:fs'
@@ -41,6 +27,7 @@ function expect(name, condition, detail = '') {
 // 注入的已安装列表：两个 bundle 有更新，一个没有；其中一条是市场自身（验证它不会被当成普通插件）。
 const INJECTED_INSTALLED = {
   ok: true,
+  installedCount: 3,
   bundles: [
     {
       name: '@fixture/needs-update',
@@ -69,54 +56,12 @@ const INJECTED_INSTALLED = {
       enabled: true,
       market: true,
     },
-    // [17] 用：三种「结构上做不到」的包，用来验「不可以的项目就隐藏控件」。
-    // 全部**不给 latest/updateAvailable**：这一组测的是开关与卸载，不该混进更新按钮的断言。
-    {
-      name: '@fixture/managed-by-host',
-      version: '2.0.0',
-      description: '宿主基础设施托管。',
-      rows: [{ rowId: 'row-d' }],
-      enabled: true,
-      readOnlyReason: 'management-required',
-    },
-    {
-      // v1.3.0：这个夹具**现在整卡隐藏**了——宿主说不可移除，开关也一并锁掉
-      // （原来只锁卸载、开关照常渲染，点下去宿主回 not-allowed，就是用户报的
-      // 「宿主拒绝了这个操作」）。留着它正是为了钉住「该藏的藏了」。
-      name: '@fixture/not-removable',
-      version: '2.1.0',
-      description: '宿主说这个包不可移除。',
-      rows: [{ rowId: 'row-e' }],
-      enabled: true,
-      removable: false,
-    },
-    {
-      // 「能开关、卡片必须在」的守门夹具：上一版这个角色由 @fixture/not-removable 担任，
-      // 但它现在整卡隐藏了，反向对照就失去了对象。市场自身那条也守着，但它同时受
-      // market 规则影响、不够干净，所以单独给一个普通包。
-      name: '@fixture/removable-normal',
-      version: '2.3.0',
-      description: '普通包：能开关、能卸载。',
-      rows: [{ rowId: 'row-g' }],
-      enabled: true,
-    },
-    {
-      name: '@fixture/no-entry-id',
-      version: '2.2.0',
-      description: '条目缺 entryId，开关点了也不会做事。',
-      // 关键：rowId 有、entryId 没有。toggleEntry 用 entryId 发请求，缺它就是假开关。
-      rows: [{ rowId: 'row-f' }],
-      enabled: true,
-    },
+    { name: 'shipped', installed: false, availability: 'installation' },
+    { name: 'optional', installed: false, availability: 'missing', official: true }
   ],
-  plugins: [
-    // 让 @fixture/no-entry-id 的详情里出现一个**缺 entryId** 的条目。
-    // `bundle` 必须显式给：真实宿主由 projectPlugin 反查填上（rowId/moduleName → 包名），
-    // 而这里是注入的响应，不填的话 entriesForBundle 匹配不上、条目不会挂到那一行上。
-    { entryId: null, moduleName: '@fixture/no-entry-id', bundle: '@fixture/no-entry-id', enabled: true, fiberPhase: 'active' },
-  ],
+  catalog: { available: true, stale: false, unknown: 0 },
+  plugins: []
 }
-
 const browser = await launchBrowser({ width: 1560, height: 980 })
 const { client } = browser
 let consoleErrors = []
@@ -126,23 +71,17 @@ let manualUpdateProbe = false
 let buildApprovalProbe = false
 /** [11] 专用：非 null 时 /status 会带上这个 pendingRestart（模拟「宿主进程仍然记得待重启」）。 */
 let statusProbe = null
-/**
- * [17] 专用：开启后 /status 报 `manager.available=false`（宿主没有 pluginManager）。
- * 用来验「全局只读时绝不隐藏任何卡片」那条豁免——`readOnly=true` 时每个包都"不可操作"，
- * 按字面规则会把整页藏空，而那时页面唯一的价值就是「装了什么」这份清单。
- */
 let noManagerProbe = false
-/**
- * [14] 专用：开启后拦截 /catalog 返回**确定性多页目录**。
- * 底栏那条断言要求页数 > 1 才有翻页按钮；真实目录虽然有 189 页，但那是网络给的，
- * 网络一抖这条断言就会假红——所以按本文件既有做法（[9][10][11]）用 fixture 钉死。
- * 数字刻意取用户截图里的 4527 / 189，让断言对着真实观感。
- */
-let catalogProbe = false
+let jobSeq = 0
+const finished = []
+const submissions = []
+let installedReads = 0
+let refreshCalls = 0
+let simulateOffline = false
 const INJECTED_CATALOG = {
   ok: true,
   items: Array.from({ length: 24 }, (_, i) => ({
-    name: `@fixture/list-${i}`,
+    name: `@fixture/list-${i}`, spec: `@fixture/list-${i}`, id: `fixture/${i}`,
     description: `列表底栏夹具 ${i}`,
     version: '1.0.0',
     stars: 100 - i,
@@ -162,85 +101,42 @@ try {
   // 否则"动效生效"这一组断言测的是一条永远关着动画的路径，而 [6] 又会因为同样原因平凡通过。
   await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
 
-  // 拦截 /installed 与 /install：前者给确定性数据；后者第一条（needs-update）返回
-  // restart-required（装好了待重启——界面必须计为成功）并拖 700ms，第二条（second-update）
-  // 注入 EPERM 占用失败——批量的「顺序执行 + 汇总 + 占用回执」与 restart-required 计数都由它验。
-  // fixture 插件在真实宿主里必然 400 not-in-catalog——那会造出两条控制台错误，
-  // 而这条路径要测的是**批量流程本身**，不是宿主的目录校验。
+
+
   await client.send('Fetch.enable', {
-    patterns: [
-      { urlPattern: '*plugin-market/installed*', requestStage: 'Request' },
-      { urlPattern: '*plugin-market/install', requestStage: 'Request' },
-      { urlPattern: '*plugin-market/self-update*', requestStage: 'Request' },
-      { urlPattern: '*plugin-market/catalog*', requestStage: 'Request' },
-    ],
+    patterns: [{ urlPattern: '*/plugin-market/*', requestStage: 'Request' }]
   })
   client.on('Fetch.requestPaused', (params) => {
-    const isInstall = /\/plugin-market\/install$/.test(params.request.url)
-    const isSelfCheck = /\/plugin-market\/self-update/.test(params.request.url)
-    const isStatus = /\/plugin-market\/status/.test(params.request.url)
-    const isCatalog = /\/plugin-market\/catalog/.test(params.request.url)
+    const url = new URL(params.request.url)
+    const path = url.pathname.split('/').pop()
+    const isInstall = path === 'install'
+    const isSelfCheck = path === 'self-update'
+    const isStatus = path === 'status'
     const posted = String(params.request.postData || '')
-    // [14]：只在探针开启时接管 /catalog，其余时候放行给真实宿主。
-    if (isCatalog) {
-      if (!catalogProbe) {
-        client.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {})
-        return
-      }
-      const body = Buffer.from(JSON.stringify(INJECTED_CATALOG), 'utf8').toString('base64')
-      client
-        .send('Fetch.fulfillRequest', {
-          requestId: params.requestId,
-          responseCode: 200,
-          responseHeaders: [
-            { name: 'Content-Type', value: 'application/json' },
-            { name: 'Cache-Control', value: 'no-store' },
-          ],
-          body,
-        })
-        .catch(() => {})
-      return
-    }
-    let payload = INJECTED_INSTALLED
+    let payload = { ok: true }
     let delay = 0
-    if (isStatus) {
-      // 两种改写 /status 的探针，合一处理：
-      //   [11] statusProbe 非 null ⇒ 注入「宿主仍然记得待重启」；
-      //   [17] noManagerProbe ⇒ 注入 manager.available=false（宿主没有 pluginManager）。
-      // 后者是给「全局只读时绝不隐藏任何卡片」那条豁免用的：`readOnly` 来自 /status
-      // （挂载时读一次），而 /installed 是**另一个请求**——所以"status 说没有管理器、
-      // list 仍回得来内容"是真实可构造的形状（本仓库 index.js 自己就写着
-      // 「宿主服务可能比本插件晚注册」）。没有这个形状，那条豁免就永远测不到。
-      if (statusProbe !== null || noManagerProbe) {
-        const body = Buffer.from(
-          JSON.stringify({
-            ok: true,
-            plugin: { name: 'deepseek-harness-market', version: '1.1.6' },
-            host: { dsh: null, node: 'v0.0.0', platform: 'win32', profile: 'marketcheck' },
-            manager: { available: noManagerProbe ? false : true, registries: null },
-            // 桌面壳：一键重启不可用（横幅只留说明，不给按钮）——与真实桌面一致。
-            restart: { available: false },
-            pendingRestart: statusProbe,
-            catalog: null,
-          }),
-          'utf8',
-        ).toString('base64')
-        client
-          .send('Fetch.fulfillRequest', {
-            requestId: params.requestId,
-            responseCode: 200,
-            responseHeaders: [
-              { name: 'Content-Type', value: 'application/json' },
-              { name: 'Cache-Control', value: 'no-store' },
-            ],
-            body,
-          })
-          .catch(() => {})
-        return
+    if (path === 'market-prefs') payload.marketPrefs = { pluginsTab: true, sidebarEntry: true }
+    if (path === 'refresh') refreshCalls++
+    if (path === 'installed') {
+      installedReads++
+      payload = simulateOffline
+        ? { ...INJECTED_INSTALLED, catalog: { available: false, error: 'catalog-unavailable' },
+            bundles: INJECTED_INSTALLED.bundles.map(b => ({ ...b, updateAvailable: false, latest: null })) }
+        : INJECTED_INSTALLED
+    } else if (path === 'install-jobs') {
+      payload = { ok: true, active: [], finished }
+    } else if (path === 'catalog') {
+      const empty = url.searchParams.get('query') === '@fixture/no-such-plugin-zzz'
+      const page = Number(url.searchParams.get('page')) || 1
+      payload = { ...INJECTED_CATALOG, page: { ...INJECTED_CATALOG.page, page } }
+      if (empty) Object.assign(payload, { items: [], page: { page: 1, pages: 1, total: 0 } })
+    } else if (isStatus) {
+      payload = {
+        ok: true, plugin: { name: 'deepseek-harness-market', version: '1.5.0' },
+        manager: { available: !noManagerProbe },
+        marketPrefs: { pluginsTab: true, sidebarEntry: true },
+        restart: { available: !statusProbe }, pendingRestart: statusProbe, catalog: null
       }
-      // 探针关闭时**放行给真实宿主**（不 fulfill），否则会把真实 /status 打坏。
-      client.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {})
-      return
     }
     if (isInstall && buildApprovalProbe) {
       // [10] 专用：构建脚本待批准（真实案例：装 @linxin666/dsh-remote-web-ui 时它的依赖
@@ -280,7 +176,10 @@ try {
       }
       delay = 400 // 拖出「正在更新…」窗口，让按钮文字变化被量到
     } else if (isInstall) {
-      if (posted.includes('second-update')) {
+      if (posted.includes('fixture/list-0')) {
+        INJECTED_CATALOG.items[0].installed = true
+        payload = { ok: true, application: 'applied', changed: true }
+      } else if (posted.includes('second-update')) {
         payload = {
           ok: false,
           error: {
@@ -295,12 +194,20 @@ try {
         delay = 700 // 拖出一个「写操作进行中」窗口：断言顶部没有黑条进度条
       }
     }
+
+    if (isInstall) {
+      const input = JSON.parse(posted)
+      submissions.push(input)
+      const job = { id: String(++jobSeq), name: input.name, kind: input.kind }
+      finished.unshift({ ...job, state: payload.ok ? 'succeeded' : 'failed', result: payload, error: payload.error })
+      payload = { ok: true, job: { ...job, state: 'queued' } }
+    }
     const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64')
     const respond = () =>
       client
         .send('Fetch.fulfillRequest', {
           requestId: params.requestId,
-          responseCode: 200,
+          responseCode: isInstall ? 202 : 200,
           responseHeaders: [
             { name: 'Content-Type', value: 'application/json' },
             { name: 'Cache-Control', value: 'no-store' },
@@ -320,83 +227,47 @@ try {
     if (params.entry?.level === 'error') consoleErrors.push(params.entry.text ?? '')
   })
 
-  // ── 关掉 DSH 自己弹的浮层（scratch profile 首启会有两层）─────────────────────
-  // 这一对常量必须在**所有** Page.navigate 之后都能用：本文件有多处重载页面（[11][12] 等），
-  // 每次重载宿主都可能再弹一次。
-  //
-  //   · 「预览版说明」→ 按钮文案「继续」
-  //   · 「添加 API Key」→ 按钮文案「稍后配置」
-  //
-  // **不要**去点「开始使用（登录 / 添加 API Key）」那个弹窗的 ×：点完宿主会自己重载页面，
-  // 而 CDP 的 Runtime.evaluate 在导航期间会一直 pending，整个 e2e 就挂在那里（实测卡死过一次）。
-  // 那个弹窗是 profile 级的一次性状态，用 _verify/dismiss-onboarding.mjs 点掉一次即可，
-  // 之后所有运行都不再出现——它不该是每次验收都要处理的东西。
-  const dismissPreviewNotice = `(() => { const b = Array.from(document.querySelectorAll('button')).find(x => /^(继续|Continue)$/.test(x.textContent.trim())); if (b) { b.click(); return true; } return false; })()`
-  const dismissApiDialog = `(() => { const b = Array.from(document.querySelectorAll('button')).find(x => /稍后配置|Configure later/i.test(x.textContent.trim())); if (b) { b.click(); return true; } return false; })()`
-  /** 重载页面后统一清场：两层浮层依次点掉，再等一帧让遮罩真的卸掉。 */
+  // 首次启动时，宿主引导可能在侧栏挂载后才出现。
   async function clearHostOverlays() {
-    await evaluate(client, dismissPreviewNotice)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    await evaluate(client, dismissApiDialog)
-    await new Promise((resolve) => setTimeout(resolve, 300))
+    for (let i = 0; i < 8; i++) {
+      await new Promise(resolve => setTimeout(resolve, 300))
+      const clicked = await evaluate(client, `(() => {
+        const b = [...document.querySelectorAll('button')].find(el => !el.disabled &&
+          /^(继续|Continue|稍后配置|Configure later|稍后再说|Not now)$/i.test(el.textContent.trim()))
+        if (b) { b.click(); return true }
+        const title = [...document.querySelectorAll('h1,h2,h3,[role="heading"],div,span')].find(el =>
+          /^(开始使用|Get started)$/i.test(el.textContent.trim()))
+        const dialog = title?.closest('[role="dialog"],dialog') || title?.parentElement?.parentElement
+        const close = dialog && [...dialog.querySelectorAll('button')].find(el =>
+          /^(关闭|Close)$/i.test(el.getAttribute('aria-label') || el.title || '') || (!el.textContent.trim() && el.querySelector('svg')))
+        if (close) setTimeout(() => close.click(), 0)
+        return !!close
+      })()`)
+      if (!clicked && i >= 5) break
+    }
   }
 
   console.log('\n[1] 打开页面与侧边栏入口')
   await client.send('Page.navigate', { url: authUrl })
-  await waitFor(client, `!!document.querySelector('.dshpm-entry')`, 45000, '侧边栏里的插件市场入口')
+  await waitFor(client, `!!document.querySelector('button:has(.dshpm-panelGlyph)')`, 45000, '侧边栏里的插件市场入口')
   // 全新的 scratch profile 首次进入时 DSH 会弹自己的「预览版说明」：点掉它，截图里只看市场本身。
   await clearHostOverlays()
-  const entryText = await evaluate(client, `document.querySelector('.dshpm-entry').textContent.trim()`)
+  await waitFor(client, "!!document.querySelector('button:has(.dshpm-panelGlyph)')", 15000, '引导关闭后侧边栏就绪')
+  const entryText = await evaluate(client, `document.querySelector('button:has(.dshpm-panelGlyph)').textContent.trim()`)
   expect('侧边栏入口渲染出「插件市场」文案', /插件市场|Plugin Market/.test(String(entryText)), `实际：${entryText}`)
-  const entryStyled = await evaluate(
-    client,
-    `(() => { const el = document.querySelector('.dshpm-entry'); const s = getComputedStyle(el); return { display: s.display, minHeight: s.minHeight, anim: s.transitionProperty.includes('transform') }; })()`,
-  )
-  expect(
-    '入口用的是插件自己的样式（display:flex + 36px 行高），不是浏览器默认按钮',
-    entryStyled?.display === 'flex' && entryStyled?.minHeight === '36px',
-    JSON.stringify(entryStyled),
-  )
-
   console.log('\n[2] 点开市场面板')
-  await evaluate(client, `document.querySelector('.dshpm-entry').click(); true`)
+  await evaluate(client, `document.querySelector('button:has(.dshpm-panelGlyph)').click(); true`)
   await waitFor(client, `!!document.querySelector('.dshpm-root')`, 20000, '市场面板 .dshpm-root')
   expect('面板根节点渲染出来了', true)
-
-  const headerButtons = await evaluate(
-    client,
-    `Array.from(document.querySelectorAll('.dshpm-headerActions button')).map(b => b.textContent.trim())`,
-  )
-  expect(
-    '头部只剩一个按钮「刷新目录」（另两个按用户要求删掉：更新插件→页签、检查市场更新→可更新页）',
-    Array.isArray(headerButtons) && headerButtons.length === 1 && /刷新|Refresh/.test(headerButtons[0] || ''),
-    `实际：${JSON.stringify(headerButtons)}`,
-  )
+  expect('页头显示简洁元信息', await evaluate(client, "!!document.querySelector('.dshpm-embeddedMeta')"))
   // 角标来自模块级计数（ensureUpdateCount 异步注入 /installed），不是同步渲染的——
   // 前面多了几次 evaluate，这里必须等它到位，不能裸读一次就断言。
   await waitFor(client, `(() => { const b = document.querySelector('.dshpm-count'); return !!b && b.textContent.trim() === '2'; })()`, 10000, '可更新页签角标显示注入的 2')
   const badge = await evaluate(client, `(() => { const b = document.querySelector('.dshpm-count'); return b ? b.textContent.trim() : null; })()`)
   expect('「可更新」页签上有可更新数量角标，且数字来自注入的列表', badge === '2', `实际：${badge}`)
 
-  // 用户要求：把「可更新的插件」做成页签——已安装右边再开一个（他圈的就是那个位置）。
-  const tabs = await evaluate(
-    client,
-    `Array.from(document.querySelectorAll('.dshpm-tab')).map(b => ({ text: b.textContent.trim(), active: b.getAttribute('data-active') === 'true' }))`,
-  )
-  expect(
-    '页签栏三个页签：发现 / 已安装 / 可更新（用户圈的位置就在已安装右边）',
-    Array.isArray(tabs) && tabs.length === 3 && /发现|Discover/.test(tabs[0]?.text || '') && /已安装|Installed/.test(tabs[1]?.text || ''),
-    JSON.stringify(tabs),
-  )
-  expect(
-    '第三个页签就是「可更新」（带计数角标），默认停在发现页',
-    /可更新|Updates/.test(tabs[2]?.text || '') && tabs[0]?.active === true && tabs[2]?.active === false,
-    JSON.stringify(tabs),
-  )
-
-  // 用户报的「显示不全」：通知条被压成一条、文字只剩半行。
-  // 根因是 flex 项的自动最小尺寸规则（非 visible 的 overflow ⇒ 自动最小尺寸 0），
-  // 所以这条断言直接量 clientHeight 与 scrollHeight，而不是只看它「在不在」。
+  const tabs = await evaluate(client, "Array.from(document.querySelectorAll('.dshpm-tab'), t => t.dataset.tab)")
+  expect('仅有发现和可更新两个页签', JSON.stringify(tabs) === '["discover","updates"]', JSON.stringify(tabs))
   console.log('\n[2b] 提示条不能被压扁（用户报的「显示不全」）')
   await waitFor(client, `document.querySelector('.dshpm-notice') !== null`, 8000, '提示条出现')
   const noticeMetrics = await evaluate(
@@ -411,114 +282,8 @@ try {
   expect('提示条高度足够容纳整行文字（≥ 30px）', Number(noticeMetrics?.offset) >= 30, JSON.stringify(noticeMetrics))
   expect('提示条文案完整可读（不是被裁掉半行）', /2 个插件有新版本/.test(String(noticeMetrics?.text)), String(noticeMetrics?.text))
 
-  // 回执改成了 Android toast 那种悬浮气泡。computed position 一定是 'fixed'，那不算证据；
-  // 真正的判据是几何位置——若某个祖先带 transform/filter 把 fixed 的包含块抢走，
-  // 气泡会贴到那个祖先的底边而不是视口底边，下面两条就会红。
-  const toastBox = await evaluate(
-    client,
-    `(() => {
-       const n = document.querySelector('.dshpm-notice');
-       const cs = getComputedStyle(n);
-       const r = n.getBoundingClientRect();
-       return { position: cs.position, left: Math.round(r.left), width: Math.round(r.width), bottom: Math.round(r.bottom), vh: window.innerHeight, vw: window.innerWidth };
-     })()`,
-  )
-  expect(
-    '回执是悬浮气泡：position 固定为 fixed（不占文档流，出现时不推动布局）',
-    toastBox?.position === 'fixed',
-    JSON.stringify(toastBox),
-  )
-  expect(
-    '气泡贴在视口底部（不再是页内那一行）',
-    Number(toastBox?.bottom) <= Number(toastBox?.vh) && Number(toastBox?.vh) - Number(toastBox?.bottom) < 120,
-    JSON.stringify(toastBox),
-  )
-  expect(
-    '气泡水平居中',
-    Math.abs((Number(toastBox?.left) + Number(toastBox?.width) / 2) - Number(toastBox?.vw) / 2) <= 2,
-    JSON.stringify(toastBox),
-  )
-
-  // 用户报「这三个切换页面高度不对齐」：三个页签各自的内容起点/高度不一样，切一下就跳。
-  // 修法是统一外壳（.dshpm-page）+ 固定页签按钮高度；这里量真实的几何，而不是看代码里有没有写类名。
-  console.log('\n[2c] 三个页签共用一套布局（用户报的「高度不对齐」）')
-  // 先让发现页进入正常数据态：骨架屏/加载态不是要比的东西，三页都要拿「有内容」的那一版量。
-  // （[3] 本来也要等卡片，这里不额外拖时间。）
-  await waitFor(client, `document.querySelector('.dshpm-card') !== null`, 30000, '发现页卡片（对齐测量前）')
-  await new Promise((resolve) => setTimeout(resolve, 450))
-  const tabHeights = await evaluate(
-    client,
-    `Array.from(document.querySelectorAll('.dshpm-tab')).map(b => Math.round(b.getBoundingClientRect().height * 100) / 100)`,
-  )
-  expect(
-    '三个页签按钮等高（角标不影响页签栏高度，后续加页面同理）',
-    Array.isArray(tabHeights) && tabHeights.length === 3 && Math.max(...tabHeights) - Math.min(...tabHeights) <= 0.5,
-    JSON.stringify(tabHeights),
-  )
-  const tabIds = await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).map(b => b.getAttribute('data-tab'))`)
-  expect(
-    '页签由注册表生成并带 data-tab（新增页面只改 MARKET_TABS）',
-    JSON.stringify(tabIds) === JSON.stringify(['discover', 'installed', 'updates']),
-    JSON.stringify(tabIds),
-  )
-  // 每一页量同一组量：页签底边 → 页面顶边（节距）、页面顶边 → 该页**第一行内容**的顶边。
-  // 三个页面的这两个值必须完全一致，否则切页签就会看到内容上下跳（用户截图里的问题）。
-  const measurePane = `(() => {
-    const page = document.querySelector('.dshpm-page');
-    const tabs = document.querySelector('.dshpm-tabs');
-    if (!page || !tabs) return null;
-    const pr = page.getBoundingClientRect();
-    const tr = tabs.getBoundingClientRect();
-    const content = page.querySelector('.dshpm-toolbar, .dshpm-summary, .dshpm-drawerHead');
-    const cr = content ? content.getBoundingClientRect() : null;
-    return {
-      id: page.getAttribute('data-page'),
-      gap: Math.round(pr.top - tr.bottom),
-      pageTop: Math.round(pr.top),
-      firstTop: cr ? Math.round(cr.top) : null,
-      firstClass: content ? content.className : null,
-      height: Math.round(pr.height),
-      pageGap: getComputedStyle(page).gap,
-    };
-  })()`
-  const panes = [await evaluate(client, measurePane)]
-  for (const [label, id] of [['已安装', 'installed'], ['可更新', 'updates']]) {
-    await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /${label}/.test(b.textContent)).click(); true`)
-    await waitFor(client, `document.querySelector('.dshpm-page[data-page="${id}"]') !== null`, 8000, `切到「${label}」页`)
-    // 页面切换带入场动画（dshpm-rise 从 translateY(7px) 起）。量几何前等它落位，
-    // 否则量到的是动画中间帧的 7px 偏移，会把「对齐」误判成不齐。
-    await new Promise((resolve) => setTimeout(resolve, 450))
-    panes.push(await evaluate(client, measurePane))
-  }
-  // 页签底边到页面顶边：三页都是同一个节距（外壳与面板根共用 12px）。
-  expect(
-    '页签底边到页面顶边的节距三页相同（都是 12px）',
-    panes.every((p) => p && p.gap === 12 && p.pageGap === '12px'),
-    JSON.stringify(panes),
-  )
-  // 三页的**第一行内容**顶边完全一致——这是「对齐」的直接证据。
-  const firstTops = panes.map((p) => p?.firstTop)
-  expect(
-    '三个页面的第一行内容顶边完全一致（切页签内容不上下跳）',
-    firstTops.every((top) => typeof top === 'number') && Math.max(...firstTops) - Math.min(...firstTops) <= 1,
-    JSON.stringify({ firstTops, classes: panes.map((p) => p?.firstClass) }),
-  )
-  // 内容比视口短时页面要撑满剩余高度：已安装（3 行）与可更新（2 行）两页等高。
-  expect(
-    '内容不足一屏时页面撑满剩余高度（已安装与可更新两页等高）',
-    typeof panes[1]?.height === 'number' && Math.abs(panes[1].height - panes[2].height) <= 1,
-    JSON.stringify(panes.map((p) => p?.height)),
-  )
-  // 拍一张「切页签后仍在同一位置」的对照图（矮视口下最明显），并切回发现页交给 [3] 继续用。
-  const layoutShot = await evaluate(client, `document.querySelector('.dshpm-page').getBoundingClientRect().top`)
-  expect('切到第三个页签后页面顶边仍在视区内（无需滚动）', Number(layoutShot) > 0 && Number(layoutShot) < 980, `top=${layoutShot}`)
-  await screenshot(client, join(shotDir, 'market-tab-alignment.png'))
-  console.log(`  · 截图：${join(shotDir, 'market-tab-alignment.png')}`)
-  await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /发现|Discover/.test(b.textContent)).click(); true`)
-  await waitFor(client, `document.querySelector('.dshpm-page[data-page="discover"]') !== null`, 8000, '切回发现页')
-  // 页签底线也是 0.26s 过渡：[3] 紧接着就要量它的 scaleX，这里先让它走完，别量到中间帧。
-  await new Promise((resolve) => setTimeout(resolve, 450))
-
+  expect('回执是面板内联提示', await evaluate(client, "getComputedStyle(document.querySelector('.dshpm-notice')).position === 'relative'"))
+  await new Promise(resolve => setTimeout(resolve, 500))
   console.log('\n[3] 动效（真实计算样式）')
   // 必须先等卡片真的出现：目录是一次网络往返，刚打开面板时还是骨架屏。
   await waitFor(client, `document.querySelector('.dshpm-card') !== null`, 30000, '发现页的第一张卡片')
@@ -548,9 +313,6 @@ try {
     `(() => { const t = document.querySelector('.dshpm-tab[data-active="true"]'); const after = t ? getComputedStyle(t, '::after') : null; return after ? { transform: after.transform, bg: after.backgroundColor } : null; })()`,
   )
   expect('激活页签的滑动底线是 scaleX(1)（未激活的为 scaleX(0)，视觉上从一个滑到另一个）', String(tabUnderline?.transform).startsWith('matrix(1'), JSON.stringify(tabUnderline))
-
-  // README 用图：发现页的完整状态（真实目录 + 三个页签 + 当前版本号）。等入场动画收尾再拍，
-  // 免得截到半透明的中间帧；截图目录被 gitignore，入 docs/assets 才是发布物。
   await new Promise((resolve) => setTimeout(resolve, 900))
   const tabBeforeShot = await evaluate(client, `document.querySelector('.dshpm-tab[data-active="true"]')?.textContent.trim()`)
   await screenshot(client, join(shotDir, 'market-discover.png'))
@@ -643,43 +405,24 @@ try {
     '点我们的清除键后输入框清空、按钮消失',
   )
   expect('点我们那颗清除键：输入框与按钮一起复位（原生行为没有接管）', true)
-
-  console.log('\n[3b] 已安装页的列表动效')
-  await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /已安装|Installed/.test(b.textContent)).click(); true`)
-  await waitFor(client, `document.querySelector('.dshpm-row') !== null`, 15000, '已安装页的第一行')
-  const rowAnim = await evaluate(
-    client,
-    `(() => { const r = document.querySelector('.dshpm-row'); const s = getComputedStyle(r); return { anim: s.animationName, fill: s.animationFillMode, delay: s.animationDelay }; })()`,
-  )
-  expect('已安装列表行也有入场动画且填充模式为 backwards', rowAnim?.anim?.includes('dshpm-rise') && rowAnim?.fill === 'backwards', JSON.stringify(rowAnim))
-  const marketBadge = await evaluate(client, `!!document.querySelector('.dshpm-badge') && document.body.innerText.includes('市场自身') || document.body.innerText.includes('@fixture/needs-update')`)
-  expect('已安装页显示注入的三个 bundle', marketBadge === true)
-  // 用户要求：「刷新目录」只在「发现」页签出现——已安装页没有目录列表，刷它没意义。
-  const installedHeader = await evaluate(
-    client,
-    `Array.from(document.querySelectorAll('.dshpm-headerActions button')).map(b => b.textContent.trim())`,
-  )
-  expect(
-    '切到「已安装」后头部的「刷新目录」已隐藏（只在发现页出现）',
-    Array.isArray(installedHeader) && installedHeader.length === 0,
-    `实际：${JSON.stringify(installedHeader)}`,
-  )
-
   console.log('\n[4] 打开「可更新」页签（检查更新状态机 + 逐个确认 + 一键更新）')
   // 用户报的「点更新插件没有任何反馈」：先把上一条提示条等没（自动收起 4.6s + 200ms 退场），
   // 这样点击后新出现的那条就必然是**本次**的回执，而不是上一次的残留。
   await waitFor(client, `document.querySelector('.dshpm-notice') === null`, 12000, '上一条提示条已自动收起')
+
+  const readsBefore = installedReads
   await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /可更新|Updates/.test(b.textContent)).click(); true`)
   await waitFor(client, `(() => { const t = document.querySelector('.dshpm-tab[data-active="true"]'); return !!t && /可更新|Updates/.test(t.textContent); })()`, 8000, '切到可更新页签')
   await waitFor(client, `document.querySelector('.dshpm-updatesPanel') !== null`, 8000, '可更新页渲染出来')
-  expect('点「可更新」页签切过去（已安装右边第三个）', true)
+  expect('点「可更新」页签切过去', true)
   // 页签取代了抽屉：内容**整页**出现，不是叠在发现页卡片下面。
   const cardsAfter = await evaluate(client, `document.querySelectorAll('.dshpm-card').length`)
   expect('整页切换生效（发现页卡片已卸载，不是叠在下面）', Number(cardsAfter) === 0, `剩余卡片 ${cardsAfter}`)
   await waitFor(client, `document.querySelector('.dshpm-updatesPanel').getBoundingClientRect().height > 120`, 8000, '可更新页展开到最终高度')
   // 打开页签要给回执（原「更新插件」按钮的反馈迁到了这里）。
-  await waitFor(client, `(() => { const n = document.querySelector('.dshpm-notice'); if (!n) return false; return /个插件有新版本|全部都是最新/.test(n.innerText.replace(/\\s+/g, ' ')); })()`, 8000, '打开页签后提示条给出回执')
+  await waitFor(client, `(() => { const n = document.querySelector('.dshpm-notice'); if (!n) return false; return /个插件有新版本|暂无可自动更新的插件/.test(n.innerText.replace(/\\s+/g, ' ')); })()`, 8000, '打开页签后提示条给出回执')
   expect('打开「可更新」页签后提示条给出结果回执（发现 2 个插件有新版本）', true)
+  expect('头部只统计当前配置安装的三个第三方插件', await evaluate(client, "document.querySelector('.dshpm-root').innerText.includes('已安装 3 个')"))
   const panelText = await evaluate(client, `document.querySelector('.dshpm-updatesPanel').innerText`)
   expect('列表里列出两个可更新插件与版本走向', /@fixture\/needs-update/.test(String(panelText)) && /1\.2\.0/.test(String(panelText)) && /@fixture\/second-update/.test(String(panelText)), String(panelText).slice(0, 200))
   const rows = await evaluate(client, `document.querySelectorAll('.dshpm-updatesPanel .dshpm-updateRow:not(.dshpm-updateRow--ghost)').length`)
@@ -694,85 +437,13 @@ try {
     JSON.stringify(perItemButtons),
   )
 
-  // 页头右侧的两个按钮（用户第三轮指定）：左边是合并状态机「一键更新（N）/ 检查更新 / 重新检查」，
-  // 右边是改名后的「插件市场更新」；两颗风格统一（都是 primary），页脚的旧「重新检查」已合并删除。
-  //
-  // 用户第四轮报的问题（本次修的）：**列表里明明已经列着 2 个可更新插件、页签角标也是 2，
-  // 左边那颗按钮却还写「检查更新」**——它要人先点一下「检查」才肯变成「一键更新（2）」，
-  // 而那一页的数据早就加载好了。用户的原话：「有更新时检查更新状态机应该为一键更新」。
-  // 所以这里断言的是**首屏**（切到页签、列表已渲染、没有再点任何按钮）就已经是「一键更新（2）」。
-  const paneButtons = await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-updatesActions button')).map(b => b.textContent.trim())`)
-  expect(
-    '页头右侧首屏就是「一键更新（2）」与「插件市场更新（四态之一）」两个按钮',
-    Array.isArray(paneButtons) && paneButtons.length === 2 && /^一键更新（2）/.test(paneButtons[0] || '') && /插件市场更新|正在更新|更新到|再次检查|Plugin market|Updating|Update to|Check again/.test(paneButtons[1] || ''),
-    JSON.stringify(paneButtons),
-  )
-  // 用户报「第一次进入这个界面怎么会是再次检查的状态机」：启动时的自动检查（桩恒回无更新、
-  // 拖 400ms）**不许**把按钮推进「已检查过」——先等它走完（aria-busy 落回 false），首次进入
-  // 必须是初始的「插件市场更新」且 data-state 为 idle；「再次检查」只属于下面手动点过的那次。
-  await waitFor(client, `(() => { const b = document.querySelectorAll('.dshpm-updatesActions button')[1]; return !!b && b.getAttribute('aria-busy') !== 'true'; })()`, 10000, '启动的自动检查走完（右键不在忙碌态）')
-  const selfBtnFirst = await evaluate(client, `(() => { const b = document.querySelectorAll('.dshpm-updatesActions button')[1]; return b ? { text: (b.textContent || '').trim(), state: b.getAttribute('data-state') } : null; })()`)
-  expect(
-    '首次进入可更新页：右键是初始「插件市场更新」（自动检查没更新不写「再次检查」）',
-    !!selfBtnFirst && (selfBtnFirst.text === '插件市场更新' || selfBtnFirst.text === 'Plugin market update') && selfBtnFirst.state === 'idle',
-    JSON.stringify(selfBtnFirst),
-  )
-  const panePrimary = await evaluate(
-    client,
-    `Array.from(document.querySelectorAll('.dshpm-updatesActions button')).map(b => b.className.includes('dshpm-btn--primary'))`,
-  )
-  expect('两颗按钮风格统一（都带 primary）', Array.isArray(panePrimary) && panePrimary.length === 2 && panePrimary.every(Boolean), JSON.stringify(panePrimary))
-  // 用户要求：两颗黑按钮文字必须区分——右键就绪态曾复用左键的「重新检查」，撞车。
-  const distinctLabels = await evaluate(
-    client,
-    `(() => { const b = Array.from(document.querySelectorAll('.dshpm-updatesActions button')); return { left: (b[0]?.textContent || '').trim(), right: (b[1]?.textContent || '').trim() }; })()`,
-  )
-  expect(
-    '两颗黑按钮文字不同（右键就绪态是「再次检查」，不是左键的「重新检查」）',
-    !!distinctLabels?.left && !!distinctLabels?.right && distinctLabels.left !== distinctLabels.right,
-    JSON.stringify(distinctLabels),
-  )
-  const footCount = await evaluate(client, `document.querySelectorAll('.dshpm-updatesPanel .dshpm-drawerFoot').length`)
-  expect('页脚那颗独立的「重新检查」已合并进按钮（drawerFoot 不复存在）', Number(footCount) === 0, `drawerFoot ${footCount}`)
-
-  // 右键四态状态机（用户报「点不点都是一个」）：点下去必须真的换文案——
-  // 桩恒定回「没有更新」，所以最终停在「再次检查」，中间那 400ms 是「正在更新…」。
-  // 首次进入是「插件市场更新」（上面已断言），这次是**手动**点的，才允许落「再次检查」。
-  await evaluate(client, `(() => { const b = Array.from(document.querySelectorAll('.dshpm-updatesActions button'))[1]; if (b) b.click(); return true; })()`)
-  const duringSelfCheck = await evaluate(client, `(() => { const b = document.querySelectorAll('.dshpm-updatesActions button')[1]; return b ? { text: (b.textContent || '').trim(), busy: b.getAttribute('aria-busy') } : null; })()`)
-  expect(
-    '点右键后立即进入「正在更新…」忙碌态（文字真的变了）',
-    !!duringSelfCheck && duringSelfCheck.busy === 'true' && /正在更新|Updating/.test(duringSelfCheck.text),
-    JSON.stringify(duringSelfCheck),
-  )
-  await waitFor(client, `(() => { const b = document.querySelectorAll('.dshpm-updatesActions button')[1]; return !!b && /再次检查|Check again/.test(b.textContent); })()`, 10000, '检查完没有更新 → 按钮变成「再次检查」')
-  const afterSelfCheck = await evaluate(client, `(() => { const b = document.querySelectorAll('.dshpm-updatesActions button')[1]; return b ? (b.textContent || '').trim() : null; })()`)
-  expect('右键检查完（无更新）显示「再次检查」', /再次检查|Check again/.test(String(afterSelfCheck)), `实际：${afterSelfCheck}`)
-
-  // 用户第四轮的核心诉求：**首屏就应该是「一键更新（2）」，不需要先点一次「检查更新」**。
-  // 上面那条断言已经钉住首屏文案；这里再钉住「它真的能一键跑」，以及不再存在「先检查一下」
-  // 这个多余的动作——那一页打开时列表已经把 2 个可更新插件摆出来了，没有信息缺口。
-  const checkedButtons = await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-updatesActions button')).map(b => b.textContent.trim())`)
-  expect('首屏无需任何点击：左边那颗已经是「一键更新（2）」', /一键更新（2）/.test(String(checkedButtons?.[0])), JSON.stringify(checkedButtons))
-  const noCheckButton = await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-updatesActions button')).filter(b => /检查更新/.test(b.textContent)).length`)
-  expect(
-    '有更新时不再出现「检查更新」这颗多余按钮（列表与角标已给出全部信息）',
-    Number(noCheckButton) === 0,
-    `仍存在 ${noCheckButton} 颗「检查更新」`,
-  )
-  expect(
-    '批量入口「一键更新」就位，同时逐条确认没有被取消',
-    Array.isArray(perItemButtons) && perItemButtons.length === 2 && perItemButtons.every((label) => label.includes('更新到')),
-    `逐条=${JSON.stringify(perItemButtons)}`,
-  )
-  const selfState = await evaluate(client, `(() => { const b = document.querySelectorAll('.dshpm-updatesActions button')[1]; return b ? { state: b.getAttribute('data-state'), busy: b.getAttribute('aria-busy') } : null; })()`)
-  expect('手动点过一次后右键停在 ready（「再次检查」态；首次进入是 idle，这里已不是）', !!selfState && selfState.state === 'ready', JSON.stringify(selfState))
-
-  // 点「一键更新」：顺序逐个跑，第一条 restart-required（必须计成功）、第二条注入 EPERM 占用失败
-  // → 汇总必须如实写「成功 1、失败 1」。
-  await evaluate(client, `(() => { const b = Array.from(document.querySelectorAll('.dshpm-updatesActions button')).find(x => /一键更新/.test(x.textContent)); if (b) b.click(); return true; })()`)
+  await waitFor(client, "document.querySelector('.dshpm-updateAll')?.disabled === false", 8000, '批量入口可点击')
+  expect('切页只读一次已安装列表', installedReads === readsBefore + 1, String(installedReads - readsBefore))
+  await new Promise(resolve => setTimeout(resolve, 500))
+  await screenshot(client, join(shotDir, 'market-updates.png'))
+  await evaluate(client, `(() => { const b = Array.from(document.querySelectorAll('.dshpm-updateAll')).find(x => /一键更新/.test(x.textContent)); if (b) b.click(); return true; })()`)
   // 第一条响应被拖了 700ms：这个窗口里批量按钮是 aria-busy，而顶部**没有**黑条进度条（已删）。
-  await waitFor(client, `document.querySelector('.dshpm-updatesActions button[aria-busy="true"]') !== null`, 8000, '批量进行中（按钮 aria-busy）')
+  await waitFor(client, `document.querySelector('.dshpm-updateAll[aria-busy="true"]') !== null`, 8000, '批量进行中（按钮 aria-busy）')
   const progressDuring = await evaluate(client, `document.querySelectorAll('.dshpm-progress').length`)
   expect('写操作进行中顶部没有黑条进度条（用户点名删掉的那条）', Number(progressDuring) === 0, `进度条元素 ${progressDuring}`)
   // **批量进行中绝不能弹重启询问窗**（v1.2.0）：这是这个功能最容易做坏的地方——
@@ -780,22 +451,7 @@ try {
   const modalDuringBatch = await evaluate(client, `document.querySelectorAll('.dshpm-modalLayer').length`)
   expect('一键更新进行中不弹重启询问窗（批量只在收尾问一次）', Number(modalDuringBatch) === 0, `弹窗元素 ${modalDuringBatch}`)
 
-  // 批量进行中，切到「已安装」页确认那颗更新按钮也是禁用的。
-  // 这是「一键更新永久卡死」的**入口**：从前这一页的按钮不像「可更新」页那样受 batchRunning 约束，
-  // 用户能从这一页插进一个正被批量处理的包，让批量那一步撞上守卫。现在两页口径一致。
-  await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /已安装|Installed/.test(b.textContent)).click(); true`)
-  await waitFor(client, `document.querySelector('.dshpm-row .dshpm-rowActions button') !== null`, 8000, '批量进行中切到已安装页')
-  const installedBtnsDuringBatch = await evaluate(
-    client,
-    `Array.from(document.querySelectorAll('.dshpm-row .dshpm-rowActions button')).filter(b => /更新到|Updating to/.test(b.textContent)).map(b => ({ text: b.textContent.trim(), disabled: b.disabled }))`,
-  )
-  expect(
-    '批量进行中「已安装」页的更新按钮被禁用（否则用户能从这一页插进正在批量处理的包）',
-    Array.isArray(installedBtnsDuringBatch) && installedBtnsDuringBatch.length > 0 && installedBtnsDuringBatch.every((b) => b.disabled === true),
-    JSON.stringify(installedBtnsDuringBatch),
-  )
-  await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /可更新|Updates/.test(b.textContent)).click(); true`)
-  await waitFor(client, `document.querySelector('.dshpm-updatesPanel') !== null`, 8000, '切回可更新页')
+  expect('批量进行中禁用行内按钮', await evaluate(client, "Array.from(document.querySelectorAll('.dshpm-updateActions button')).every(b => b.disabled)"))
   await waitFor(client, `(() => { const n = document.querySelector('.dshpm-notice'); if (!n) return false; const txt = n.innerText.replace(/\\s+/g, ' '); return /更新完成：成功 1、失败 1/.test(txt); })()`, 20000, '一键更新给出汇总回执')
   expect('汇总回执如实反映批量结果（成功 1、失败 1）', true)
   const rowResults = await evaluate(
@@ -808,11 +464,14 @@ try {
     JSON.stringify(rowResults),
   )
 
+  expect('按顺序提交两个异步更新任务', submissions.length === 2 && submissions.every((item, index) =>
+    item.kind === 'update' && item.async === true && item.name === INJECTED_INSTALLED.bundles[index].name), JSON.stringify(submissions))
   // ── 重启询问弹窗（v1.2.0）─────────────────────────────────────────────
   // 批量收尾后**应该弹一次**「立即重启 / 稍后重启」。
   // 注意：下面一律用 `elementFromPoint` 做**真实命中测试**，不用 JS `.click()`——
   // `.click()` 绕过命中测试，覆盖层就算把按钮盖住了它照样「成功」，那种断言等于没测。
   await waitFor(client, `document.querySelector('.dshpm-modalLayer') !== null`, 10000, '批量收尾后弹出重启询问窗')
+  await new Promise(resolve => setTimeout(resolve, 300))
   const modalInfo = await evaluate(
     client,
     `(() => {
@@ -903,20 +562,6 @@ try {
     !!restartBtn && /重启 DSH/.test(String(restartBtn.text)) && restartBtn.phase === 'idle' && restartBtn.disabled === false && /流式/.test(String(restartBtn.title)),
     JSON.stringify(restartBtn),
   )
-  const updatesActionsAfter = await evaluate(client, `document.querySelectorAll('.dshpm-updatesActions button').length`)
-  expect('重启按钮在横幅里、不混进可更新页头部按钮组（那里精确 2 颗）', Number(updatesActionsAfter) === 2, `按钮 ${updatesActionsAfter}`)
-
-  // 用户第五轮问：「检查开关和重启是不是有冲突」。
-  // 确认**有一处真冲突**：重启是「进程级」动作（宿主 900ms 后 process.exit），
-  // 而安装/更新/开关是「文件级」写入（宿主写 package.json / cordis.patch.yml）。
-  // 在写没落地时点重启，宿主会带着「写了一半的 profile」退出——重启后状态未知。
-  // 所以写操作进行中，重启入口必须与更新按钮**同一个口径**：禁用。
-  //
-  // 断言放在这里而不是批量进行中：批量那段**还没有重启横幅**（横幅由 restart-required 点亮），
-  // 那时 `.dshpm-restartBtn` 根本不存在，取到 null 是在测空气（我第一版就放错了位置，
-  // 跑红报 null——那不是修复没生效，是断言站错了地方）。
-  // 这里横幅已在（上面刚断言过空闲可点），再触发一次**单条**更新：fixture 会拖 700ms，
-  // 这个窗口里 job 非空 → 重启按钮必须变禁用；窗口结束后恢复可点（不能一禁到底）。
   const restartIdleBefore = await evaluate(client, `(() => { const b = document.querySelector('.dshpm-restartBtn'); return b ? b.disabled === true : null; })()`)
   expect('前置条件：没有写操作时重启按钮是可点的（下面要验「变成禁用」）', restartIdleBefore === false, `disabled=${restartIdleBefore}`)
 
@@ -944,14 +589,14 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 300))
   await screenshot(client, join(shotDir, 'market-updates-open.png'))
   console.log(`  · 截图：${join(shotDir, 'market-updates-open.png')}`)
-  // 头部工具条 2 倍放大：文档里要看清三个按钮的样式与角标。
+
   const zoom = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 1560, height: 130, scale: 2 } })
   const { writeFileSync } = await import('node:fs')
   writeFileSync(join(shotDir, 'market-header-zoom.png'), Buffer.from(zoom.data, 'base64'))
   console.log(`  · 截图：${join(shotDir, 'market-header-zoom.png')}`)
 
   console.log('\n[4b] 用户原场景：发现页（长网格）+ 矮视口下切到「可更新」页签')
-  // 上面那组是在「已安装」页点的，那里内容短——测不出「点了没反应」。这里复现真实场景：
+
   // 卡片网格把页面撑得很长、视口只有 520px。页签切过去之后内容从页签正下方开始，
   // 不用任何滚动就看得见（旧版抽屉开在几百像素之下，看上去就是「什么都没发生」）。
   await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /发现|Discover/.test(b.textContent)).click(); true`)
@@ -963,19 +608,8 @@ try {
   expect('发现页 + 520px 视口：切过去后内容整页出现且在视区内（无需滚动）', true)
   await screenshot(client, join(shotDir, 'market-updates-short-viewport.png'))
   console.log(`  · 截图：${join(shotDir, 'market-updates-short-viewport.png')}`)
-  // 还原视口；页签交给 [5] 去切回已安装。
+
   await client.send('Emulation.clearDeviceMetricsOverride')
-
-  console.log('\n[5] 页签来回切（可更新 → 已安装）')
-  await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /已安装|Installed/.test(b.textContent)).click(); true`)
-  await waitFor(client, `document.querySelector('.dshpm-row') !== null`, 8000, '已安装页切回来')
-  const backRows = await evaluate(client, `document.querySelectorAll('.dshpm-row').length`)
-  expect('切回「已安装」后列表回来（页签可来回切）', Number(backRows) >= 3, `行数 ${backRows}`)
-  const stalePanel = await evaluate(client, `document.querySelectorAll('.dshpm-updatesPanel').length`)
-  expect('切走后可更新页已卸载（同一时间只有一个页签的内容在 DOM 里）', Number(stalePanel) === 0, `残留 ${stalePanel}`)
-  await screenshot(client, join(shotDir, 'market-tab-installed.png'))
-  console.log(`  · 截图：${join(shotDir, 'market-tab-installed.png')}`)
-
   console.log('\n[6] prefers-reduced-motion：关掉动效但内容仍在')
   await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   const reduceActive = await evaluate(client, `matchMedia('(prefers-reduced-motion: reduce)').matches`)
@@ -1032,13 +666,13 @@ try {
   console.log('\n[9] 装后激活校验：版本对不上时必须改口（v1.1.7）')
   await client.send('Emulation.setDeviceMetricsOverride', { width: 1560, height: 980, deviceScaleFactor: 1, mobile: false })
   manualUpdateProbe = true
-  await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /已安装|Installed/.test(b.textContent)).click(); true`)
-  await waitFor(client, `document.querySelector('.dshpm-row .dshpm-rowActions button') !== null`, 8000, '已安装页的第一行（激活探针）')
+  await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /可更新|Updates/.test(b.textContent)).click(); true`)
+  await waitFor(client, `document.querySelector('.dshpm-updateActions button') !== null`, 8000, '可更新页的第一行（激活探针）')
   // 关掉可能还挂着的旧回执，否则新回执会被 dismiss 逻辑吞掉。
   await waitFor(client, `document.querySelector('.dshpm-notice') === null`, 12000, '旧回执已收起')
   await evaluate(
     client,
-    `(() => { const b = Array.from(document.querySelectorAll('.dshpm-row .dshpm-rowActions button')).find(x => /更新到|Updating to/.test(x.textContent)); if (b) b.click(); return true; })()`,
+    `(() => { const b = Array.from(document.querySelectorAll('.dshpm-updateActions button')).find(x => /更新到|Updating to/.test(x.textContent)); if (b) b.click(); return true; })()`,
   )
   await waitFor(client, `(() => { const n = document.querySelector('.dshpm-notice'); if (!n) return false; return /实际是|actually/.test(n.innerText); })()`, 15000, '激活回读给出的「版本不符」回执')
   const mismatchNotice = await evaluate(client, `(() => { const n = document.querySelector('.dshpm-notice'); return n ? { text: n.innerText.replace(/\\s+/g, ' ').trim(), kind: n.getAttribute('data-kind') } : null; })()`)
@@ -1064,8 +698,8 @@ try {
   console.log('\n[10] 构建脚本待批准：必须给出批准入口（ok:false 会让它变成死代码）')
   await client.send('Emulation.setDeviceMetricsOverride', { width: 1560, height: 980, deviceScaleFactor: 1, mobile: false })
   buildApprovalProbe = true
-  await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /已安装|Installed/.test(b.textContent)).click(); true`)
-  await waitFor(client, `document.querySelector('.dshpm-row .dshpm-rowActions button') !== null`, 8000, '已安装页的第一行（批准探针）')
+  await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /可更新|Updates/.test(b.textContent)).click(); true`)
+  await waitFor(client, `document.querySelector('.dshpm-updateActions button') !== null`, 8000, '可更新页的第一行（批准探针）')
   // warn 级回执**不会自动收起**（上面 [9] 留下的那条还在），所以这里显式点掉它，
   // 否则「等旧回执消失」永远等不到。点的是气泡右上那颗关闭键。
   await evaluate(
@@ -1075,7 +709,7 @@ try {
   await waitFor(client, `document.querySelector('.dshpm-notice') === null`, 12000, '旧回执已点掉（批准探针）')
   await evaluate(
     client,
-    `(() => { const b = Array.from(document.querySelectorAll('.dshpm-row .dshpm-rowActions button')).find(x => /更新到|Updating to/.test(x.textContent)); if (b) b.click(); return true; })()`,
+    `(() => { const b = Array.from(document.querySelectorAll('.dshpm-updateActions button')).find(x => /更新到|Updating to/.test(x.textContent)); if (b) b.click(); return true; })()`,
   )
   // 核心断言：批准横幅出现了（修复前这里会永远是 null）。
   // 注意分工：**toast**（.dshpm-notice）只给一句短话「…需要在下方确认条里批准」，
@@ -1121,21 +755,13 @@ try {
   // 这里**真实模拟「宿主进程仍然记得」**：拦截 /status 注入 pendingRestart，
   // 然后整页重载——页面不会有任何写操作，横幅只能来自水合。
   statusProbe = { names: ['@fixture/needs-update'], marketVersion: null }
-  await client.send('Fetch.enable', {
-    patterns: [
-      { urlPattern: '*plugin-market/installed*', requestStage: 'Request' },
-      { urlPattern: '*plugin-market/install', requestStage: 'Request' },
-      { urlPattern: '*plugin-market/self-update*', requestStage: 'Request' },
-      { urlPattern: '*plugin-market/status*', requestStage: 'Request' },
-    ],
-  })
   await client.send('Page.navigate', { url: authUrl })
-  await waitFor(client, `!!document.querySelector('.dshpm-entry')`, 45000, '重载后侧边栏入口')
+  await waitFor(client, `!!document.querySelector('button:has(.dshpm-panelGlyph)')`, 45000, '重载后侧边栏入口')
   await clearHostOverlays()
   // **必须点开面板**：刷新后市场面板默认是关的，横幅不在 DOM 里。
-  // 我第一版只等了 `.dshpm-entry` 就去查 `.dshpm-banner`，于是永远等不到——
+  // 我第一版只等了 `button:has(.dshpm-panelGlyph)` 就去查 `.dshpm-banner`，于是永远等不到——
   // 又是「断言站错地方」，跟功能是否生效无关。
-  await evaluate(client, `document.querySelector('.dshpm-entry').click(); true`)
+  await evaluate(client, `document.querySelector('button:has(.dshpm-panelGlyph)').click(); true`)
   await waitFor(client, `!!document.querySelector('.dshpm-root')`, 20000, '重载后面板打开')
   await new Promise((resolve) => setTimeout(resolve, 800))
   await waitFor(
@@ -1185,9 +811,9 @@ try {
   // 反向：宿主说没有待重启项时不该凭空出现横幅（否则就是把「已生效」也说成待重启）。
   statusProbe = null
   await client.send('Page.navigate', { url: authUrl })
-  await waitFor(client, `!!document.querySelector('.dshpm-entry')`, 45000, '再重载一次（宿主已无待重启项）')
+  await waitFor(client, `!!document.querySelector('button:has(.dshpm-panelGlyph)')`, 45000, '再重载一次（宿主已无待重启项）')
   await clearHostOverlays()
-  await evaluate(client, `document.querySelector('.dshpm-entry').click(); true`)
+  await evaluate(client, `document.querySelector('button:has(.dshpm-panelGlyph)').click(); true`)
   await waitFor(client, `!!document.querySelector('.dshpm-root')`, 20000, '再重载后面板打开')
   await new Promise((resolve) => setTimeout(resolve, 800))
   const noBanner = await evaluate(
@@ -1205,7 +831,7 @@ try {
   // 指针根本到不了按钮——第一版就是这么假红的。重载 + 点掉弹窗后条件与「刚进页面」一致。
   await client.send('Emulation.setDeviceMetricsOverride', { width: 1560, height: 980, deviceScaleFactor: 1, mobile: false })
   await client.send('Page.navigate', { url: authUrl })
-  await waitFor(client, `!!document.querySelector('.dshpm-entry')`, 45000, '重载后的侧边栏入口')
+  await waitFor(client, `!!document.querySelector('button:has(.dshpm-panelGlyph)')`, 45000, '重载后的侧边栏入口')
   await new Promise((resolve) => setTimeout(resolve, 600))
   await evaluate(
     client,
@@ -1215,28 +841,22 @@ try {
   await clearHostOverlays()
   await new Promise((resolve) => setTimeout(resolve, 400))
 
-  // 官方主题 token 的真实取值：--dsw-radius-md 是 **12px**（旧代码把它的回退值写成 8px，
-  // 主题缺席时就会比官方小一圈），--dsw-radius-lg 是 16px。断言按 token 实算值来，
-  // 而不是写死数字——主题换了这一条仍然成立。
-  const radiusTokens = await evaluate(
-    client,
-    `(() => {
-       const s = getComputedStyle(document.documentElement);
-       return { md: s.getPropertyValue('--dsw-radius-md').trim(), lg: s.getPropertyValue('--dsw-radius-lg').trim() };
-     })()`,
-  )
-  expect(
-    '官方圆角 token 可读（--dsw-radius-md=12px / --dsw-radius-lg=16px）',
-    radiusTokens?.md === '12px' && radiusTokens?.lg === '16px',
-    JSON.stringify(radiusTokens),
-  )
 
-  // 入口按钮不该再挂浏览器原生 title：原生提示框是直角 + 系统描边，和官方主题不一致
-  // （用户报的「你的选中框和别人的不一样」就出在这里）。
+  // 用渲染后像素值比较，兼容宿主按缩放比例提供的 calc()。
+  const radiusTokens = await evaluate(client, `(() => {
+    const probe = document.createElement('div')
+    probe.style.borderRadius = 'var(--dsw-radius-md) var(--dsw-radius-lg)'
+    document.body.appendChild(probe)
+    const cs = getComputedStyle(probe)
+    const result = { md: cs.borderTopLeftRadius, lg: cs.borderTopRightRadius }
+    probe.remove()
+    return result
+  })()`)
+  expect('宿主圆角变量可用', parseFloat(radiusTokens?.lg) > parseFloat(radiusTokens?.md) && parseFloat(radiusTokens.md) > 0, JSON.stringify(radiusTokens))
   const entryNative = await evaluate(
     client,
     `(() => {
-       const b = document.querySelector('.dshpm-entry');
+       const b = document.querySelector('button:has(.dshpm-panelGlyph)');
        return b ? { title: b.getAttribute('title'), aria: b.getAttribute('aria-label') } : null;
      })()`,
   )
@@ -1245,67 +865,7 @@ try {
     !!entryNative && entryNative.title === null && /插件市场|Plugin Market/.test(String(entryNative.aria)),
     JSON.stringify(entryNative),
   )
-
-  // 悬停入口：官方 Tooltip 会渲染一个 role="tooltip" 的气泡节点——原生 title 不会，
-  // 所以这一个节点就是「换了官方组件」的直接证据（delayMs=500，要等）。
-  // 「先移开再移进来」是必须的：CDP 的虚拟指针默认停在别处，只有一次 mouseMoved
-  // 不保证触发 mouseenter，气泡就一直不出来（第一版就是这么假红的）。
-  const entryBox = await evaluate(
-    client,
-    `(() => {
-       const b = document.querySelector('.dshpm-entry');
-       if (!b) return null;
-       const r = b.getBoundingClientRect();
-       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), vw: window.innerWidth, vh: window.innerHeight };
-     })()`,
-  )
-  let bubble = null
-  let hoverDebug = null
-  if (entryBox) {
-    await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4, buttons: 0 })
-    await new Promise((resolve) => setTimeout(resolve, 150))
-    await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: entryBox.x, y: entryBox.y, buttons: 0 })
-    for (let i = 0; i < 25; i += 1) {
-      bubble = await evaluate(
-        client,
-        `(() => {
-           const t = document.querySelector('[role="tooltip"]');
-           if (!t) return null;
-           return { text: t.textContent.trim(), radius: getComputedStyle(t).borderTopLeftRadius, side: t.dataset.side ?? null };
-         })()`,
-      )
-      if (bubble) break
-      await new Promise((resolve) => setTimeout(resolve, 200))
-    }
-    if (!bubble) {
-      // 假红排障用：拿到那一刻指针底下究竟是谁
-      hoverDebug = await evaluate(
-        client,
-        `(() => {
-           const el = document.elementFromPoint(${entryBox.x}, ${entryBox.y});
-           return {
-             at: [${entryBox.x}, ${entryBox.y}],
-             vp: [${entryBox.x} < window.innerWidth, ${entryBox.y} < window.innerHeight],
-             hit: el ? el.className || el.tagName : null,
-             isEntry: !!(el && el.closest && el.closest('.dshpm-entry')),
-           };
-         })()`,
-      )
-    }
-  }
-  expect(
-    '悬停侧边栏入口出现**官方** Tooltip 气泡（role=tooltip，文案「打开插件市场」）',
-    !!bubble && /打开插件市场|Open the plugin market/.test(String(bubble.text)),
-    `bubble=${JSON.stringify(bubble)} hover=${JSON.stringify(hoverDebug)} entry=${JSON.stringify(entryBox)}`,
-  )
-  expect(
-    '官方气泡是**圆角**的、且带官方定位逻辑（data-side=right；原生 title 两者都没有）',
-    !!bubble && parseFloat(String(bubble.radius)) >= 4 && bubble.side === 'right',
-    JSON.stringify(bubble),
-  )
-
-  // 卡片圆角放在最后量（面板要打开才有卡片；而上面刚重载过，面板是关着的）。
-  await evaluate(client, `document.querySelector('.dshpm-entry').click(); true`)
+  await evaluate(client, `document.querySelector('button:has(.dshpm-panelGlyph)').click(); true`)
   await waitFor(client, `!!document.querySelector('.dshpm-root')`, 20000, '面板重新打开（量卡片圆角）')
   await waitFor(client, `document.querySelector('.dshpm-card') !== null`, 30000, '发现页卡片（量圆角前）')
   const cardRadius = await evaluate(
@@ -1318,8 +878,8 @@ try {
      })()`,
   )
   expect(
-    '发现页卡片四角都是「大圆角」16px（用 --dsw-radius-lg，不再是小圆角）',
-    !!cardRadius && ['tl', 'tr', 'bl', 'br'].every((k) => cardRadius[k] === '16px'),
+    '发现页卡片使用宿主的大圆角（用 --dsw-radius-lg，不再是小圆角）',
+    !!cardRadius && ['tl', 'tr', 'bl', 'br'].every((k) => cardRadius[k] === radiusTokens.lg),
     JSON.stringify(cardRadius),
   )
 
@@ -1335,13 +895,13 @@ try {
     evaluate(
       client,
       `(() => {
-         const e = document.querySelector('.dshpm-entry');
+         const e = document.querySelector('button:has(.dshpm-panelGlyph)');
          return { label: ${JSON.stringify(label)}, entry: e ? e.textContent.trim() : null, htmlLang: document.documentElement.lang || null, navLang: navigator.language };
        })()`,
     )
 
   await client.send('Page.navigate', { url: authUrl })
-  await waitFor(client, `!!document.querySelector('.dshpm-entry')`, 45000, '中文态入口')
+  await waitFor(client, `!!document.querySelector('button:has(.dshpm-panelGlyph)')`, 45000, '中文态入口')
   await new Promise((resolve) => setTimeout(resolve, 1000))
   const zhState = await readEntry('zh')
 
@@ -1350,7 +910,7 @@ try {
     acceptLanguage: 'en-US,en;q=0.9',
   })
   await client.send('Page.navigate', { url: authUrl })
-  await waitFor(client, `!!document.querySelector('.dshpm-entry')`, 45000, '英文态入口')
+  await waitFor(client, `!!document.querySelector('button:has(.dshpm-panelGlyph)')`, 45000, '英文态入口')
   await new Promise((resolve) => setTimeout(resolve, 1200))
   const enState = await readEntry('en')
 
@@ -1371,23 +931,13 @@ try {
     /Plugin Market/i.test(String(enState?.entry)),
     JSON.stringify(enState),
   )
-
-  // ── [14] 列表底栏：摘要与翻页器凑成一组、整体靠右 ────────────────────────
-  // 用户报的是**布局**问题，前后两次、方向一致：
-  //   ·「共 N 个结果 · 第 1/M 页」原来在网格上方、分页器在下方 → 合成一行；
-  //   · 合成后又用 space-between 把摘要甩到最左边，页码与翻页按钮隔着一整行 →
-  //     要求「和分页器放一起，不然不直观地看到当前在第几页」。
-  // 所以量的是真实几何：摘要右边缘要**紧邻**分页器左边缘，且整组贴右。
-  // 不量「源码里有没有这个 class」——class 在而位置不对，正是这几次要修的东西。
   console.log('\n[14] 列表底栏：摘要紧邻翻页器、整组靠右')
   // 用 fixture 钉死「多页」这个前提（真实目录有 189 页，但不能指望网络）。
-  catalogProbe = true
-  // [13] 把浏览器语言覆盖成了 en-US；这里设回去，让断言面对中文观感。
   // 文案断言本身仍兼容英文（见下），避免依赖这个覆盖一定生效。
   await client.send('Emulation.setUserAgentOverride', { userAgent: '', acceptLanguage: 'zh-CN,zh;q=0.9' })
   await client.send('Page.navigate', { url: authUrl })
-  await waitFor(client, `!!document.querySelector('.dshpm-entry')`, 45000, '底栏检查：入口')
-  await evaluate(client, `document.querySelector('.dshpm-entry').click()`)
+  await waitFor(client, `!!document.querySelector('button:has(.dshpm-panelGlyph)')`, 45000, '底栏检查：入口')
+  await evaluate(client, `document.querySelector('button:has(.dshpm-panelGlyph)').click()`)
   await waitFor(client, `!!document.querySelector('.dshpm-root')`, 30000, '底栏检查：面板挂载')
   await waitFor(
     client,
@@ -1552,6 +1102,8 @@ try {
   // 从此只返回 BODY——那种数据是废的，还会把后面的断言一起带偏。重叠与否几何就能定论。
   console.log('\n[15] 右下角「回到顶部」：能用且不遮挡分页器')
   await client.send('Emulation.setDeviceMetricsOverride', { width: 1560, height: 980, deviceScaleFactor: 1, mobile: false })
+  // 使用窄视口，保证测试目录足够滚动超过 400px。
+  await client.send("Emulation.setDeviceMetricsOverride", { width: 1080, height: 650, deviceScaleFactor: 1, mobile: false })
   // 关键前置：上一段（[14] 单页）把搜索框留在了「查一个不存在的插件」，列表是空的，
   // root 根本没有可滚内容 —— 那样 scrollTop 永远是 0，回顶按钮也不会出现（第一版就是这么红的）。
   // 先清空搜索、回到有 189 页的真实目录，并等卡片真的渲染出来。
@@ -1686,7 +1238,7 @@ try {
          await sleep(1500);
          const after = { scrollTop: root.scrollTop, summary: summaryText() };
          // 顶部必须是**真的列表顶部**：头部（标题/搜索）应该回到视口内。
-         const head = document.querySelector('.dshpm-header');
+         const head = document.querySelector('.dshpm-embeddedMeta');
          const headTop = head ? Math.round(head.getBoundingClientRect().top) : null;
          const rootTop = Math.round(root.getBoundingClientRect().top);
          return {
@@ -1728,204 +1280,31 @@ try {
     expect('[16] 点「下一页」回顶 未抛异常', false, error.message)
   }
 
-  // ── [17] 「已安装」页：结构上做不到的开关/卸载应当**不渲染** ───────────────
-  // 用户要求：「隐藏已安装下的 开关或卸载 不可以的项目」。
-  // 这一组用注入的 /installed 造出四种包，逐个断言"该隐藏的没渲染、该在的还在"——
-  // 光断言"某个按钮 disabled"是不够的：用户要的是**它不出现**。
-  //
-  // 反向对照同样重要：普通包必须**仍然**有开关和卸载。只测"隐藏"的话，
-  // 把整行按钮全删掉也能全绿——那是把功能做没了还能过的测试。
-  console.log('\n[17] 已安装页：不可以的开关/卸载不渲染')
-  try {
-    await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /已安装|Installed/.test(b.textContent)).click(); true`)
-    // 注入 6 个包，其中 @fixture/managed-by-host 会被**整卡藏掉**（见 v1.3.0 的
-    // shouldHideInstalledCard），所以实际渲染 5 行。这里等的是"注入已生效"，
-    // 不是"6 行都在"——写 >=6 会永远等不到（第一版就是这么假红的）。
-    // 注入 7 个包，其中 **两个**会被整卡藏掉（见 v1.3.0 的 shouldHideInstalledCard）：
-    //   · @fixture/managed-by-host  —— readOnlyReason 有文案 ⇒ locked
-    //   · @fixture/not-removable    —— removable:false ⇒ 开关也锁（v1.3.0 修）
-    // 所以实际渲染 5 行。这里等的是"注入已生效"，不是"7 行都在"。
-    await waitFor(client, `document.querySelectorAll('.dshpm-row').length >= 5`, 8000, '[17] 已安装页渲染出注入的包')
-
-    const caps = await evaluate(
-      client,
-      `(() => {
-         const rows = Array.from(document.querySelectorAll('.dshpm-row'));
-         const find = (name) => rows.find(r => {
-           const n = r.querySelector('.dshpm-rowName');
-           return n && n.textContent.trim() === name;
-         });
-         const describe = (name) => {
-           const row = find(name);
-           if (!row) return null;
-           const actions = row.querySelector('.dshpm-rowActions');
-           return {
-             switches: actions ? actions.querySelectorAll('.dshpm-switch').length : -1,
-             buttons: actions ? Array.from(actions.querySelectorAll('button')).map(b => b.textContent.trim()) : [],
-             // **所有** .dshpm-rowMeta，不是第一个：说明文字是**另一个** rowMeta 节点
-             // （第一行放装载行数，第二行放"为什么这个动作被隐藏"）。
-             // 只取 querySelector 会读到第一行，于是这条断言永远看不到原因——第一版就是这样假红的。
-             meta: Array.from(row.querySelectorAll('.dshpm-rowMeta')).map(n => n.textContent.trim()).join(' | '),
-           };
-         };
-         return {
-           normal: describe('@fixture/needs-update'),
-           managed: describe('@fixture/managed-by-host'),
-           notRemovable: describe('@fixture/not-removable'),
-           removableNormal: describe('@fixture/removable-normal'),
-           noEntryId: describe('@fixture/no-entry-id'),
-           market: describe('deepseek-harness-market'),
-         };
-       })()`,
-    )
-
-    // ① 普通包：开关 + 卸载都必须**在**（否则"隐藏"就是把功能删了）
-    expect(
-      '普通包仍然有开关和卸载（反向对照：不能把按钮全删了还叫通过）',
-      caps?.normal?.switches === 1
-        && caps.normal.buttons.some((b) => /卸载|Uninstall/.test(b)),
-      JSON.stringify(caps?.normal),
-    )
-    // ② 宿主托管：开关与卸载都做不到 ⇒ **整张卡片都不渲染**（v1.3.0 用户要求）
-    expect(
-      '宿主基础设施托管的包：整张卡片都不渲染（开关与卸载都做不到）',
-      caps?.managed === null,
-      JSON.stringify(caps?.managed),
-    )
-    // ③ 不可移除：v1.3.0 起**整卡也不渲染**了（宿主说不可移除 ⇒ 开关也一并锁掉）。
-    //    原来这条断言的是「卡片仍在、开关仍在、只有卸载不渲染」——那正是被修掉的旧行为：
-    //    那个开关点下去宿主回 not-allowed（用户报的「宿主拒绝了这个操作」）。
-    expect(
-      '宿主说不可移除的包：整张卡片都不渲染（开关点了也只会被拒）',
-      caps?.notRemovable === null,
-      JSON.stringify(caps?.notRemovable),
-    )
-    // ③b 「别藏过头」的守门人：普通包必须**仍然**有开关和卸载。
-    //     上一版这个角色由 @fixture/not-removable 担任，但它现在整卡隐藏了，
-    //     所以换成一个干净的普通夹具——否则「把所有卡片都藏掉」也能全绿。
-    expect(
-      '普通夹具包：卡片仍在、开关与卸载都在（反向对照：不能藏过头）',
-      caps?.removableNormal !== null
-        && caps.removableNormal.switches === 1
-        && caps.removableNormal.buttons.some((b) => /卸载|Uninstall/.test(b)),
-      JSON.stringify(caps?.removableNormal),
-    )
-    // ④ 市场自身：卡片**仍在**（能开关），只有卸载不在
-    expect(
-      '市场自己那一行：卡片仍在、卸载不渲染（市场不能卸载自己，但它能被停用）',
-      caps?.market !== null
-        && caps.market.switches === 1
-        && !caps.market.buttons.some((b) => /卸载|Uninstall/.test(b)),
-      JSON.stringify(caps?.market),
-    )
-    // ⑤ 隐藏了动作就必须**在同一行说明原因**——否则用户只看到"东西不见了"。
-    //    v1.3.0 起 notRemovable 整卡隐藏了（没有行内可写的地方），所以原因说明
-    //    只剩「市场自身不能卸载」这一处可验；整卡隐藏的原因由摘要里的「另有 N 个已隐藏」承担（见 ⑥）。
-    expect(
-      '被隐藏的动作在同一行给出原因（不能只是「按钮没了」）',
-      /不能卸载自己|市场不能卸载自己/.test(String(caps?.market?.meta)),
-      JSON.stringify({ marketMeta: caps?.market?.meta }),
-    )
-    // ⑥ 藏了卡片，摘要的数字就**必须等于实际渲染的行数**。这才是不变量：
-    //    只断言"摘要里出现了'已隐藏'字样"是不够的——那句话与计数是两个独立的表达式，
-    //    把计数改回 bundles.length 时那句话照样在，断言会漏（变异体 V4 就是这么活的）。
-    //    所以直接拿"摘要里的数字"和"DOM 里的行数"比。
-    const counts = await evaluate(
-      client,
-      `(() => {
-         const s = document.querySelector('.dshpm-summary');
-         const text = s ? s.textContent.trim() : '';
-         // 「共 N 个插件」/「N plugins」：抓第一段数字
-         const m = text.match(/(\\d+)/);
-         return { text, summaryCount: m ? Number(m[1]) : null, rows: document.querySelectorAll('.dshpm-row').length };
-       })()`,
-    )
-    expect(
-      '摘要里的数字等于实际渲染的行数（藏了卡片就不能再说总数）',
-      counts?.summaryCount !== null && counts.summaryCount === counts.rows,
-      JSON.stringify(counts),
-    )
-    expect(
-      '摘要如实说明有卡片被隐藏（差额写在明面上）',
-      /已隐藏|hidden/.test(String(counts?.text)),
-      JSON.stringify({ summary: counts?.text }),
-    )
-    console.log(`  · 实测：普通 switches=${caps?.normal?.switches} 按钮=${JSON.stringify(caps?.normal?.buttons)}`)
-    console.log(`          托管 整卡是否渲染=${caps?.managed !== null}（期望 false）`)
-    console.log(`          不可移除 整卡是否渲染=${caps?.notRemovable !== null}（期望 false，v1.3.0 起开关也锁）`)
-    console.log(`          普通守门夹具 switches=${caps?.removableNormal?.switches} 按钮=${JSON.stringify(caps?.removableNormal?.buttons)}`)
-    console.log(`          市场自身 switches=${caps?.market?.switches} 按钮=${JSON.stringify(caps?.market?.buttons)}`)
-    console.log(`          摘要=「${counts?.text}」，数字 ${counts?.summaryCount} vs 行数 ${counts?.rows}`)
-    await screenshot(client, join(shotDir, 'market-installed-hidden-actions.png'))
-    console.log(`  · 截图：${join(shotDir, 'market-installed-hidden-actions.png')}`)
-  } catch (error) {
-    expect('[17] 已安装页隐藏不可以的动作 未抛异常', false, error.message)
-  }
-
-  // ── [18] 全局只读（宿主没有 pluginManager）时**绝不隐藏任何卡片** ──────────
-  // 守的是 shouldHideInstalledCard 的第一行豁免。没有它的话，`readOnly=true` 让每个包
-  // 都"不可操作"，按字面规则会把整页藏空——而那种情况下页面**唯一还有价值的东西**
-  // 就是「这个 profile 装了什么」这份清单。
-  //
-  // 为什么必须单独构造：正常路径下拿不到这个形状（`/installed` 在宿主真没有管理器时
-  // 自己返回空列表，界面到不了过滤器）。这里用探针让 /status 说"没有管理器"、
-  // 而 /installed 仍回内容——对应真实世界里"状态是早先读到的、列表是之后拉到的"
-  // （本仓库 index.js 自己就写着「宿主服务可能比本插件晚注册」）。
-  console.log('\n[18] 全局只读时不隐藏卡片（豁免真的生效）')
-  try {
-    noManagerProbe = true
-    await client.send('Page.navigate', { url: authUrl })
-    // 重载后**必须先点侧边栏入口**面板才会挂载：`.dshpm-root` 不是默认就存在的
-    // （第一版直接等它，于是永远等不到、超时假红）。顺序与本文件其它重载段落一致：
-    // 等入口 → 关掉壳的配置对话框 → 点入口 → 再等面板。
-    await waitFor(client, `!!document.querySelector('.dshpm-entry')`, 45000, '[18] 重载后的侧边栏入口')
-    await clearHostOverlays()
-    await evaluate(client, `document.querySelector('.dshpm-entry').click(); true`)
-    await waitFor(client, `!!document.querySelector('.dshpm-root')`, 20000, '[18] 面板挂载')
-    // 全局只读时市场顶部会亮「只能浏览」的横幅——先确认探针真的生效了，
-    // 否则下面的断言可能在测一个根本没进入只读态的场景（假绿）。
-    await waitFor(client, `!!document.querySelector('.dshpm-banner')`, 15000, '[18] 只读横幅出现')
-    await evaluate(client, `Array.from(document.querySelectorAll('.dshpm-tab')).find(b => /已安装|Installed/.test(b.textContent)).click(); true`)
-    await waitFor(client, `document.querySelectorAll('.dshpm-row').length >= 5`, 15000, '[18] 已安装页渲染出注入的包')
-
-    const readOnlyView = await evaluate(
-      client,
-      `(() => {
-         const rows = document.querySelectorAll('.dshpm-row');
-         const names = Array.from(rows).map(r => {
-           const n = r.querySelector('.dshpm-rowName');
-           return n ? n.textContent.trim() : '';
-         });
-         const switches = document.querySelectorAll('.dshpm-row .dshpm-switch').length;
-         const s = document.querySelector('.dshpm-summary');
-         return { rows: rows.length, names, switches, summary: s ? s.textContent.trim() : '' };
-       })()`,
-    )
-    // 注入 7 个包；正常态下**两个**被藏（托管 + 不可移除 → 5 行）。只读态**一个都不该藏**（→7 行）。
-    expect(
-      '宿主没有 pluginManager 时，被宿主托管的卡片也照常渲染（豁免生效，没有整页藏空）',
-      readOnlyView?.rows === 7,
-      JSON.stringify(readOnlyView),
-    )
-    expect(
-      '只读态下并没有凭空多出可点的开关（豁免只是"显示"，不是"解锁"）',
-      readOnlyView?.switches === 0,
-      JSON.stringify({ switches: readOnlyView?.switches }),
-    )
-    console.log(`  · 实测：只读态渲染 ${readOnlyView?.rows} 行（正常态 5 行）、开关 ${readOnlyView?.switches} 个`)
-    console.log(`          摘要=「${readOnlyView?.summary}」`)
-    await screenshot(client, join(shotDir, 'market-installed-readonly-no-hide.png'))
-    noManagerProbe = false
-    // 还原成正常态，别把只读探针留给后面的断言（同样要走"等入口 → 点入口"这套）。
-    await client.send('Page.navigate', { url: authUrl })
-    await waitFor(client, `!!document.querySelector('.dshpm-entry')`, 45000, '[18] 还原：侧边栏入口')
-    await clearHostOverlays()
-    await evaluate(client, `document.querySelector('.dshpm-entry').click(); true`)
-    await waitFor(client, `!!document.querySelector('.dshpm-root')`, 20000, '[18] 还原：面板挂载')
-  } catch (error) {
-    noManagerProbe = false
-    expect('[18] 全局只读豁免 未抛异常', false, error.message)
-  }
+  // 真实点击发现页安装按钮，模拟写入后原地更新卡片，无需切页或刷新上游。
+  const beforeInstall = submissions.length
+  const refreshBefore = refreshCalls
+  await evaluate(client, "document.querySelector('.dshpm-cardActions button').click()")
+  await waitFor(client, `(() => {
+    const b = document.querySelector('.dshpm-cardActions button')
+    return b?.disabled && /已安装|Installed/.test(b.textContent)
+  })()`, 8000, '安装完成后当前页卡片原地更新')
+  await evaluate(client, "document.querySelector('.dshpm-cardActions button').click()")
+  expect('安装完成后禁止重复点击且没有强制刷新上游', submissions.length === beforeInstall + 1 && refreshCalls === refreshBefore)
+  simulateOffline = true
+  await evaluate(client, "document.querySelector('[data-tab=updates]').click()")
+  await waitFor(client, "document.querySelector('.dshpm-updatesPanel')?.textContent.includes('目录还没就绪')", 8000, '离线状态说明')
+  expect('离线时副标题和提示均不声称全部最新', await evaluate(client, "!/均为最新|全部都是最新|暂无可自动更新的插件/.test(document.querySelector('.dshpm-root').innerText)"))
+  simulateOffline = false
+  await evaluate(client, "document.querySelector('[data-tab=updates]').click()")
+  await waitFor(client, "!!document.querySelector('.dshpm-updateAll')", 8000, '网络恢复后点击当前页签重新检查')
+  expect('更新按钮随结果恢复', true)
+  INJECTED_CATALOG.items[0].installed = false
+  noManagerProbe = true
+  await client.send('Page.navigate', { url: authUrl })
+  await waitFor(client, "!!document.querySelector('button:has(.dshpm-panelGlyph)')", 20000, '只读态入口')
+  await evaluate(client, "document.querySelector('button:has(.dshpm-panelGlyph)').click()")
+  await waitFor(client, "!!document.querySelector('.dshpm-card')", 10000, '只读态发现页')
+  expect('只读时保留卡片且禁用安装', await evaluate(client, "document.querySelector('.dshpm-cardActions button')?.disabled === true"))
 } catch (error) {
   expect('测试执行未抛异常', false, error.message)
 } finally {

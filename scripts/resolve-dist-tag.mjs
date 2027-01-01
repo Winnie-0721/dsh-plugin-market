@@ -10,6 +10,7 @@
  * 纯函数导出供单测；作为脚本运行时向 stdout 打印所选 tag，供 workflow 捕获。
  */
 
+import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 export const ALLOWED_DIST_TAGS = new Set(['latest', 'beta', 'dev', 'next'])
@@ -27,7 +28,8 @@ export function resolveDistTag(refName, override = '') {
   return 'dev'
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Junction 下 argv 保留入口路径，import.meta.url 通常已经解析到实际目录。
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const ref = process.env.GITHUB_REF_NAME ?? process.argv[2] ?? ''
   const override = process.env.INPUT_DIST_TAG ?? process.argv[3] ?? ''
   process.stdout.write(resolveDistTag(ref, override) + '\n')

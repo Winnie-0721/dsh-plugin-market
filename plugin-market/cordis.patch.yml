@@ -1,17 +1,14 @@
 # deepseek-harness-market — bundle patch layer.
 #
-# 这是本包的 `dsh.bundle.patch` 层。装进 profile（`dsh plugin --profile <name> add <path>`）
-# 后，Loader 会把下面这一行 insert 进该 profile 的根条目列表，市场才会被装载。
-#
-# `inject` 必须写：它让 Cordis 等到 webServer 服务就绪后再激活本插件。
-# 少了它，apply() 可能在 webServer 存在之前跑，/plugin-market 路由注册不上，
-# 客户端面板会拿到 404。
-#
-# pluginManager 不写在这里：它对市场是可选能力（缺少时市场降级为只读浏览），
-# 由 lib/index.js 用 ctx.get('pluginManager') 在运行时判断，避免在没有插件管理器的
-# 组合里让整行永远停在 pending。
+# 第一行：市场宿主后端（目录、安装/更新路由、后台任务），注入 webServer 后提供 /plugin-market 接口。
+# 第二行：独立的「插件市场ui界面」客户端组件（裸包名 dsh-market-ui，经主包 file: 依赖链接到 ui-market/）。
+# 拆开的目的：界面行可单独启停而不影响后端；详情页「包含的组件」显示各自的标题、描述与行 ID/包名。
+# 注意行 id 与包名不要写成同一个字符串（界面会分别列出 rowId 与 moduleName，相同就会重复显示）。
 - insert:
-    - id: plugin-market
+    - id: plugin-market-backend
       name: deepseek-harness-market
       inject:
         - webServer
+
+    - id: plugin-market-ui
+      name: 'dsh-market-ui'

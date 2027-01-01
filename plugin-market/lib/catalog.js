@@ -407,8 +407,10 @@ export function normalizeCatalog(raw, options = {}) {
 }
 
 function compareText(a, b) {
-  const left = text(a).toLowerCase()
-  const right = text(b).toLowerCase()
+  return compareLower(text(a).toLowerCase(), text(b).toLowerCase())
+}
+
+function compareLower(left, right) {
   if (left === right) return 0
   return left < right ? -1 : 1
 }
@@ -448,24 +450,45 @@ function foldText(value) {
   return value.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase()
 }
 
+const FIELD_SEPARATOR = '\u0000'
+const URL_QUERY_HINT = /[/.]/
 const searchFieldsCache = new WeakMap()
+/**
+ * 跨对象拷贝的折叠缓存：joinInstalled 每次请求都用 {...item} 生成新对象，单用 WeakMap 会导致每次搜索都对
+ * 全目录 ~3 万个字段重算 NFKD（真实快照实测一次冷折叠约 50ms CPU，卡住宿主事件循环）。目录条目的 url 唯一且
+ * 在拷贝间不变，用它做二级索引并在命中时核对原始字段字符串，完全一致时直接复用折叠结果（只花字符串比较的时间）。
+ * 容量封顶 16384，满时整体清空，避免长驻内存无限增长。
+ */
+const SEARCH_ENTRY_CACHE_CAP = 16384
+const searchEntryCache = new Map()
 
 function searchFieldsOf(item) {
   const cached = searchFieldsCache.get(item)
   if (cached !== undefined) return cached
-  const fields = [
-    item.id,
-    item.name,
-    item.owner,
-    item.npm,
-    item.description?.zh,
-    item.description?.en,
-    Array.isArray(item.capabilities) ? item.capabilities.join(' ') : ''
-  ]
+  const idRaw = typeof item.id === 'string' ? item.id : ''
+  const nameRaw = typeof item.name === 'string' ? item.name : ''
+  const ownerRaw = typeof item.owner === 'string' ? item.owner : ''
+  const npmRaw = typeof item.npm === 'string' ? item.npm : ''
+  const urlRaw = typeof item.url === 'string' ? item.url : ''
+  const descZh = item.description && typeof item.description === 'object' ? (item.description.zh || '') : (item.description || '')
+  const descEn = item.description && typeof item.description === 'object' ? (item.description.en || '') : ''
+  const urlKey = urlRaw !== '' ? urlRaw : ''
+  if (urlKey !== '') {
+    const hit = searchEntryCache.get(urlKey)
+    if (hit !== undefined && hit.raw0 === idRaw && hit.raw1 === nameRaw && hit.raw2 === ownerRaw && hit.raw3 === npmRaw && hit.raw4 === descZh && hit.raw5 === descEn) {
+      searchFieldsCache.set(item, hit)
+      return hit
+    }
+  }
+  const fields = [idRaw, nameRaw, ownerRaw, npmRaw, descZh, descEn, Array.isArray(item.capabilities) ? item.capabilities.join(' ') : '']
     .map(foldText)
     .filter((value) => value !== '')
-  const entry = { fields, url: foldText(item.url) }
+  const entry = { fields, hay: fields.join(FIELD_SEPARATOR), url: foldText(urlRaw), raw0: idRaw, raw1: nameRaw, raw2: ownerRaw, raw3: npmRaw, raw4: descZh, raw5: descEn }
   searchFieldsCache.set(item, entry)
+  if (urlKey !== '') {
+    if (searchEntryCache.size >= SEARCH_ENTRY_CACHE_CAP) searchEntryCache.clear()
+    searchEntryCache.set(urlKey, entry)
+  }
   return entry
 }
 
@@ -570,7 +593,7 @@ function expandQueryToken(token) {
   if (broad !== null) {
     for (const word of broad) add(word)
   }
-  return { literal: token, synonyms }
+  return { literal: token, synonyms, isUrlQuery: URL_QUERY_HINT.test(token), hasSeparator: token.includes(FIELD_SEPARATOR) }
 }
 
 /**
@@ -579,16 +602,20 @@ function expandQueryToken(token) {
  * 不允许跨字段拼凑；url 仍只对「地址形状」的字面查询词开放，同义词不参与 url 匹配。
  */
 function matchTokensResult(item, expandedTokens) {
-  const { fields, url } = searchFieldsOf(item)
+  const { fields, hay, url } = searchFieldsOf(item)
   if (fields.length === 0 && url === '') return null
   let allLiteral = true
   for (let i = 0; i < expandedTokens.length; i += 1) {
-    const { literal, synonyms } = expandedTokens[i]
+    const { literal, synonyms, isUrlQuery, hasSeparator } = expandedTokens[i]
     let literalHit = false
-    for (let j = 0; j < fields.length; j += 1) {
-      if (fields[j].includes(literal)) { literalHit = true; break }
+    if (hasSeparator) {
+      for (let j = 0; j < fields.length; j += 1) {
+        if (fields[j].includes(literal)) { literalHit = true; break }
+      }
+    } else if (hay.includes(literal)) {
+      literalHit = true
     }
-    if (!literalHit && url !== '' && /[/.]/.test(literal) && url.includes(literal)) literalHit = true
+    if (!literalHit && url !== '' && isUrlQuery && url.includes(literal)) literalHit = true
     if (literalHit) continue
     allLiteral = false
     let synonymHit = false
@@ -670,12 +697,19 @@ function dateDesc(a, b) {
 /** 契约 §2.2 的四种排序；未知值直接抛错，因为调用方应该先校验过（避免悄悄回默认）。 */
 export function sortPlugins(plugins, sort = 'top') {
   const list = Array.isArray(plugins) ? plugins.slice() : []
+  // 仅 name 排序每次都大量比较 name/owner：预计算一次小写键避免 O(n log n) 次 toLowerCase；
+  // top/new/downloads 优先比较数值/日期，大多数元素用不到名称键，直接走原比较器避免包装开销。
+  if (sort === 'name') {
+    const decorated = list.map((item) => ({ item, name: text(item.name).toLowerCase(), owner: text(item.owner).toLowerCase(), id: text(item.id).toLowerCase() }))
+    decorated.sort((a, b) => compareLower(a.name, b.name) || compareLower(a.owner, b.owner) || compareLower(a.id, b.id))
+    for (let i = 0; i < decorated.length; i += 1) list[i] = decorated[i].item
+    return list
+  }
   const byName = (a, b) => compareText(a.name, b.name)
   const comparators = {
     top: (a, b) => numberDesc(a.stars, b.stars) || numberDesc(a.downloads, b.downloads) || byName(a, b),
     new: (a, b) => dateDesc(a.added, b.added) || numberDesc(a.stars, b.stars) || byName(a, b),
-    downloads: (a, b) => numberDesc(a.downloads, b.downloads) || numberDesc(a.stars, b.stars) || byName(a, b),
-    name: (a, b) => byName(a, b) || compareText(a.owner, b.owner)
+    downloads: (a, b) => numberDesc(a.downloads, b.downloads) || numberDesc(a.stars, b.stars) || byName(a, b)
   }
   // `comparators[sort]` 是**原型链**查找：`sort='constructor'` / `'toString'` 会命中原型上的
   // 函数，于是 `=== undefined` 这道守卫被绕过，Array.sort 收到一个返回字符串的假比较器
@@ -962,6 +996,37 @@ function matchBundle(index, bundle) {
  */
 let indexMemoKey = null
 let indexMemoValue = null
+// 仅记住影响安装标记的字段，宿主既可能每次返回新数组，也可能原地修改旧对象。
+function bundleState(bundle) {
+  return {
+    name: optionalText(bundle?.name),
+    version: optionalText(bundle?.version),
+    enabled: bundle?.enabled === true,
+    update: optionalText(bundle?.update)
+  }
+}
+
+function sameBundleState(a, b) {
+  return a.name === b.name && a.version === b.version && a.enabled === b.enabled && a.update === b.update
+}
+
+export function pinnedGitSpec(value) {
+  const spec = optionalText(value)
+  if (!spec || !/^[^#]+#(?:path:[^&#]+&[a-f\d]{40}|[a-f\d]{40}(?:&path:[^&#]+)?)$/i.test(spec)) return null
+  return spec
+}
+
+// DSH 只在允许更新时提供 update。不能从目录里的版本或 npm 字段推断宿主能力。
+function updateInfo(bundle, item) {
+  const git = bundle?.update === 'git'
+  const gitSpec = git ? pinnedGitSpec(item?.url) : null
+  const newer = isUpdateAvailable(bundle?.version, item?.version)
+  const registry = bundle?.update === 'registry' && !!item?.npm && normalizedKey(item.npm) === normalizedKey(bundle.name)
+  const updateBlocked = newer && git && !gitSpec ? 'git-commit'
+    : newer && (!(registry || git) || !item?.spec) ? 'unsupported' : null
+  return { updateAvailable: newer && !updateBlocked, updateBlocked, gitSpec }
+}
+
 let joinedMemoKey = null
 let joinedMemoValue = null
 
@@ -979,14 +1044,14 @@ function matchIndexFor(plugins) {
  */
 export function joinInstalled(plugins, bundles) {
   const list = Array.isArray(plugins) ? plugins : []
-  // OPT-1：相同 (plugins, bundles) 引用直接复用了上一次的 joined 数组，
-  // 保证条目对象身份稳定，WeakMap 预折叠字段才能跨请求命中。
-  if (joinedMemoKey !== null && joinedMemoKey.plugins === list && joinedMemoKey.bundles === bundles && joinedMemoValue !== null) {
+  const states = Array.isArray(bundles) ? Array.from(bundles, bundleState) : []
+  if (joinedMemoKey?.plugins === list && joinedMemoKey.states.length === states.length &&
+      states.every((state, i) => sameBundleState(state, joinedMemoKey.states[i]))) {
     return joinedMemoValue
   }
   const index = matchIndexFor(list)
   const matched = new Map()
-  for (const bundle of Array.isArray(bundles) ? bundles : []) {
+  for (const bundle of states) {
     // 一个 bundle 可能对应同一仓库的多个条目（多子插件仓库）：全部标为已安装。
     for (const item of matchBundle(index, bundle)) {
       if (!matched.has(item)) matched.set(item, bundle)
@@ -1003,10 +1068,11 @@ export function joinInstalled(plugins, bundles) {
       installed: true,
       installedVersion,
       enabled: bundle.enabled === true,
-      updateAvailable: isUpdateAvailable(installedVersion, item.version)
+      installedName: bundle.name,
+      ...updateInfo(bundle, item)
     }
   })
-  joinedMemoKey = { plugins: list, bundles }
+  joinedMemoKey = { plugins: list, states }
   joinedMemoValue = joined
   return joined
 }
@@ -1035,25 +1101,20 @@ export function joinBundles(bundles, plugins) {
   return list.map((bundle) => {
     const hits = matchBundle(index, bundle)
     let latest = null
-    let updateSpec = null
+    let target = null
     for (const item of hits) {
       if (item.version === null || item.version === undefined) continue
       // 严格大于才换：并列时保留先出现的，结果对输入顺序不敏感（与 latest 同一条）。
       if (latest === null || compareVersions(item.version, latest) === 1) {
         latest = item.version
-        updateSpec = optionalText(item.spec)
+        target = item
       }
     }
     return {
       ...bundle,
       latest,
-      // N6：官方 bundle.update 决定这个包能否被 updateBundle 替换。
-      // 没有 update 字段（local/link/不可管理包）就不该亮「更新到 x.y.z」；
-      // 旧宿主没提供该字段时退回原来的版本比较，避免界面回归。
-      updateAvailable: bundle?.update === undefined
-        ? isUpdateAvailable(bundle?.version, latest)
-        : (bundle.update === 'registry' || bundle.update === 'git') && isUpdateAvailable(bundle?.version, latest),
-      updateSpec
+      ...updateInfo(bundle, target),
+      updateSpec: optionalText(target?.spec)
     }
   })
 }

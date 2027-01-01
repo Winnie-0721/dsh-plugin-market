@@ -1,17 +1,12 @@
 /**
- * deepseek-harness-market — 客户端半（浏览器 bundle）
+ * dsh-market-ui — 「插件市场ui界面」独立客户端组件（浏览器 bundle）
  *
- * 为什么是这个形状：宿主把本文件当脚本直接从 /plugins/??deepseek-harness-market/client.js&rev=… 加载，
- * 只给一个 window.__ModuleLoader__ 装载器和平台种子模块 react。没有相对的模块解析、没有第三方组件库，
+ * 为什么是这个形状：宿主按子包名 dsh-market-ui 加载本 bundle，只给 window.__ModuleLoader__ 和平台种子模块 react。
+ * 数据与安装/更新接口全部由主包宿主后端 /plugin-market 路由提供；UI 行禁用或卸载时只隐藏界面。
  * 所以组件、请求封装、i18n 与样式全部放在这个 factory 闭包里，不引任何其它模块。
  */
 // OPT-5：样式表文本提到模块顶层，供官方 meta.stylesheets 托管（renderer 负责挂载与回收）。
 var STYLES = `
-
-
-
-
-
 
 /*
  * 侧栏图标格（v1.4.8：角标位置修正）
@@ -244,7 +239,7 @@ var STYLES = `
 .dshpm-emptyBody { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; max-width:52em; }
 .dshpm-loading { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
 .dshpm-skeletonGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:12px; }
-.dshpm-skeleton { height:104px; border-radius:var(--dsw-radius-lg,16px); background:linear-gradient(90deg,var(--dsw-alias-bg-skeleton,#0000000a),var(--dsw-alias-interactive-bg-hover,#2631480f),var(--dsw-alias-bg-skeleton,#0000000a)); background-size:200% 100%; animation:dshpm-shimmer .18s linear infinite; }
+.dshpm-skeleton { height:104px; border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-skeleton,#0000000a); animation:dshpm-pulse 1.4s ease-in-out infinite; }
 /* 列表底栏：**摘要与翻页器凑成一组、整体靠右**。
    用户要求（两次，方向一致）：
      · 第一次：「摘要要放在上下页那个位置，上下页放右边」；
@@ -275,7 +270,6 @@ var STYLES = `
    flex:1 0 auto —— 覆盖上面「.dshpm-root > *」那条的 0 0 auto：内容短时页面撑满可视区（几页等高），
    内容长时按内容高度、由面板根自己滚动。收缩权仍是 0，所以任何区块都不会被压扁（§12.12）。 */
 .dshpm-root > .dshpm-page { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; flex:1 0 auto; width:100%; }
-.dshpm-row { display:flex; flex-direction:column; gap:8px; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
 
 
 
@@ -337,7 +331,7 @@ var STYLES = `
 .dshpm-updateResult[data-ok="false"] { color:var(--dsw-alias-state-error-primary,#ec1313); }
 .dshpm-updateRow[data-busy="true"] { border-color:var(--dsw-alias-brand-primary,#4176e6); }
 .dshpm-updateRow[data-done="true"] { border-color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-updateRow--ghost { height:62px; border-style:dashed; background:linear-gradient(90deg,var(--dsw-alias-bg-skeleton,#0000000a),var(--dsw-alias-interactive-bg-hover,#2631480f),var(--dsw-alias-bg-skeleton,#0000000a)); background-size:200% 100%; animation:dshpm-shimmer .18s linear infinite; }
+.dshpm-updateRow--ghost { height:62px; border-style:dashed; background:var(--dsw-alias-bg-skeleton,#0000000a); }
 
 
 
@@ -351,22 +345,20 @@ var STYLES = `
 
 
 
-.dshpm-btn { transition:background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .18s ease, transform .12s ease; }
+.dshpm-btn { transition:background-color .16s ease, border-color .16s ease, color .16s ease, transform .12s ease; }
 .dshpm-btn:hover:not(:disabled) { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); }
 .dshpm-btn:active:not(:disabled) { transform:scale(.975); }
 .dshpm-btn--primary:hover:not(:disabled) { box-shadow:none; }
 
-.dshpm-card { transition:transform .18s cubic-bezier(.4,0,.2,1), box-shadow .2s ease, border-color .18s ease; animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
+.dshpm-card { transition:transform .18s cubic-bezier(.4,0,.2,1), border-color .18s ease; animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; contain:layout style; }
 .dshpm-card:hover { transform:translateY(-2px); box-shadow:var(--dsw-shadow-lv2,0 4px 12px 0 #00000005, 0 2px 8px 0 #0000000a); border-color:var(--dsw-alias-border-l2,#0000001a); }
-.dshpm-row { transition:border-color .18s ease, box-shadow .2s ease; animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-row:hover { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); }
-.dshpm-updateRow { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; transition:border-color .18s ease, transform .16s ease, box-shadow .2s ease; }
+.dshpm-updateRow { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; transition:border-color .18s ease, transform .16s ease; }
 /* ghost（加载占位）必须用**更高特异性**压过上面那条 .dshpm-updateRow 的入场动画：
    两条规则都是单类选择器（特异性 0,1,0）时，靠后的赢——下面那条 .dshpm-updateRow
-   会把 ghost 的 dshpm-shimmer 无限扫光覆盖成 dshpm-rise 一次性 0.26s 淡入，
+   会把 ghost 的 dshpm-pulse 无限脉冲覆盖成 dshpm-rise 一次性 0.18s 淡入，
    于是两行骨架屏同时淡入一次就不动了，不再表示「正在加载」。
    用双类选择器（0,2,0）把这条钉死，不依赖规则先后顺序。 */
-.dshpm-updateRow.dshpm-updateRow--ghost { animation:dshpm-shimmer .18s linear infinite; }
+.dshpm-updateRow.dshpm-updateRow--ghost { animation:dshpm-pulse 1.4s ease-in-out infinite; }
 .dshpm-updateRow:hover { transform:translateX(2px); }
 .dshpm-chip { transition:background-color .16s ease, color .16s ease, border-color .16s ease, transform .16s ease; }
 .dshpm-chip:hover { transform:translateY(-1px); }
@@ -394,33 +386,31 @@ var STYLES = `
 .dshpm-banner { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
 .dshpm-detail { animation:dshpm-expand .18s cubic-bezier(.4,0,.2,1) backwards; }
 .dshpm-empty { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-grid, .dshpm-drawerList { animation:dshpm-fade .18s ease backwards; }
+.dshpm-drawerList { animation:dshpm-fade .18s ease backwards; }
 .dshpm-badge { transition:color .18s ease, border-color .18s ease; }
 
-.dshpm-search { transition:border-color .18s ease, box-shadow .2s ease; }
+.dshpm-search { transition:border-color .18s ease; }
 .dshpm-search:focus-within { box-shadow:var(--dsw-elevation-stroke,0 0 0 .5px #00000029); }
 .dshpm-select { transition:border-color .18s ease; }
 .dshpm-tag { transition:background-color .16s ease; }
 .dshpm-switch { transition:background-color .2s ease; }
-.dshpm-count[data-pop="true"] { animation:dshpm-pop .18s cubic-bezier(.4,0,.2,1) backwards, dshpm-breathe 2.6s ease-in-out 3; }
 .dshpm-updatesPage { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-skeleton { animation:dshpm-shimmer .18s linear infinite; }
-/* overflow 只为那条倒计时线服务（线贴底、要被圆角裁掉）。定位写在上面的基础规则里：fixed。
-   注意别再给它写 position:relative——后面的规则会盖掉 fixed，气泡就掉回文档流里了。 */
-.dshpm-notice { overflow:hidden; }
-@keyframes dshpm-shimmer { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
+@keyframes dshpm-pulse { 0%, 100% { opacity:1; } 50% { opacity:.5; } }
 @keyframes dshpm-spin { 0% { transform:rotate(0deg); } 100% { transform:rotate(360deg); } }
 @keyframes dshpm-rise { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:none; } }
 @keyframes dshpm-fade { from { opacity:0; } to { opacity:1; } }
 @keyframes dshpm-expand { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
 @keyframes dshpm-pop { 0% { transform:scale(.82); } 60% { transform:scale(1.06); } 100% { transform:scale(1); } }
-@keyframes dshpm-breathe { 0%, 100% { opacity:1; } 50% { opacity:.62; } }
 
 @media (prefers-reduced-motion: reduce) {
   /* 动效是装饰：关掉之后每个元素都必须按最终位置、完全可见地渲染。 */
   .dshpm-root *, .dshpm-root *::before, .dshpm-root *::after,
   /* 弹窗不在 .dshpm-root 里（见 .dshpm-modalLayer 的注释），所以必须单独列出来。 */
-  .dshpm-modalLayer, .dshpm-modalLayer *, .dshpm-modalLayer *::before, .dshpm-modalLayer *::after { animation:none !important; transition:none !important; }
+  .dshpm-modalLayer, .dshpm-modalLayer *, .dshpm-modalLayer *::before, .dshpm-modalLayer *::after,
+  /* 回顶按钮挂在 .dshpm-root 外面，也必须覆盖到（否则减弱动效用户反而能看到回顶按钮弹动）。 */
+  .dshpm-top, .dshpm-top *, .dshpm-top *::before, .dshpm-top *::after { animation:none !important; transition:none !important; }
+  /* 加载信号不能停：spinner 在减弱动效下改为原地明暗脉冲（不旋转、不位移），用户仍能分辨「正在加载」。 */
+  .dshpm-root .dshpm-spinner, .dshpm-modalLayer .dshpm-spinner { animation:dshpm-pulse 1.5s ease-in-out infinite !important; }
 }
 
 /* ── 回到顶部（右下角悬浮）────────────────────────────────────────────────
@@ -432,9 +422,10 @@ var STYLES = `
    3) 基础样式不写 opacity/visibility 的隐藏，reduced-motion 下也必须可见可点。
    另外列表底栏留了 padding-right（见 .dshpm-listFooter），避免它压住右下角的
    「下一页」——那条由 e2e 的真实命中测试钉着，不是靠这句注释保证。 */
-.dshpm-top { position:fixed; right:18px; bottom:18px; z-index:55; display:flex; }
-.dshpm-topBtn { width:38px; height:38px; padding:0; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:999px; background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-secondary,#61666b); box-shadow:var(--dsw-elevation-soft,0 0 0 .5px #00000029, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008); cursor:pointer; transition:background .16s ease, color .16s ease; }
+.dshpm-top { position:fixed; right:18px; bottom:18px; z-index:55; display:flex; animation:dshpm-rise .18s ease-out backwards; }
+.dshpm-topBtn { width:38px; height:38px; padding:0; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:999px; background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-label-secondary,#61666b); box-shadow:var(--dsw-elevation-soft,0 0 0 .5px #00000029, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008); cursor:pointer; transition:background-color .16s ease, color .16s ease, transform .12s ease; }
 .dshpm-topBtn:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); color:var(--dsw-alias-label-primary,#0f1115); }
+.dshpm-topBtn:active { transform:scale(.95); }
 .dshpm-topBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
 
 
@@ -463,14 +454,6 @@ var STYLES = `
   background:var(--dsw-alias-bg-layer-2,#fff); }
 
 .dshpm-spinner { animation:dshpm-spin .9s linear infinite; }
-@media (prefers-reduced-motion: reduce) {
-  /* 动效是装饰：关掉之后每个元素都必须按最终位置、完全可见地渲染。 */
-  .dshpm-root *, .dshpm-root *::before, .dshpm-root *::after,
-  /* 弹窗**不在** .dshpm-root 里（见 .dshpm-modalLayer 的注释），所以必须单独列出来——
-     漏掉它就会变成「关掉动效后弹窗还带着入场动画」，而 e2e 正好在 reduce 下量动画名。 */
-  .dshpm-modalLayer, .dshpm-modalLayer *, .dshpm-modalLayer *::before, .dshpm-modalLayer *::after,
-
-}
 .dshpm-root--embedded { height:auto; min-height:0; overflow:visible; padding:0; background:transparent; }
 
 .dshpm-embeddedMeta { font-size:.86em; color:var(--dsw-alias-label-tertiary); }
@@ -490,7 +473,7 @@ var STYLES = `
 `;
 
 window.__ModuleLoader__.load({
-  id: "deepseek-harness-market",
+  id: "dsh-market-ui",
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;
@@ -509,10 +492,12 @@ window.__ModuleLoader__.load({
     /** 官方圆角气泡提示；没有它就没有 Tooltip 组件。 */
     var OfficialTooltip = UI_PRIMITIVES && typeof UI_PRIMITIVES.Tooltip === "function" ? UI_PRIMITIVES.Tooltip : null;
 
+    var MODULE_ID = "dsh-market-ui";
     var PANEL_KEY = "plugin-market";
-    var ENTRY_ID = "plugin-market";
     var API_PREFIX = "/plugin-market";
     var SELF_NAME = "deepseek-harness-market";
+    var ROW_ID = "plugin-market-ui";
+    var ROW_CONFIG_KEY = SELF_NAME + "#" + ROW_ID;
     var STYLE_ID = "deepseek-harness-market-style";
     var SEARCH_DEBOUNCE_MS = 300;
     /** 成功/信息类提示的存活时间：与 .dshpm-noticeTimer 的动画时长必须一致。 */
@@ -606,7 +591,7 @@ window.__ModuleLoader__.load({
         "notice.installQueued": "{name} 已经在安装队列里，装好会自动告诉你。",
         "notice.installAlreadyDone": "{name} 刚刚已经装好了，不用重复安装。",
         "notice.installNotQueued": "{name} 没有排进安装队列，请重试。",
-        "notice.installJobGone": "{name} 的安装作业追丢了（宿主可能重载过），装没装上不确定。去「已安装」页看一眼，没有的话再装一次。",
+        "notice.installJobGone": "{name} 的操作结果暂时无法确认，请在「插件 → 我的」核对版本。",
         "notice.installJobGoneButInstalled": "{name} 已经装好了（我们没追到作业，但它在已安装列表里）。",
         "jobs.active": "正在装 {count} 个：{names}",
         "jobs.running": "安装中",
@@ -827,10 +812,17 @@ window.__ModuleLoader__.load({
         "action.updateSelf": "更新到 {version}",
         "action.updatingSelf": "正在更新…",
         "self.available": "发现新版本 v{version}",
+        "action.updateAllCount": "一键更新（{count}）",
+        "updates.checking": "正在检查更新…",
+        "updates.cached": "当前显示缓存结果，请刷新目录确认最新版本。",
+        "updates.unknown": "有 {count} 个插件暂时无法确认版本。",
+        "updates.blocked": "有 {count} 个插件需要手动更新。",
+        "updates.gitBlocked": "Git 更新需要同一仓库的完整提交地址。",
+        "notice.batchOther": "取消 {cancelled}、跳过 {skipped}、待核实 {unknown}。",
         "updates.title": "插件更新",
         "updates.entryBadge": "{count} 个插件可更新",
         "updates.subtitle": "{count} 个插件有新版本",
-        "updates.subtitleEmpty": "所有插件均为最新版本",
+        "updates.subtitleEmpty": "暂无可自动更新的插件",
         "updates.batchProgress": "一键更新中 {done}/{total}…",
         "updates.loading": "正在读取已安装列表…",
         "updates.failed.title": "拿不到可更新列表",
@@ -854,7 +846,7 @@ window.__ModuleLoader__.load({
         "notice.installBroken": "{name} 装上了，但宿主报告它装载失败。展开它看服务端说明，或先停用再排查。",
         "notice.installDisabled": "{name} 装上了，但处于停用状态；在「已安装」页把它启用。",
         "notice.installUnknown": "已安装 {name}，但这次没能回读装载状态，无法确认它是否已经在跑。",
-        "notice.updatesNone": "全部都是最新版本。",
+        "notice.updatesNone": "暂无可自动更新的插件。",
         "notice.selfCurrent": "插件市场已是最新（v{version}）。",
         "notice.selfUpdated": "插件市场已更新到 v{version}；重启 DSH 后新代码才生效。",
         "notice.restartQueued": "DSH 正在重启；宿主回来后页面会自动恢复。",
@@ -972,7 +964,7 @@ window.__ModuleLoader__.load({
         "notice.installQueued": "{name} is already in the install queue; you will be told when it finishes.",
         "notice.installAlreadyDone": "{name} was just installed; no need to install it again.",
         "notice.installNotQueued": "{name} did not get queued; please retry.",
-        "notice.installJobGone": "Lost track of the install job for {name} (the host may have reloaded), so whether it installed is unknown. Check the Installed tab; reinstall if it is not there.",
+        "notice.installJobGone": "Could not verify the result for {name}. Check the version under Plugins → My plugins.",
         "notice.installJobGoneButInstalled": "{name} is installed (we lost the job, but it is in the installed list).",
         "jobs.active": "Installing {count}: {names}",
         "jobs.running": "installing",
@@ -1179,10 +1171,17 @@ window.__ModuleLoader__.load({
         "action.updateSelf": "Update to {version}",
         "action.updatingSelf": "Updating…",
         "self.available": "New version v{version} available",
+        "action.updateAllCount": "Update all ({count})",
+        "updates.checking": "Checking for updates…",
+        "updates.cached": "Showing cached results. Refresh the catalog to check for newer versions.",
+        "updates.unknown": "Could not verify versions for {count} plugins.",
+        "updates.blocked": "{count} plugins need manual updates.",
+        "updates.gitBlocked": "Git updates require a full commit from the same repository.",
+        "notice.batchOther": "Cancelled {cancelled}, skipped {skipped}, unverified {unknown}.",
         "updates.title": "Plugin updates",
         "updates.entryBadge": "{count} plugins can update",
         "updates.subtitle": "{count} available update(s)",
-        "updates.subtitleEmpty": "All plugins are up to date",
+        "updates.subtitleEmpty": "No automatic updates available",
         "updates.batchProgress": "Updating {done}/{total}…",
         "updates.loading": "Reading installed plugins…",
         "updates.failed.title": "The update list is unavailable",
@@ -1203,7 +1202,7 @@ window.__ModuleLoader__.load({
         "notice.installBroken": "{name} was installed, but the host reports it failed to load. Expand it for the server detail, or disable it and investigate first.",
         "notice.installDisabled": "{name} was installed but is disabled; enable it on the “Installed” tab.",
         "notice.installUnknown": "Installed {name}, but the load state could not be read back, so it is unconfirmed whether it is running.",
-        "notice.updatesNone": "All plugins are up to date.",
+        "notice.updatesNone": "No automatic updates available.",
         "notice.selfCurrent": "The plugin market is up to date (v{version}).",
         "notice.selfUpdated": "The plugin market was updated to v{version}; the new code applies after DSH restarts.",
         "notice.restartQueued": "DSH is restarting; the page recovers on its own once the host is back.",
@@ -2999,17 +2998,17 @@ function errorCopy(error) {
       var canInstall = item.installable !== false && !!item.spec;
       var installed = !!item.installed;
       var updateAvailable = !!item.updateAvailable;
-      var installDisabled = readOnly || busy || !canInstall;
+      var installDisabled = readOnly || busy || !canInstall || (installed && !updateAvailable);
       var installLabel = busy && props.busyKind === "update"
         ? t("action.updating")
         : busy ? t("action.installing")
           : updateAvailable ? t("action.update", { version: item.version || "" })
             : installed ? t("action.installed") : t("action.install");
-      var installTitle = !canInstall ? t("list.notInstallable") : readOnly ? t("readonly.body") : "";
+      var installTitle = item.updateBlocked === "git-commit" ? t("updates.gitBlocked") : !canInstall ? t("list.notInstallable") : readOnly ? t("readonly.body") : "";
       return el("article", {
         className: "dshpm-card",
         // 错峰入场：整页卡片依次浮起，但延迟封顶，翻到第 24 张也不会等。
-        style: { animationDelay: Math.min(props.index || 0, 12) * 22 + "ms" }
+        style: { animationDelay: Math.min(props.index || 0, 8) * 22 + "ms" }
       },
         el("div", { className: "dshpm-cardHead" },
           el("h3", { className: "dshpm-cardName" }, item.name || item.id),
@@ -3716,6 +3715,32 @@ function errorCopy(error) {
     //「重新检查」（原页脚那颗独立按钮合并进来了）。右边管市场本体（插件市场更新）。
     // 两颗按钮样式统一（primary）；忙碌态与回执气泡沿用原来那套。
     // 逐个点仍然保留：一次只改一个依赖、失败不连坐，想稳就一条条来。
+    // 只根据这次 /installed 返回的目录状态判断检查结论。
+    function installedCountOf(payload) {
+      if (payload && typeof payload.installedCount === "number") return payload.installedCount;
+      return ((payload && payload.bundles) || []).filter(function (b) {
+        return b.installed !== false && !b.official && (!b.availability || b.availability === "profile");
+      }).length;
+    }
+
+    function updateCheck(payload) {
+      var catalog = payload && payload.catalog;
+      var bundles = payload && payload.bundles || [];
+      if (payload && payload.manager && payload.manager.available === false) {
+        return { unavailable: true, text: t("err.manager-unavailable.title") };
+      }
+      if (catalog && !catalog.available) return { unavailable: true, text: t("updates.noCatalog.title") };
+      var messages = [];
+      if (catalog && catalog.stale) messages.push(t("updates.cached"));
+      var unknown = catalog ? catalog.unknown : bundles.filter(function (b) { return b.update && (!b.latest || !b.version); }).length;
+      if (unknown) messages.push(t("updates.unknown", { count: unknown }));
+      var blocked = bundles.filter(function (b) { return b.updateBlocked; });
+      if (blocked.length) messages.push(t("updates.blocked", { count: blocked.length }) + " " +
+        blocked.slice(0, 4).map(function (b) { return b.name; }).join(", ") + (blocked.length > 4 ? "…" : ""));
+      if (blocked.some(function (b) { return b.updateBlocked === "git-commit"; })) messages.push(t("updates.gitBlocked"));
+      return { text: messages.join(" "), stale: !!(catalog && catalog.stale) };
+    }
+
     function UpdatesPane(props) {
       var state = props.state || {};
       var bundles = props.bundles || [];
@@ -3723,26 +3748,16 @@ function errorCopy(error) {
       var updateBundle = props.onUpdate;
       var batch = props.batch || null;
       var batchRunning = !!(batch && batch.running);
-      // 状态机（用户第四轮改正）：**「有更新」这个事实已经在手时，按钮就该是「一键更新（N）」**，
-      // 不该先逼用户点一下「检查更新」。那一页打开时列表与页签角标早就把 N 个可更新插件摆出来了，
-      // 按钮却还写「检查更新」——让用户去「检查」一件刚刚已经确认的事（用户原话：
-      // 「有更新时检查更新状态机应该为一键更新」）。
-      // 所以主动作由**数据**决定，`checked` 只用来区分「没有更新时」显示「检查更新」还是
-      // 「重新检查」——那个区分是有意义的（没检查过就不许谎称「已检查」），继续保留。
+      var check = updateCheck(state.data);
       var self = props.self || {};
       var selfInstalling = self.phase === "installing";
       var selfChecking = self.phase === "checking";
-      var hasCatalog = props.catalogUpdated !== null && props.catalogUpdated !== undefined;
-      var subtitle = batchRunning
-        ? t("updates.batchProgress", { done: batch.done, total: batch.total })
-        : (props.count || 0) > 0
-          ? t("updates.subtitle", { installed: props.installedCount || 0, count: props.count || 0 })
-          : t("updates.subtitleEmpty", { installed: props.installedCount || 0 });
+      var subtitle = batchRunning ? t("updates.batchProgress", { done: batch.done, total: batch.total })
+        : state.phase === "loading" ? t("updates.checking")
+        : state.phase === "error" ? t("updates.failed.title")
+        : bundles.length ? t("updates.subtitle", { installed: props.installedCount || 0, count: props.count || 0 })
+        : check.text || t("updates.subtitleEmpty", { installed: props.installedCount || 0 });
 
-      // 「有旧数据 + 这次读取失败」的提示。**必须声明在组件作用域**：它被 body() 与
-      // 下面的 return 共用；写在 body() 里会让外层读到 undefined（`undefined !== null`
-      // 成立）→ `staleFailure.message` 抛 TypeError，整个「可更新」页渲染不出来
-      // ——我第一版就犯了这个错，靠真实浏览器 e2e 的 [2c]/[4b] 才抓到。
       var staleFailure = state.phase === "error" && state.data ? errorCopy(state.error) : null;
 
       function body() {
@@ -3778,7 +3793,7 @@ function errorCopy(error) {
         // 顺序很关键：有可更新条目就直接列出来——「有没有新版本」是 /installed 自己带回来的
         // （宿主把目录 join 进去了），不需要目录页的数据也加载完。只有在**列表为空**时才需要
         // 区分「真的都最新」和「目录根本没读到，所以判断不了」。
-        if (bundles.length === 0 && !hasCatalog) {
+        if (bundles.length === 0 && check.unavailable && !props.readOnly) {
           return el(EmptyState, {
             title: t("updates.noCatalog.title"),
             body: t("updates.noCatalog.body"),
@@ -3835,7 +3850,19 @@ function errorCopy(error) {
           el("span", { className: "dshpm-drawerIcon" }, el(IconLayers, { size: 15 })),
           el("div", { className: "dshpm-drawerHeading" },
             el("div", { className: "dshpm-drawerTitle" }, t("updates.title")),
-            el("div", { className: "dshpm-drawerSubtitle" }, subtitle))),
+            el("div", { className: "dshpm-drawerSubtitle" }, subtitle)),
+          bundles.length > 1 || batchRunning
+            ? el("button", {
+                type: "button",
+                className: "dshpm-btn dshpm-btn--primary dshpm-updateAll",
+                disabled: batchRunning || props.readOnly || !!props.busyKey || selfInstalling || state.phase !== "ready",
+                "aria-busy": batchRunning ? "true" : "false",
+                onClick: props.onUpdateAll
+              }, t("action.updateAllCount", { count: batchRunning ? batch.total : bundles.length }))
+            : null),
+        check.text && bundles.length > 0
+          ? el("div", { className: "dshpm-staleNote", role: "status" }, check.text) : null,
+        check.stale ? el("button", { type: "button", className: "dshpm-btn", onClick: props.onRefreshCatalog }, t("action.refresh")) : null,
           // 自动检查到市场本体有新版本时给出轻量横幅与更新按钮（无新版本时不占位）。
           self.available || selfInstalling || self.phase === "done"
             ? el("div", { className: "dshpm-selfBanner", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "10px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.25))", borderRadius: "8px" } },
@@ -3843,7 +3870,7 @@ function errorCopy(error) {
                 el("button", {
                   type: "button",
                   className: "dshpm-btn dshpm-btn--primary",
-                  disabled: !self.available || self.busy,
+                  disabled: !self.available || self.busy || batchRunning,
                   "aria-busy": self.busy ? "true" : "false",
                   onClick: function () { if (self.onApply) self.onApply(); }
                 }, selfInstalling || selfChecking ? el(IconSpinner, { size: 12 }) : null, self.label))
@@ -4028,6 +4055,16 @@ function errorCopy(error) {
       var noticeClosingRef = React.useRef(null);
 
       function dismissNotice() {
+        // 减弱动效下 CSS 过渡已关闭：不要等 200ms 留一块透明内联占位把列表往下顶，立即卸载。
+        if (marketReducedMotion()) {
+          if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+          noticeTimerRef.current = null;
+          noticeClosingRef.current = null;
+          var closingNow = notice;
+          setNotice(function (cur) { return cur === closingNow ? null : cur; });
+          setNoticeClosing(false);
+          return;
+        }
         if (noticeClosing) return;
         setNoticeClosing(true);
         if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
@@ -4560,7 +4597,12 @@ function errorCopy(error) {
           var count = publishUpdateCount(payload && payload.bundles);
           if (announce) {
             announcedRef.current = true;
-            var installedTotal = payload && payload.bundles ? payload.bundles.length : 0;
+            var check = updateCheck(payload);
+            if (check.unavailable || check.stale || (count === 0 && check.text)) {
+              setNotice({ kind: check.unavailable ? "warn" : "info", text: check.text });
+              return;
+            }
+            var installedTotal = installedCountOf(payload);
             setNotice(count > 0
               ? { kind: "info", text: t("notice.updatesFound", { count: count }) }
               : { kind: "success", text: t("notice.updatesNone", { installed: installedTotal }) });
@@ -4581,7 +4623,7 @@ function errorCopy(error) {
         });
       }
 
-      // /status 只回 plugin.version 与 manager.available——两者只在启动时定下来，写操作绝不改变。
+      // 挂载时从 /status 恢复宿主能力、热挂载和待重启记录。
       // 因此只在挂载时读一次，不挂任何 tick：早先挂在 tick 上会让每次「停用/卸载」都白打一个请求，
       // 并把面板推回 loading 相态闪一下。
       React.useEffect(function () {
@@ -4600,6 +4642,7 @@ function errorCopy(error) {
         api.refresh().then(function () {
           if (seq !== autoRefreshSeqRef.current) return;
           bumpCatalog();
+          bumpInstalledTick(function (n) { return n + 1; });
         }).catch(function () {
           // 自动刷新失败不打断浏览：已有缓存照常展示，错误横幅按原规则提示。
         });
@@ -4619,7 +4662,7 @@ function errorCopy(error) {
       React.useEffect(function () {
         if (tab !== "updates") return undefined;
         var now = Date.now();
-        if (now - lastAutoUpdatesCheckMs < 30000) return undefined;
+        if (installed.data && now - lastAutoUpdatesCheckMs < 30000) return undefined;
         lastAutoUpdatesCheckMs = now;
         loadInstalled({ announce: true });
         try {
@@ -4644,7 +4687,7 @@ function errorCopy(error) {
       // 已安装列表两个页签都要拉：头部「更新插件」的角标、抽屉列表，以及侧边栏入口的
       // 角标都靠它；装完/更新/开关/卸载后 bumpInstalledTick 也要重读一次。
       React.useEffect(function () {
-        loadInstalled();
+        if (installedTick > 0 || tab !== "updates") loadInstalled();
         return function () {
           abortKey("installed");
         };
@@ -4679,13 +4722,13 @@ function errorCopy(error) {
             // 只能用作业自带的名字重建一份**够用**的 target：收尾逻辑只用到 spec/kind/key。
             awaitJob(
               job.id,
-              { spec: job.spec, kind: job.kind },
+              { name: job.name, spec: job.spec, kind: job.kind, expectedVersion: job.expectedVersion, packageName: job.packageName },
               job.label || job.name || job.key,
               job.name || job.key,
               job.key,
               job.approvedBuilds || [],
               true, // silent：不是这次点击发起的，别弹一堆迟到的回执
-              function () { /* 恢复路径没有 onDone */ },
+              function () { if (mountedRef.current) bumpTick(); },
               undefined
             );
           }
@@ -4705,12 +4748,12 @@ function errorCopy(error) {
         });
       }, []);
 
-      /** 写操作（装/卸/开关/更新）之后重读已安装列表——不碰目录，也不重取 /status。 */
+      // 当前页从宿主缓存重读安装标记。只有显式刷新才额外请求 /refresh。
       function bumpTick() {
         bumpInstalledTick(function (n) { return n + 1; });
+        if (tabRefForCb.current === "discover") bumpCatalog();
       }
 
-      /** 只有「刷新目录」才需要重抓目录：目录内容与安装/开关无关，不该被写操作连带触发。 */
       function bumpCatalog() {
         bumpCatalogTick(function (n) { return n + 1; });
       }
@@ -4820,21 +4863,23 @@ function errorCopy(error) {
           //
           // 作业在宿主那边已经受理并在跑，跟这个页面是否还挂着无关；
           // 所以只有 UI 写入要判 mounted，流程必须走完。
-          // 服务端去重命中：同一个包已经在队列里，或刚刚已经装好。两种都**不重新发起**，
-          // 但要说清是哪一种（「正在装」和「已经是这个版本了」不是一件事）。
+          // 去重命中时区分仍在执行和已完成的作业。
           var acceptedJob = accepted && accepted.job ? accepted.job : null;
-          if (accepted && accepted.deduped === true) {
+          if (accepted && accepted.deduped && accepted.alreadyDone) {
             clearJob(jobKey);
-            if (accepted.alreadyDone === true) {
+            if (target.kind === "update") {
+              confirmAfterJobGone(label, report, target, silent);
+            } else {
               var doneText = t("notice.installAlreadyDone", { name: label });
               if (mountedRef.current) setNotice({ kind: "info", text: doneText });
               report({ ok: true, text: doneText });
-            } else {
-              // 已经在队列里：不弹错误，也不 claim 成功——把这一条挂到队列显示上。
-              report({ ok: true, text: t("notice.installQueued", { name: label }), queued: true });
+              if (mountedRef.current) bumpTick();
             }
-            trackJobs();
             return;
+          }
+          // 在队列里的重复请求也要跟到终态，才能决定是否成功及何时推进下一项。
+          if (accepted && accepted.deduped && !silent && mountedRef.current) {
+            setNotice({ kind: "info", text: t("notice.installQueued", { name: label }) });
           }
           if (!acceptedJob) {
             clearJob(jobKey);
@@ -4915,23 +4960,23 @@ function errorCopy(error) {
               // 正确做法：**先回读已安装列表**再说话。
               stop();
               clearJob("install:" + key);
-              confirmAfterJobGone(label, report);
+              confirmAfterJobGone(label, report, target, silent);
               return;
             }
             if (found.state === "succeeded") {
               stop();
               clearJob("install:" + key);
               handleInstallResult(found.result, target, label, requestName, key, approvedBuilds, silent, report, onDone);
-              bumpTick();
               return;
             }
             if (found.state === "failed") {
               stop();
               clearJob("install:" + key);
-            var failText = (found.result && found.result.error && (found.result.error.hint || found.result.error.message))
-              || (typeof found.error === "object" && found.error !== null && (found.error.hint || found.error.message))
-              || (found.error && String(found.error))
-              || t("updates.failed", { name: label });
+              var detail = (found.result && found.result.error) || found.error;
+              var failText = found.result && found.result.updated === false && (found.result.restored || found.result.restoreFailed)
+                ? noticeFromResult(found.result, "install", label).text
+                : (detail && typeof detail === "object" ? shortFailureText(detail) || detail.hint : detail)
+                  || t("updates.failed", { name: label });
               // 同上一条：**report 必须送达**（批量的 step() 靠它推进），UI 才看 mounted。
               if (mountedRef.current && !silent) setNotice({ kind: "error", text: failText });
               report({ ok: false, text: failText });
@@ -4939,7 +4984,7 @@ function errorCopy(error) {
               // node_modules（EPERM 那种就是在写盘中途失败的），界面上的「更新到 x.y.z」
               // 与「已安装」角标可能已经和磁盘不一致。不刷新的话用户会看着一个
               // 既装不上、又永远显示「有更新」的条目反复点。
-              if (mountedRef.current) bumpTick();
+              if (mountedRef.current && !silent) bumpTick();
               return;
             }
             if (found.state === "cancelled") {
@@ -4947,7 +4992,7 @@ function errorCopy(error) {
               clearJob("install:" + key);
               var cancelText = t("notice.installCancelled", { name: label });
               if (mountedRef.current && !silent) setNotice({ kind: "info", text: cancelText });
-              report({ ok: true, text: cancelText, cancelled: true });
+              report({ ok: false, text: cancelText, cancelled: true });
               return;
             }
             timer = setTimeout(poll, installPollDelay(false, installStartedAtRef.current));
@@ -4980,37 +5025,29 @@ function errorCopy(error) {
        *   没装上 → 「作业追丢了，装没装上不确定」（warn）
        *   读不到 → 同上，但**不猜**（把「读不到」当「没装」会诱导用户重装）
        */
-      function confirmAfterJobGone(label, report) {
-        var settle = function (landed) {
-          // 同 awaitJob：**report 必须送达**（批量靠它推进），UI 才看 mounted。
-          if (landed) {
-            var okText = t("notice.installJobGoneButInstalled", { name: label });
-            if (mountedRef.current) {
-              setNotice({ kind: "success", text: okText });
-              bumpTick();
-            }
-            report({ ok: true, text: okText });
-            return;
+      function confirmAfterJobGone(label, report, target, silent) {
+        var expected = String(target.expectedVersion || "").replace(/^v/i, "");
+        var identity = String(target.packageName || target.name || label).toLowerCase();
+        function settle(landed) {
+          var text = landed ? t("notice.installJobGoneButInstalled", { name: label })
+            : t("notice.installJobGone", { name: label });
+          if (mountedRef.current && !silent) {
+            setNotice({ kind: landed ? "success" : "warn", text: text });
+            bumpTick();
           }
-          var goneText = t("notice.installJobGone", { name: label });
-          if (mountedRef.current) setNotice({ kind: "warn", text: goneText });
-          report({ ok: false, text: goneText });
-        };
+          report({ ok: landed, text: text, unverified: !landed });
+        }
         api.installed().then(function (payload) {
-          var bundles = payload && payload.bundles ? payload.bundles : [];
-          var landed = bundles.some(function (bundle) {
-            var name = bundle && typeof bundle.name === "string" ? bundle.name : "";
-            if (name === "") return false;
-            // 目录里的 label 经常是 `owner/repo` 这类 id，而 bundle 名是包名——
-            // 两边互为子串即认为命中也太松，所以用「相等 或 一方以 / 分隔后的最后一段相等」。
-            if (name === label) return true;
-            var tail = label.split("/").pop();
-            return tail !== "" && name === tail;
+          var bundles = payload && payload.bundles || [];
+          return bundles.some(function (bundle) {
+            if (!identity || !bundle || bundle.installed === false || bundle.error) return false;
+            if (String(bundle.name || "").toLowerCase() !== identity) return false;
+            if (target.kind !== "update") return true;
+            // 旧版本本来就存在，回读必须确认本次目标版本。
+            return !!expected && String(bundle.version || "").replace(/^v/i, "") === expected &&
+              String(target.previousVersion || "").replace(/^v/i, "") !== expected;
           });
-          settle(landed);
-        }).catch(function () {
-          settle(false);
-        });
+        }).then(settle, function () { settle(false); });
       }
 
       /**
@@ -5031,7 +5068,7 @@ function errorCopy(error) {
         var result = payload || {};
         var finish = function (outcome) {
           report(outcome);
-          if (mounted) bumpTick();
+          if (mounted && !silent) bumpTick();
         };
         if (result.pendingBuilds && result.pendingBuilds.length) {
           if (approvedBuilds && approvedBuilds.length) {
@@ -5044,14 +5081,18 @@ function errorCopy(error) {
             // 第二次往往会命中 pnpm 写出的占位、真的批准成功。
             var stillText = t("notice.buildsStillPending", { builds: result.pendingBuilds.join(", ") });
             if (mounted) {
-              setPending({ name: requestName, label: label, spec: target.spec, kind: target.kind || "install", key: key, builds: result.pendingBuilds });
+              setPending({ name: requestName, label: label, key: key, kind: target.kind, spec: target.spec,
+                gitSpec: target.gitSpec, packageName: target.packageName, expectedVersion: target.expectedVersion,
+                previousVersion: target.previousVersion, builds: result.pendingBuilds });
               setNotice({ kind: "warn", text: stillText });
             }
             finish({ ok: false, text: stillText, pending: true });
           } else {
             var pendingText = t("notice.buildsPending", { name: label });
             if (mounted) {
-              setPending({ name: requestName, label: label, spec: target.spec, kind: target.kind || "install", key: key, builds: result.pendingBuilds });
+              setPending({ name: requestName, label: label, key: key, kind: target.kind, spec: target.spec,
+                gitSpec: target.gitSpec, packageName: target.packageName, expectedVersion: target.expectedVersion,
+                previousVersion: target.previousVersion, builds: result.pendingBuilds });
               setNotice({ kind: "warn", text: pendingText });
             }
             finish({ ok: false, text: pendingText, pending: true });
@@ -5068,13 +5109,18 @@ function errorCopy(error) {
         }
         // 计成功看 applied（restart-required 也算装上了），不看气泡级别——
         // 否则「装好待重启」的更新会被批量汇成失败（用户截图里的「成功 0、失败 2」）。
-        finish({ ok: outcome.applied === true, text: outcome.text });
+        finish({ ok: outcome.applied === true && !(target.kind === "update" && result.activation && result.activation.versionMatches === false), text: outcome.text });
       }
 
 
       function installItem(item) {
+        if (item.installed && !item.updateAvailable) return;
         submitInstall({
-          name: item.id,
+          name: item.installedName || item.id,
+          packageName: item.installedName || item.npm || item.name,
+          expectedVersion: item.version,
+          previousVersion: item.installedVersion,
+          gitSpec: item.gitSpec,
           label: item.name || item.id,
           spec: item.spec,
           kind: item.installed ? "update" : "install",
@@ -5108,7 +5154,8 @@ function errorCopy(error) {
       /** 「可更新」页里点「更新到 x.y.z」：走同一条安装接口，把结果记回该条。
        *  silent 用于一键更新（回执只发汇总那一条）；onDone 用于顺序执行的下一步。 */
       function updateBundle(bundle, silent, onDone) {
-        submitInstall({ name: bundle.name, label: bundle.name, spec: updateSpecFor(bundle), kind: "update", key: bundle.name }, null, function (outcome) {
+        submitInstall({ name: bundle.name, label: bundle.name, spec: updateSpecFor(bundle), kind: "update", key: bundle.name,
+          packageName: bundle.name, expectedVersion: bundle.latest, previousVersion: bundle.version, gitSpec: bundle.gitSpec }, null, function (outcome) {
           setUpdateResults(function (previous) {
             var next = {};
             var keys = Object.keys(previous);
@@ -5132,7 +5179,7 @@ function errorCopy(error) {
           setNotice({ kind: "info", text: t("notice.updateAllNone") });
           return;
         }
-        var done = 0, ok = 0, fail = 0;
+        var done = 0, ok = 0, fail = 0, cancelled = 0, skipped = 0, unknown = 0;
         setBatch({ running: true, total: targets.length, done: 0, ok: 0, fail: 0 });
         setNotice({ kind: "info", text: t("notice.updateAllStart", { count: targets.length }) });
 
@@ -5143,7 +5190,11 @@ function errorCopy(error) {
           if (!mountedRef.current) return;
           // 跑完批量 = 已经「检查过一轮」：按钮按重读后的结果给「一键更新」或「重新检查」。
           if (stoppedText) setNotice({ kind: "warn", text: stoppedText });
-          else setNotice({ kind: fail > 0 ? "warn" : "success", text: t("notice.updateAllDone", { ok: ok, fail: fail }) });
+          else {
+            var summary = t("notice.updateAllDone", { ok: ok, fail: fail });
+            if (cancelled || skipped || unknown) summary += " " + t("notice.batchOther", { cancelled: cancelled, skipped: skipped, unknown: unknown });
+            setNotice({ kind: ok === targets.length ? "success" : "warn", text: summary });
+          }
           // **批量只在这里问一次**：每一步都 defer 过（见 noteRestartFrom），
           // 那些包的 restart-required 已经攒进 restartNamesRef，这里统一问。
           maybeAskRestart(null);
@@ -5162,9 +5213,10 @@ function errorCopy(error) {
             done++;
             // skipped = 那个包本来就在装/更新（守卫挡住），既不是成功也不是失败：
             // 不计数，但要继续推进——否则 step() 断在那一刻，batch 永远 running。
-            if (!(outcome && outcome.skipped)) {
-              if (outcome && outcome.ok) ok++; else fail++;
-            }
+            if (outcome && outcome.skipped) skipped++;
+            else if (outcome && outcome.cancelled) cancelled++;
+            else if (outcome && outcome.unverified) unknown++;
+            else if (outcome && outcome.ok) ok++; else fail++;
             setBatch({ running: true, total: targets.length, done: done, ok: ok, fail: fail });
             if (outcome && outcome.pending) { finish(outcome.text); return; }
             step();
@@ -5185,7 +5237,7 @@ function errorCopy(error) {
           return;
         }
         setNotice({ kind: "info", text: t("notice.buildsApproved", { name: target.label }) });
-        submitInstall({ name: target.name, label: target.label, spec: target.spec, kind: target.kind, key: target.key }, target.builds);
+        submitInstall(target, target.builds);
       }
 
       function refreshCatalog() {
@@ -5196,7 +5248,6 @@ function errorCopy(error) {
           clearJob("refresh");
           setNotice({ kind: "success", text: t("notice.refreshOk", { count: formatCount(payload.count || 0) }) });
           // 刷新目录改变了目录内容：重抓目录，同时重读已安装（updateAvailable 依赖目录 join）。
-          bumpCatalog();
           bumpTick();
         }).catch(function (error) {
           if (error && error.aborted) return;
@@ -5204,7 +5255,6 @@ function errorCopy(error) {
           clearJob("refresh");
           setNotice({ kind: "error", error: error });
           // 刷新失败也要重读，这样目录的 stale 提示会立刻反映当前缓存状态。
-          bumpCatalog();
           bumpTick();
         });
       }
@@ -5298,20 +5348,10 @@ function errorCopy(error) {
           setNotice({ kind: "error", error: error });
         });
       }
-      /**
-       * 「检查更新」按钮（合并了原来的「一键更新」入口与页脚「重新检查」）：
-       * 按下重读已安装列表并**必定给一句话**回执；读完按钮切到 checked 态——
-       * 有更新显示「一键更新（N）」，没有更新显示「重新检查」。
-       */
-
-      /**
-       * 打开「可更新」页签：页签本身就是反馈（内容整页出现），同时重读一次已安装列表，
-       * **无论有没有更新都回一句话**——「插件市场更新」一直是这么做的，不能一个有反馈一个静默。
-       * 头部的「更新插件」按钮已删除（页签与侧边栏角标取代了它），这是它原来的入口。
-       */
+      // 切换时由 effect 执行一次检查，重复点击当前页签才主动重查。
       function goUpdates() {
-        setTab("updates");
-        loadInstalled({ announce: true });
+        if (tab === "updates") loadInstalled({ announce: true });
+        else setTab("updates");
       }
 
       function toggleDetails(key) {
@@ -5391,6 +5431,7 @@ function errorCopy(error) {
       // ── 头部两个按钮与抽屉要用的派生值 ──
       var installedPayload = installed.data || {};
       var allBundles = installedPayload.bundles || [];
+      var profileCount = installedCountOf(installedPayload);
       var updateBundles = [];
       for (var bundleIndex = 0; bundleIndex < allBundles.length; bundleIndex++) {
         var candidate = allBundles[bundleIndex];
@@ -5429,7 +5470,7 @@ function errorCopy(error) {
             category: category,
             expanded: expanded,
             copied: copied,
-            readOnly: readOnly,
+            readOnly: readOnly || !!(batch && batch.running),
             busyKey: busyKey,
             isBusyKey: isBusyKey,
             busyKind: job ? job.kind : null,
@@ -5451,8 +5492,7 @@ function errorCopy(error) {
             state: installed,
             bundles: updateBundles,
             count: updateCount,
-            installedCount: allBundles.length,
-            catalogUpdated: catalogMeta && catalogMeta.updated ? catalogMeta.updated : null,
+            installedCount: profileCount,
             results: updateResults,
             busyKey: busyKey,
             readOnly: readOnly,
@@ -5466,6 +5506,7 @@ function errorCopy(error) {
               onApply: applySelfUpdate
             },
             onUpdate: updateBundle,
+            onUpdateAll: updateAll,
             onReload: function () { loadInstalled({ announce: true }); },
             onRefreshCatalog: refreshCatalog
           });
@@ -5496,7 +5537,7 @@ function errorCopy(error) {
         el('div', { className: 'dshpm-embeddedMeta', style: { paddingBottom: '2px' } },
           (version ? t("market.version", { version: version }) : ''),
           metaText ? ' · ' + metaText : '',
-          allBundles.length > 0 ? ' · ' + t("updates.installedCount", { count: allBundles.length }) : ''),
+          installed.phase === "ready" ? ' · ' + t("updates.installedCount", { count: profileCount }) : ''),
         notice
           ? el(NoticeBar, {
             notice: withAutoDismiss(notice),
@@ -5723,7 +5764,7 @@ function errorCopy(error) {
         if (typeof dispose !== "function") return;
         try {
           if (ctx && typeof ctx.effect === "function") {
-            ctx.effect(function () { return dispose; }, "deepseek-harness-market: " + label);
+            ctx.effect(function () { return dispose; }, MODULE_ID + ": " + label);
             return;
           }
         } catch (effectError) { /* 拿不到 fiber 生命周期时退到 dispose 事件 */ }
@@ -5777,11 +5818,16 @@ function errorCopy(error) {
         applyEntryGates();
         return function () { pluginsTabAvailable = false; entryPrefsState.tabsSlotSupported = false; applyEntryGates(); };
       });
+      var MarketSettingsPanel = withCrashBoundary(function (ownerProps) {
+        if (!ownerProps || ownerProps.view !== 'page') return null;
+        return el(MarketSettingsForm, {});
+      }, 'entry', 'market-settings');
       slots.inject('plugins.bundle.config', function () {
-        return slots.register({ name: 'plugins.bundle.config', key: PANEL_KEY }, withCrashBoundary(function (ownerProps) {
-          if (!ownerProps || ownerProps.view !== 'page') return null;
-          return el(MarketSettingsForm, {});
-        }, 'entry', 'plugins.bundle.config'));
+        return slots.register({ name: 'plugins.bundle.config', key: SELF_NAME }, MarketSettingsPanel);
+      });
+      // 子组件行详情页（key 为 `${bundle}#${rowId}`）也提供同一份市场偏好设置。
+      slots.inject('plugins.row.config', function () {
+        return slots.register({ name: 'plugins.row.config', key: ROW_CONFIG_KEY }, MarketSettingsPanel);
       });
       slots.inject('plugins.add.actions', function () {
         return slots.register({ name: 'plugins.add.actions', id: 'dshpm-browse-market', order: -10 }, MarketAddActionItem);

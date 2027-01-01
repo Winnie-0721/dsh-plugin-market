@@ -1,5 +1,6 @@
 # 参考克隆（dsh-market 与 deepseek-harness 官方源码，只读参考，第三方代码）
 _ref/
+_research/
 
 # 验收工作区：临时 profile、备份、日志、截图原件
 # 注意：verify/logs/ 里有真实的本地鉴权 token（启动日志里的 ?token=…），绝不能提交
@@ -10,6 +11,8 @@ verify/logs/
 # 写这个文件（2026-10-07 实测：删掉后重跑宿主又出现）。它不属于本仓库内容，
 # 所以继续忽略——不要因为它「看着像可以清理的残留」就把这条删掉，删了工作区会一直是脏的。
 dsh-usage-boot.log
+
+node_modules/
 
 # 发布产物（-CiPack 在 GitHub Actions 的工作区里生成，作为 Release 附件分发，用完即弃）
 # 本地任何模式都不打包；dist/ 即使被手动弄出来也不入库

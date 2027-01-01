@@ -1,7 +1,7 @@
 {
   "name": "deepseek-harness-market",
   "version": "1.5.0",
-  "description": "DeepSeek Harness plugin market: browse and search the community catalog as a tab in the built-in Plugins page, install, update, enable, disable and remove plugins without leaving the GUI. Ships a host half plus a web client half in one package.",
+  "description": "DeepSeek Harness plugin market: host backend for the community catalog, install and update routes. The web UI is shipped as the separate dsh-market-ui component in the same bundle.",
   "keywords": [
     "deepseek",
     "harness",
@@ -26,7 +26,6 @@
   },
   "exports": {
     ".": "./lib/index.js",
-    "./client": "./lib/client.js",
     "./package.json": "./package.json",
     "./icon": "./icon.svg",
     "./locale/*.json": "./locale/*.json"
@@ -38,13 +37,6 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-layout"
-      ]
     }
   },
   "files": [
@@ -56,12 +48,14 @@
     "locale",
     "icon.svg",
     "docs/DETAIL.md",
-    "docs/DETAIL.zh.md"
+    "docs/DETAIL.zh.md",
+    "ui-market"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.0 <5"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.20.0"
+    "@deepseek-ai/schemastery": "^3.20.0",
+    "dsh-market-ui": "file:ui-market"
   }
 }

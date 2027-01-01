@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const bundlePath = process.argv[2] ?? 'plugin-market/lib/client.js'
+const bundlePath = process.argv[2] ?? 'plugin-market/ui-market/lib/client.js'
 const source = readFileSync(bundlePath, 'utf8')
 
 function createDom() {
@@ -64,7 +64,7 @@ const handoff = globalThis.__handoff
 
 check('__ModuleLoader__.load 携带 meta().stylesheets 且 CSS 非空完整', () => {
   assert.ok(handoff && typeof handoff === 'object', '应调用 load 注册')
-  assert.equal(handoff.id, 'deepseek-harness-market')
+  assert.equal(handoff.id, 'dsh-market-ui')
   assert.equal(typeof handoff.meta, 'function', '应提供 meta() 元信息函数')
   const meta = handoff.meta()
   const sheets = meta && meta.stylesheets

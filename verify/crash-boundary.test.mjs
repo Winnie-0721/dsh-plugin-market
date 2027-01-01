@@ -29,7 +29,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const source = readFileSync(new URL('../plugin-market/lib/client.js', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../plugin-market/ui-market/lib/client.js', import.meta.url), 'utf8')
 
 let passed = 0
 const failures = []
@@ -120,7 +120,7 @@ function materialize() {
     win, dom.document, dom.MutationObserver, react, { clipboard: null },
   )
   assert.ok(handoff, 'bundle 必须调用 window.__ModuleLoader__.load')
-  assert.equal(handoff.id, 'deepseek-harness-market', 'bundle id 必须是包名')
+  assert.equal(handoff.id, 'dsh-market-ui', 'bundle id 必须是 UI 子组件包名')
   const exports = handoff.factory((id) => {
     if (id === 'react') return react
     if (id === '@deepseek-ai/dsh-client-ui-primitives') return { Tooltip: ({ children }) => children }

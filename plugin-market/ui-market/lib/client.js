@@ -279,12 +279,6 @@ var STYLES = `
 
 
 
-.dshpm-switch { position:relative; flex:none; width:34px; height:18px; padding:0; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:999px; background:var(--dsw-alias-state-idle-primary,#d4d4d4); cursor:pointer; }
-.dshpm-switch::after { content:""; position:absolute; top:1px; left:1px; width:14px; height:14px; border-radius:50%; background:#fff; transition:transform .16s ease; }
-.dshpm-switch[aria-checked="true"] { background:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-switch[aria-checked="true"]::after { transform:translateX(16px); }
-.dshpm-switch:disabled { opacity:.5; cursor:not-allowed; }
-.dshpm-switch:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
 .dshpm-sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
 /* ── 头部两个按钮：更新插件（带计数角标）与市场自更新 ── */
 
@@ -393,7 +387,6 @@ var STYLES = `
 .dshpm-search:focus-within { box-shadow:var(--dsw-elevation-stroke,0 0 0 .5px #00000029); }
 .dshpm-select { transition:border-color .18s ease; }
 .dshpm-tag { transition:background-color .16s ease; }
-.dshpm-switch { transition:background-color .2s ease; }
 .dshpm-updatesPage { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
 @keyframes dshpm-pulse { 0%, 100% { opacity:1; } 50% { opacity:.5; } }
 @keyframes dshpm-spin { 0% { transform:rotate(0deg); } 100% { transform:rotate(360deg); } }
@@ -464,11 +457,7 @@ var STYLES = `
 .dshpm-addMenuItem:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
 .dshpm-addMenuTitle { font-weight:500; font-size:.93em; }
 .dshpm-addMenuDesc { font-size:.79em; color:var(--dsw-alias-label-tertiary); }
-.dshpm-configCard { display:flex; flex-direction:column; gap:12px; padding:16px; border:1px solid var(--dsw-alias-border-l2,#0000001a); border-radius:12px; background:var(--dsw-alias-bg-base,#fff); }
-.dshpm-configRow { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.dshpm-configLabel { display:flex; flex-direction:column; gap:2px; }
 .dshpm-select { padding:6px 10px; border-radius:8px; border:1px solid var(--dsw-alias-border-l2,#0000001a); background:var(--dsw-alias-bg-base,#fff); color:var(--dsw-alias-label-primary); }
-.dshpm-configHint { font-size:.79em; color:var(--dsw-alias-label-tertiary); }
 
 `;
 
@@ -496,8 +485,7 @@ window.__ModuleLoader__.load({
     var PANEL_KEY = "plugin-market";
     var API_PREFIX = "/plugin-market";
     var SELF_NAME = "deepseek-harness-market";
-    var ROW_ID = "plugin-market-ui";
-    var ROW_CONFIG_KEY = SELF_NAME + "#" + ROW_ID;
+    var PREFS_EVENT = "deepseek-harness-market:prefs-changed";
     var STYLE_ID = "deepseek-harness-market-style";
     var SEARCH_DEBOUNCE_MS = 300;
     /** 成功/信息类提示的存活时间：与 .dshpm-noticeTimer 的动画时长必须一致。 */
@@ -606,18 +594,6 @@ window.__ModuleLoader__.load({
         "jobs.copyDiag": "复制诊断",
         "notice.diagCopied": "已复制脱敏诊断信息（已去除本机路径与令牌），可直接发给开发者。",        "addMenu.marketTitle": "浏览插件市场",
                 "addMenu.marketHint": "在插件页标签中搜索与安装社区插件",
-                "config.title": "插件市场设置",
-                "config.pluginsTab": "在官方插件页显示「插件市场」标签",
-                "config.pluginsTabHint": "默认开启；关闭前请确认仍保留了侧边栏入口",
-                "config.sidebarEntry": "显示独立侧边栏入口",
-                "config.sidebarEntryHint": "开启后同时注册侧边栏行与独立主面板",
-                "config.channel": "市场自更新通道",
-                "config.channelAuto": "自动（跟随当前已装版本类型）",
-                "config.channelStable": "稳定版（latest）",
-                "config.channelBeta": "测试版（beta / rc）",
-                "config.channelDev": "开发预览（dev）",
-                "notice.lastDoorClosed": "至少要保留一个市场入口（官方插件页标签或独立侧边栏入口）。",
-        "notice.prefsFailed": "保存插件市场设置失败，已恢复原设置。",
         "updates.installedCount": "已安装 {count} 个",
         "notice.installDowngrade": "{name} 实装版本 v{installed} 低于安装前版本，疑似降级，请勿反复重试；请在终端确认安装来源。",
         "notice.installMirrorLag": "{name} 已装入 v{installed}（目标 v{expected}）：镜像同步延迟或供应链观察期策略导致暂未取得目标版，稍后可重新检查。",
@@ -979,18 +955,6 @@ window.__ModuleLoader__.load({
         "jobs.copyDiag": "Copy diagnostics",
         "notice.diagCopied": "Redacted diagnostics copied (local paths and tokens removed); you can paste them to the developer.",        "addMenu.marketTitle": "Browse the plugin market",
                 "addMenu.marketHint": "Search and install community plugins in the Plugins tab",
-                "config.title": "Plugin market settings",
-                "config.pluginsTab": "Show the Plugin market tab in the official Plugins page",
-                "config.pluginsTabHint": "On by default; keep at least one entry when turning it off",
-                "config.sidebarEntry": "Show the standalone sidebar entry",
-                "config.sidebarEntryHint": "Also registers the standalone sidebar row and main panel",
-                "config.channel": "Market self-update channel",
-                "config.channelAuto": "Auto (follow the installed version type)",
-                "config.channelStable": "Stable (latest)",
-                "config.channelBeta": "Beta (beta / rc)",
-                "config.channelDev": "Dev preview (dev)",
-                "notice.lastDoorClosed": "At least one market entry must stay enabled (either the Plugins tab or the sidebar entry).",
-        "notice.prefsFailed": "Could not save plugin market settings; reverted.",
         "updates.installedCount": "{count} installed",
         "notice.installDowngrade": "{name} installed at v{installed}, lower than the previous version (downgrade). Do not retry blindly; check the install source in a terminal.",
         "notice.installMirrorLag": "{name} installed at v{installed} (target v{expected}): registry mirror lag or release-age policy kept this version for now. Re-check later.",
@@ -2347,73 +2311,6 @@ function errorCopy(error) {
       return true;
     }
 
-    function MarketSettingsForm() {
-      var viewState = React.useState(function () { return effectivePrefs(); });
-      var view = viewState[0], setView = viewState[1];
-      React.useEffect(function () {
-        function onChange() { setView(effectivePrefs()); }
-        entryPrefsListeners.push(onChange);
-        return function () { var idx = entryPrefsListeners.indexOf(onChange); if (idx >= 0) entryPrefsListeners.splice(idx, 1); };
-      }, []);
-      var noticeState = React.useState(null);
-      var localNotice = noticeState[0], setLocalNotice = noticeState[1];
-
-      function toggleField(field, nextValue) {
-        var nextTab = field === 'pluginsTab' ? nextValue : view.pluginsTab;
-        var nextSide = field === 'sidebarEntry' ? nextValue : view.sidebarEntry;
-        if (!nextTab && !nextSide) {
-          setLocalNotice(t("notice.lastDoorClosed"));
-          return;
-        }
-        var prev = { pluginsTab: entryPrefsState.pluginsTab, sidebarEntry: entryPrefsState.sidebarEntry, channel: entryPrefsState.channel };
-        entryPrefsState.pluginsTab = nextTab;
-        entryPrefsState.sidebarEntry = nextSide;
-        if (field === 'channel') entryPrefsState.channel = nextValue === '' ? undefined : nextValue;
-        applyEntryGates();
-        setLocalNotice(null);
-        api.saveMarketPrefs({
-          pluginsTab: entryPrefsState.pluginsTab,
-          sidebarEntry: entryPrefsState.sidebarEntry,
-          ...(field === 'channel' ? { channel: nextValue === '' ? null : nextValue } : (entryPrefsState.channel ? { channel: entryPrefsState.channel } : {}))
-        }).then(function (res) {
-          applyMarketPrefsPayload(res, true);
-          applyEntryGates();
-        }).catch(function () {
-          entryPrefsState.pluginsTab = prev.pluginsTab;
-          entryPrefsState.sidebarEntry = prev.sidebarEntry;
-          entryPrefsState.channel = prev.channel;
-          applyEntryGates();
-          setLocalNotice(t("notice.prefsFailed"));
-        });
-      }
-
-      var chValue = view.channel || '';
-      return el('div', { className: 'dshpm-configCard' },
-        el('div', { style: { fontWeight: 600 } }, t("config.title")),
-        localNotice ? el('div', { style: { color: 'var(--dsw-alias-state-warn-text,#b45309)' } }, localNotice) : null,
-        el('div', { className: 'dshpm-configRow' },
-          el('div', { className: 'dshpm-configLabel' },
-            el('span', null, t("config.pluginsTab")),
-            el('span', { className: 'dshpm-configHint' }, t("config.pluginsTabHint"))),
-          el(Switch, { checked: view.pluginsTab && entryPrefsState.tabsSlotSupported, onToggle: function () { toggleField('pluginsTab', !(view.pluginsTab && entryPrefsState.tabsSlotSupported)); }, label: t("config.pluginsTab") })),
-        el('div', { className: 'dshpm-configRow' },
-          el('div', { className: 'dshpm-configLabel' },
-            el('span', null, t("config.sidebarEntry")),
-            el('span', { className: 'dshpm-configHint' }, t("config.sidebarEntryHint"))),
-          el(Switch, { checked: view.sidebarEntry, onToggle: function () { toggleField('sidebarEntry', !view.sidebarEntry); }, label: t("config.sidebarEntry") })),
-        el('div', { className: 'dshpm-configRow' },
-          el('div', { className: 'dshpm-configLabel' }, el('span', null, t("config.channel"))),
-          el('select', {
-            value: chValue,
-            className: 'dshpm-select',
-            onChange: function (ev) { toggleField('channel', ev.target.value); }
-          },
-            el('option', { value: '' }, t("config.channelAuto")),
-            el('option', { value: 'stable' }, t("config.channelStable")),
-            el('option', { value: 'beta' }, t("config.channelBeta")),
-            el('option', { value: 'dev' }, t("config.channelDev"))))
-      );
-    }
 
     function MarketAddActionItem(ownerProps) {
       return el('button', {
@@ -2975,19 +2872,6 @@ function errorCopy(error) {
           )
           : null
       );
-    }
-
-    function Switch(props) {
-      return el("button", {
-        type: "button",
-        className: "dshpm-switch",
-        role: "switch",
-        "aria-checked": props.checked ? "true" : "false",
-        "aria-label": props.label,
-        title: props.title || props.label,
-        disabled: !!props.disabled,
-        onClick: props.onToggle
-      });
     }
 
     // ───────────────────────────── 发现页 ─────────────────────────────
@@ -5818,21 +5702,21 @@ function errorCopy(error) {
         applyEntryGates();
         return function () { pluginsTabAvailable = false; entryPrefsState.tabsSlotSupported = false; applyEntryGates(); };
       });
-      var MarketSettingsPanel = withCrashBoundary(function (ownerProps) {
-        if (!ownerProps || ownerProps.view !== 'page') return null;
-        return el(MarketSettingsForm, {});
-      }, 'entry', 'market-settings');
-      slots.inject('plugins.bundle.config', function () {
-        return slots.register({ name: 'plugins.bundle.config', key: SELF_NAME }, MarketSettingsPanel);
-      });
-      // 子组件行详情页（key 为 `${bundle}#${rowId}`）也提供同一份市场偏好设置。
-      slots.inject('plugins.row.config', function () {
-        return slots.register({ name: 'plugins.row.config', key: ROW_CONFIG_KEY }, MarketSettingsPanel);
-      });
+      // 设置卡片由主包客户端模块注册，UI 模块不再注册设置槽位（关闭 UI 时设置依然保留）。
       slots.inject('plugins.add.actions', function () {
         return slots.register({ name: 'plugins.add.actions', id: 'dshpm-browse-market', order: -10 }, MarketAddActionItem);
       });
 
+      var onPrefsChanged = function (event) {
+        var prefs = event && event.detail;
+        if (!prefs || typeof prefs !== "object") return;
+        applyMarketPrefsPayload({ marketPrefs: prefs }, true);
+        applyEntryGates();
+      };
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener(PREFS_EVENT, onPrefsChanged);
+        registerDisposer(function () { window.removeEventListener(PREFS_EVENT, onPrefsChanged); }, "market prefs sync");
+      }
       api.status().then(function (st) {
         applyMarketPrefsPayload(st, true);
       }).catch(function () { entryPrefsState.loaded = true; }).finally(function () {

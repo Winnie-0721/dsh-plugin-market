@@ -53,9 +53,9 @@ check('主按钮 hover 用 --dsw-alias-button-primary-hover（官方 hover 令�
   assert.doesNotMatch(rule[0], /filter:\s*brightness/, '官方没有 brightness 滤镜，删掉')
 })
 check('焦点环统一用官方 --dsw-alias-state-business-primary（不再嵌套 brand-primary）', () => {
-  // 实测 7 处 :focus-visible（入口/页签/图标键/筛选片/按钮/开关/回顶），全部必须走同一条 outline 写法。
+  // UI 组件保留 6 处 :focus-visible（开关随设置面板迁入主包 client-settings.js），全部必须走同一条 outline 写法。
   const sites = [...css.matchAll(/:focus-visible\s*\{[^}]*\}/g)]
-  assert.ok(sites.length >= 7, `应有 ≥7 处 :focus-visible，实测 ${sites.length}`)
+  assert.ok(sites.length >= 6, `应有 ≥6 处 :focus-visible，实测 ${sites.length}`)
   for (const m of sites) {
     assert.match(m[0], /outline:[^;]*var\(--dsw-focus-ring-width,\s*2px\)\s+solid\s+var\(--dsw-focus-ring-color,\s*var\(--dsw-alias-state-business-primary/,
       'focus-visible 必须 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))')

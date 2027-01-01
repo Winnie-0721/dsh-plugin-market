@@ -405,7 +405,6 @@ check('带 slots 的 ctx 上注册 plugins.tab、配置卡、菜单项（侧栏�
   assert.doesNotThrow(() => materialize().exports.apply(ctx))
   const names = entries.map((e) => e.options.name)
   assert.ok(names.includes('plugins.tab'), '必须注册官方插件页标签')
-  assert.ok(names.includes('plugins.bundle.config'), '必须注册市场配置卡')
   assert.ok(names.includes('plugins.add.actions'), '必须注册添加插件菜单项')
   assert.ok(!names.includes('sidebar.panellist'), '默认配置下独立侧栏行不应直接挂出')
   for (const e of entries) assert.equal(typeof e.component, 'function', '注册的必须是组件函数')

@@ -50,7 +50,8 @@ export function runPreflight(options = {}) {
 
   // 2) 客户端 bundle：主包自带或子目录独立客户端模块
   if (pkg.dsh && pkg.dsh.client) {
-    checkClientBundle(pkgDir, 'lib/client.js', pkg.name, errors)
+    const mainClient = pkg.exports && typeof pkg.exports['./client'] === 'string' ? pkg.exports['./client'] : './lib/client.js'
+    checkClientBundle(pkgDir, mainClient, pkg.name, errors)
   } else {
     // 查找声明了 dsh.client 的子目录（主市场 UI 拆出的独立客户端组件）
     const subDirs = readdirSync(pkgDir, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'lib' && d.name !== 'node_modules')

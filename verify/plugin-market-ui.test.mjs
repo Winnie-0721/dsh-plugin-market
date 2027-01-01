@@ -33,7 +33,8 @@ assert.equal(subPkg.exports['./package.json'], './package.json')
 assert.ok(subPkg.main && subPkg.exports['.'])
 assert.equal(rootPkg.dependencies['dsh-market-ui'], 'file:ui-market')
 assert.ok(rootPkg.files.includes('ui-market'))
-assert.equal(rootPkg.dsh.client, undefined, '主包不再自带客户端模块，UI 完全由独立子组件提供')
+assert.equal(rootPkg.dsh.client.platform, 'web', '主包只声明设置面板用的客户端模块')
+assert.equal(rootPkg.exports['./client'], './lib/client-settings.js')
 
 const zh = JSON.parse(readFileSync(`${subDir}/locale/zh.json`, 'utf8')).meta
 const en = JSON.parse(readFileSync(`${subDir}/locale/en.json`, 'utf8')).meta
@@ -75,6 +76,7 @@ assert.ok(names.includes('plugins.tab'), '注册了官方插件页的「插件�
 const tab = registrations.find((r) => r.opts.name === 'plugins.tab')
 assert.equal(tab.opts.label(), '插件市场', '标签名仍是「插件市场」')
 assert.ok(source.includes("slots.inject('main'") && source.includes("slots.inject('sidebar.panellist'") && source.includes('createSlotGate'), '保留了独立主面板与侧边栏入口门控')
-assert.ok(names.includes('plugins.bundle.config') && names.includes('plugins.row.config'), '在主包详情页和 UI 行详情页都注册了设置表单')
+assert.ok(!names.includes('plugins.bundle.config') && !names.includes('plugins.row.config'), 'UI 模块不注册设置槽位（设置归属主包设置模块）')
+assert.ok(source.includes('window.addEventListener(PREFS_EVENT'), 'UI 模块订阅主包设置广播事件实时切换入口')
 assert.ok(source.includes("var API_PREFIX = '/plugin-market'") || source.includes('var API_PREFIX = "/plugin-market"'), '仍调用主包后端 /plugin-market 接口')
 console.log('插件市场ui界面独立子组件契约回归：全部通过')

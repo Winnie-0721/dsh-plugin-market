@@ -441,8 +441,9 @@ $uiManifest = $null
 $uiClientRel = ''
 if ($null -ne $manifest.dsh.client) {
   if ($manifest.dsh.client.platform -ne 'web') { throw 'package.json 的 dsh.client.platform 必须是 web' }
-  if ($manifest.exports.'./client' -ne './lib/client.js') { throw 'package.json 缺 exports["./client"]' }
-  $clientText = Get-Content (Join-Path $pkgDir 'lib\client.js') -Raw -Encoding UTF8
+  if (-not $manifest.exports.'./client') { throw 'package.json 缺 exports["./client"]' }
+  $mainClientRel = $manifest.exports.'./client' -replace '^\./', '' -replace '/', '\'
+  $clientText = Get-Content (Join-Path $pkgDir $mainClientRel) -Raw -Encoding UTF8
   $expectedClientId = $manifest.name
 } else {
   $uiManifest = Get-Content (Join-Path $pkgDir 'ui-market\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json

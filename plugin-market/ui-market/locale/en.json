@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Plugin Market UI",
-    "description": "UI component for Plugin Market: provides the Plugin Market tab, sidebar entry, browse/search/install/update views and market preference settings. Disabling it hides the UI while host services stay available."
+    "description": "UI component for Plugin Market: provides the Plugin Market tab, sidebar entry, browse/search/install/update views. Disabling it hides the UI while host services stay available; market preferences are managed on the main component."
   }
 }

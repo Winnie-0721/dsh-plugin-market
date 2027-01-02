@@ -552,7 +552,10 @@ if ($CiPack) {
   $tgz = Join-Path $distDir "$($manifest.name)-$version.tgz"
   if (-not (Test-Path $tgz)) { throw "没有生成预期的 tarball：$tgz" }
   $tgzEntries = & tar -tf $tgz
-  if (-not ($tgzEntries -contains 'package/node_modules/dsh-market-ui/package.json')) {
+  if ($tgzEntries -contains 'package/ui-market/lib/client.js') {
+    throw 'tarball 重复打包了 package/ui-market 与内嵌 node_modules/dsh-market-ui 两份 UI（package.json files 不得再收录 ui-market）'
+}
+if (-not ($tgzEntries -contains 'package/node_modules/dsh-market-ui/package.json')) {
     throw '发布 tarball 缺少内嵌的 node_modules/dsh-market-ui/package.json（bundleDependencies 未生效）'
   }
   Ok 'tarball 内含内嵌 dsh-market-ui 子包（安装 tgz 即可解析，不依赖 file: 或第三方同名包）'

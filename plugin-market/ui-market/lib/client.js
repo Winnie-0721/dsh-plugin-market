@@ -5997,7 +5997,9 @@ function errorCopy(error) {
       }
 
       function handleCompareTextChange(next) {
+        // 文件读取与手动粘贴共用一个 compareManifest 令牌域：任一方新输入都立即作废另一方在途操作。
         abortKey("compareManifest");
+        setCompareFileInfo(null);
         setCompareState({ busy: false, result: null, error: null, duplicates: 0 });
         setCompareText(next);
       }
@@ -6005,15 +6007,19 @@ function errorCopy(error) {
       function handleCompareFileSelect(file) {
         if (!file) return;
         abortKey("compareManifest");
+        setCompareFileInfo(null);
+        setCompareText("");
         setCompareState({ busy: false, result: null, error: null, duplicates: 0 });
-        var bag = startRequest("compareFile");
+        var bag = startRequest("compareManifest");
         var p = typeof file.text === "function" ? file.text() : Promise.reject(new Error("no-file-text"));
         Promise.resolve(p).then(function (txt) {
-          if (!isCurrent("compareFile", bag.token)) return;
+          if (!isCurrent("compareManifest", bag.token)) return;
+          var next = String(txt || "");
           setCompareFileInfo({ name: String(file.name || "manifest.json"), size: Number(file.size) || 0 });
-          handleCompareTextChange(String(txt || ""));
+          setCompareText(next);
+          setCompareState({ busy: false, result: null, error: null, duplicates: 0 });
         }).catch(function () {
-          if (!isCurrent("compareFile", bag.token)) return;
+          if (!isCurrent("compareManifest", bag.token)) return;
           setNotice({ kind: "warn", text: t("export.fileReadFailed") });
         });
       }

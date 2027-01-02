@@ -2,7 +2,7 @@
  * 主市场 UI 独立子组件「插件市场ui界面」（dsh-market-ui）契约回归：
  * 1. cordis.patch.yml 有两行：宿主后端（deepseek-harness-market）与 UI 子组件（dsh-market-ui 裸包名），行 id 互不重复且不等于各自包名；
  * 2. 子组件 package.json 声明 dsh.client、./client、./locale/*.json，且 locale 中文标题为「插件市场ui界面」；
- * 3. 主包通过精确版本 dependencies + bundleDependencies 内嵌子组件包（prepack 暂存），files 收录 ui-market，主包自身不再声明 dsh.client；
+ * 3. 主包通过精确版本 dependencies + bundleDependencies 内嵌子组件包（prepack 暂存），files 不重复收录 ui-market 源码目录（避免与 bundleDependencies 内嵌副本重复分发），主包自身仍声明设置入口 client；
  * 4. 子组件 client.js 注册 id 为 dsh-market-ui，注册「插件市场」标签、侧边栏入口与市场偏好设置，走主包 /plugin-market 接口而非自建目录之外的新路由。
  *
  * 用法：node verify/plugin-market-ui.test.mjs
@@ -35,7 +35,7 @@ assert.equal(rootPkg.dependencies['dsh-market-ui'], rootPkg.version)
 assert.ok(Array.isArray(rootPkg.bundleDependencies) && rootPkg.bundleDependencies.includes('dsh-market-ui'))
 assert.equal(typeof rootPkg.scripts?.prepack, 'string')
 assert.ok(existsSync('plugin-market/scripts/prepare-bundled-ui.mjs'), 'prepack 暂存脚本存在')
-assert.ok(rootPkg.files.includes('ui-market'))
+assert.ok(!rootPkg.files.includes('ui-market'), 'files 不重复收录 ui-market：内嵌副本由 bundleDependencies 随 node_modules/dsh-market-ui 分发，源码目录继续保留在仓库与 prepack 暂存来源')
 assert.equal(rootPkg.dsh.client.platform, 'web', '主包只声明设置面板用的客户端模块')
 assert.equal(rootPkg.exports['./client'], './lib/client-settings.js')
 

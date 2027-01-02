@@ -586,6 +586,20 @@ try {
   expect('输入变化后旧请求 A 的迟到结果不得渲染到比对结果区', await evaluate(client, "(() => { const r = document.querySelector('.dshpm-compareResult'); return r === null || !r.textContent.includes('slow-a'); })()"))
   // 清空按钮清空输入并使结果消失
   await evaluate(client, "(() => { const btn = document.querySelector('.dshpm-clearCompareBtn'); if (btn) btn.click(); return true; })()")
+  // 慢文件 A 读取中切换手动粘贴：A 迟到不得覆盖粘贴文本，且文件标记已清除
+  await evaluate(client, "(() => { const panel = document.querySelector('[data-testid=\"compare-panel\"]'); if (!panel) document.querySelector('.dshpm-toggleCompareBtn').click(); return true; })()")
+  await waitFor(client, "document.querySelector('[data-testid=\"compare-panel\"]') !== null", 8000, '慢文件测试前展开面板')
+  await evaluate(client, "(() => { let resolveText; window.__slowFileResolve = (v) => { resolveText(v) }; const f = new File(['{}'], 'slow-paste-race.json', { type: 'application/json' }); f.text = () => new Promise(r => { resolveText = r }); const inp = document.querySelector('.dshpm-pickFileLabel input[type=file]'); const dt = new DataTransfer(); dt.items.add(f); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); return true; })()")
+  // 打开粘贴框（若未展开）并输入手动文本
+  await evaluate(client, "(() => { if (!document.querySelector('.dshpm-compareInput')) document.querySelector('.dshpm-pasteToggleBtn').click(); return true; })()")
+  await waitFor(client, "document.querySelector('.dshpm-compareInput') !== null", 5000, '粘贴输入框展开')
+  await evaluate(client, "(() => { const t = document.querySelector('.dshpm-compareInput'); const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set; setter.call(t, 'manual-paste-wins'); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()")
+  await evaluate(client, "window.__slowFileResolve('slow-file-content-must-lose'); true")
+  await new Promise(r => setTimeout(r, 200))
+  expect('慢文件 A 切换手动粘贴后：A 迟到不覆盖粘贴内容且文件标记已清除', await evaluate(client, "document.querySelector('.dshpm-compareInput').value === 'manual-paste-wins' && !document.querySelector('[data-testid=\"compare-file-meta\"]')"))
+  // 清空并切回可更新页，保持后续 [4] 批量更新流程的前置页签状态
+  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"updates\"]').click(); true")
+  await waitFor(client, "document.querySelector('.dshpm-updatesPanel') !== null", 8000, '慢文件竞态测试后回到可更新页')
   // 切回可更新页确认切页保留页签状态机且不报错
   await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"updates\"]').click(); true")
   await waitFor(client, "document.querySelector('.dshpm-updatesPanel') !== null", 8000, '从管理工具切回可更新页')

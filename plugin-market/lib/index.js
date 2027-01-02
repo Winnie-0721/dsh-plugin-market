@@ -1447,8 +1447,10 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
             return
           }
           const loaded = await catalog.ensure().catch(() => ({ ok: false }))
-          if (loaded.ok !== true || !loaded.cache || loaded.cache.stale === true || !Array.isArray(loaded.cache.plugins)) {
-            sendError(res, 502, 'catalog-unavailable', { message: '目录暂不可用或已过期，无法核实哪些暂缓规则失效，未清理任何规则。' })
+          // SWR 再验证期间 ensure() 立即返回旧缓存（revalidating:true、stale:false）：旧数据尚未与上游核对完，
+          // 绝不能据此判定哪些暂缓规则「已失效」，等后台刷新落地后再试。
+          if (loaded.ok !== true || !loaded.cache || loaded.revalidating === true || loaded.cache.revalidating === true || loaded.cache.stale === true || !Array.isArray(loaded.cache.plugins)) {
+            sendError(res, 502, 'catalog-unavailable', { message: loaded.revalidating === true || (loaded.cache && loaded.cache.revalidating === true) ? '目录正在后台更新，为避免旧数据误判，请稍后再检查或清理失效暂缓规则。' : '目录暂不可用或已过期，无法核实哪些暂缓规则失效，未清理任何规则。' })
             return
           }
           const joined = joinBundles(rawBundles, loaded.cache.plugins)

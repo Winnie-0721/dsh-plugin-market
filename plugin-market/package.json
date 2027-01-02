@@ -56,8 +56,7 @@
     "locale",
     "icon.svg",
     "docs/DETAIL.md",
-    "docs/DETAIL.zh.md",
-    "ui-market"
+    "docs/DETAIL.zh.md"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.0 <5"

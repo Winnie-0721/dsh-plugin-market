@@ -1,7 +1,7 @@
 # deepseek-harness-market — bundle patch layer.
 #
 # 第一行：市场宿主后端（目录、安装/更新路由、后台任务），注入 webServer 后提供 /plugin-market 接口。
-# 第二行：独立的「插件市场ui界面」客户端组件（裸包名 dsh-market-ui，经主包 file: 依赖链接到 ui-market/）。
+# 第二行：独立的「插件市场ui界面」客户端组件（裸包名 dsh-market-ui，由主包 bundleDependencies 内嵌在 node_modules/dsh-market-ui 分发；仓库源码位于 ui-market/）。
 # 拆开的目的：界面行可单独启停而不影响后端；详情页「包含的组件」显示各自的标题、描述与行 ID/包名。
 # 注意行 id 与包名不要写成同一个字符串（界面会分别列出 rowId 与 moduleName，相同就会重复显示）。
 - insert:

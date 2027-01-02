@@ -284,4 +284,36 @@ await check('体检：busy 期间重复点击只发 1 次；首次失败 unknown
 })
 
 console.log('\n管理工具页回归：' + passed + '/' + (passed + failures.length) + ' 通过')
+
+await check('比对竞态：慢速读取文件 A 时用户切换手动粘贴，A 迟到内容不得覆盖粘贴文本且文件标记清除', async () => {
+  const fileResolvers = []
+  const step = createMarketHandlers({})
+  // 先选一个正常文件 A，但挂起它的 text() 读取
+  step().handleCompareFileSelect({ name: 'slow-a.json', size: 120, text: () => new Promise(r => fileResolvers.push(r)) })
+  assert.equal(step().getText(), '', '慢文件尚未读完时文本仍为空')
+  // 用户在粘贴框输入手动内容：必须立即作废旧文件读取、清除文件标记
+  const pasted = JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'manual-paste' }] })
+  step().handleCompareTextChange(pasted)
+  assert.equal(step().getText(), pasted)
+  assert.equal(step().getFileInfo(), null, '切换手动输入后旧文件标记（compareFileInfo）必须立即清除')
+  fileResolvers[0](JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'STALE-FILE-A' }] }))
+  await tick()
+  assert.equal(step().getText(), pasted, '慢文件 A 的迟到内容绝不能覆盖手动粘贴的文本')
+  assert.equal(step().getFileInfo(), null)
+})
+
+await check('文件/粘贴共用同一 compareManifest 输入令牌域：连续操作交错均只保留最后一次输入', async () => {
+  const fileResolvers = []
+  const step = createMarketHandlers({})
+  const p1 = JSON.stringify({ kind: 'dsh-market-manifest', packages: [{ name: 'first-paste' }] })
+  const p2 = JSON.stringify({ kind: 'dsh-market-manifest', packages: [{ name: 'second-paste' }] })
+  step().handleCompareTextChange(p1)
+  step().handleCompareFileSelect({ name: 'mid.json', size: 50, text: () => new Promise(r => fileResolvers.push(r)) })
+  step().handleCompareTextChange(p2)
+  fileResolvers[0]('{"from":"mid.json"}')
+  await tick()
+  assert.equal(step().getText(), p2)
+  assert.equal(step().getFileInfo(), null)
+})
+
 if (failures.length) process.exit(1)

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+下一正式版本计划为 2.0.0，开发期间主包与内嵌 UI 继续使用 1.5.0。
+
+- 发现页增加来源筛选和搜索相关性排序，重复目录 ID 禁止安装。安装入口移到详情页，集中查看版本、兼容范围、发布记录、来源与风险。
+- 可更新页保留勾选和暂缓，更新后显示回读版本。管理工具移至右上角。启停、配置和卸载继续使用 DSH 原生「我的」页。
+
 - **修复「未收录进目录的包被误报为暂时无法确认版本」**：当第三方 registry 插件（如 `dsh-prime-memory`）未被收录进社区目录时，服务端通过宿主 `pluginManager.listVersions`（有界 5 分钟缓存、并发上限 2、2.5s 超时与取消）核实 npm registry 最新版本——已是最新版或存在新版时返回真实 `latest` 并标 `latestSource: 'registry'`，不再计入 `catalog.unknown`；确因断网/源不可达查不到的才保留 unknown 提示，并在界面明确点名具体包名与处理方式（目录整体离线时不误算 unknown）。
 
 - **MARKET-GATE-01**：CI gate 与 host-smoke 均显式固定 pnpm 12.14.0 与 Node 24.22.3 并把版本写入日志（修复 gate job 缺 pnpm 导致 `pnpm pack` 测试失败）；新增 `verify/ci-pnpm.test.mjs` 回归。

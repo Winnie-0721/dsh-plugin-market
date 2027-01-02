@@ -193,6 +193,7 @@ export function createInstallJobQueue(options = {}) {
         expectedNpmVersion: job.expectedNpmVersion ?? null,
         expectedInstalledVersion: job.expectedInstalledVersion ?? null,
         catalogId: job.catalogId ?? null,
+        catalogFingerprint: job.catalogFingerprint,
         skipIfChanged: job.skipIfChanged === true,
         repoIdentity: job.repoIdentity ?? null,
         cancelRequested: job.cancelRequested
@@ -327,6 +328,7 @@ export function createInstallJobQueue(options = {}) {
       expectedNpm: typeof input.expectedNpm === 'string' && input.expectedNpm !== '' ? input.expectedNpm : null,
       expectedNpmVersion: typeof input.expectedNpmVersion === 'string' && input.expectedNpmVersion !== '' ? input.expectedNpmVersion : null,
       expectedInstalledVersion: typeof input.expectedInstalledVersion === 'string' && input.expectedInstalledVersion !== '' ? input.expectedInstalledVersion : null,
+      catalogFingerprint: typeof input.catalogFingerprint === 'string' ? input.catalogFingerprint : null,
       catalogId: typeof input.catalogId === 'string' && input.catalogId !== '' ? input.catalogId : null,
       skipIfChanged: input.skipIfChanged === true,
       repoIdentity: input.repoIdentity !== null && typeof input.repoIdentity === 'object' ? input.repoIdentity : null,

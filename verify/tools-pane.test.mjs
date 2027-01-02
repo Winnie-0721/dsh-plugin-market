@@ -116,7 +116,11 @@ await check('HealthSection：warnings 含 info 如实分组；error 默认展开
     ]
   }
   const closed = ui.render(ui.HealthSection, { healthData: data, expandedGroups: { error: true } })
-  assert.ok(textOf(closed).includes('health.summaryWarnings'), 'findings 事项数提示，不等于异常插件数')
+  assert.ok(textOf(closed).includes('health.summaryWarnings{"count":1}'), '普通提示不计入待关注')
+  const mixed = ui.render(ui.HealthSection, { healthData: {
+    ...data, verdict: 'issues', findings: [...data.findings, { severity: 'error', code: 'restore-failed' }]
+  } })
+  assert.ok(textOf(mixed).includes('health.summaryIssues{"count":1} · health.summaryWarnings{"count":1}'))
   assert.equal(closed.children.filter(n => n && n.props && n.props.className && n.props.className.includes('dshpm-healthGroup')).length >= 0, true)
   const openInfo = ui.render(ui.HealthSection, { healthData: data, expandedGroups: { warn: true, info: true } })
   const findings = walk(openInfo).filter(n => n.props && n.props.className === 'dshpm-healthFinding')
@@ -135,7 +139,11 @@ await check('HealthSection：unknown verdict 不显示全绿；有旧结果的�
   assert.equal(walk(failed).find(n => n.props && n.props['data-health-verdict']).props['data-health-verdict'], 'unknown')
   assert.ok(walk(failed).some(n => n.props && n.props['data-health-error'] === 'true'), '显示失败回执')
   assert.ok(textOf(failed).includes('health.staleAfterFail'), '保留上次结果提示')
+  assert.ok(textOf(failed).includes('health.unknown'))
+  assert.ok(!textOf(failed).includes('health.ok'), '失败后不再显示上次检查的正常结论')
   const loading = ui.render(ui.HealthSection, { healthData: prev, healthBusy: true })
+  assert.ok(textOf(loading).includes('health.checking'))
+  assert.ok(!textOf(loading).includes('health.ok'))
   assert.equal(buttons(loading).find(b => String(b.props.className).includes('dshpm-healthRunBtn')).props.disabled, true)
 })
 
@@ -150,6 +158,7 @@ await check('ToolsPane 近期操作：体检后有记录才显示，按时间倒
   const rows = walk(tree).filter(n => n.props && n.props.className === 'dshpm-opRow')
   assert.equal(rows.length, 2)
   assert.ok(textOf(rows[0]).includes('pkg-b'), '最新操作排最前')
+  assert.ok(textOf(rows[0]).includes(new Date(200).toLocaleString()), '时间戳渲染为本地时间')
   assert.ok(textOf(tree).includes('tools.opRestoreFailed'))
 })
 
@@ -281,6 +290,55 @@ await check('体检：busy 期间重复点击只发 1 次；首次失败 unknown
   assert.equal(hs.data.verdict, 'ok', '保留上次结果')
   assert.equal(hs.stale, true, '标记为过期')
   assert.ok(hs.error)
+})
+
+await check('比对竞态：慢速读取文件 A 时用户切换手动粘贴，A 迟到内容不得覆盖粘贴文本且文件标记清除', async () => {
+  const fileResolvers = []
+  const step = createMarketHandlers({})
+  // 先选一个正常文件 A，但挂起它的 text() 读取
+  step().handleCompareFileSelect({ name: 'slow-a.json', size: 120, text: () => new Promise(r => fileResolvers.push(r)) })
+  assert.equal(step().getText(), '', '慢文件尚未读完时文本仍为空')
+  // 用户在粘贴框输入手动内容：必须立即作废旧文件读取、清除文件标记
+  const pasted = JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'manual-paste' }] })
+  step().handleCompareTextChange(pasted)
+  assert.equal(step().getText(), pasted)
+  assert.equal(step().getFileInfo(), null, '切换手动输入后旧文件标记（compareFileInfo）必须立即清除')
+  fileResolvers[0](JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'STALE-FILE-A' }] }))
+  await tick()
+  assert.equal(step().getText(), pasted, '慢文件 A 的迟到内容绝不能覆盖手动粘贴的文本')
+  assert.equal(step().getFileInfo(), null)
+})
+
+await check('文件/粘贴共用同一 compareManifest 输入令牌域：连续操作交错均只保留最后一次输入', async () => {
+  const fileResolvers = []
+  const step = createMarketHandlers({})
+  const p1 = JSON.stringify({ kind: 'dsh-market-manifest', packages: [{ name: 'first-paste' }] })
+  const p2 = JSON.stringify({ kind: 'dsh-market-manifest', packages: [{ name: 'second-paste' }] })
+  step().handleCompareTextChange(p1)
+  step().handleCompareFileSelect({ name: 'mid.json', size: 50, text: () => new Promise(r => fileResolvers.push(r)) })
+  step().handleCompareTextChange(p2)
+  fileResolvers[0]('{"from":"mid.json"}')
+  await tick()
+  assert.equal(step().getText(), p2)
+  assert.equal(step().getFileInfo(), null)
+})
+
+await check('超限文件不读入内存，空文件提示无效，重新粘贴可继续比对', async () => {
+  const step = createMarketHandlers({})
+  const ui = makeUI({})
+  const render = () => ui.render(ui.ManifestSection, { compareOpen: true, compareText: step().getText(), compareFileInfo: step().getFileInfo() })
+  const error = () => walk(render()).find(n => n.props?.['data-compare-error'])?.props['data-compare-error']
+  step().handleCompareTextChange('{}')
+  step().handleCompareFileSelect({ name: 'large.json', size: 65537, text: () => assert.fail('不应读取超限文件') })
+  assert.equal(error(), 'too-large')
+  assert.equal(step().getText(), '')
+  step().handleCompareFileSelect({ name: 'empty.json', size: 0, text: async () => '' })
+  await tick()
+  assert.equal(error(), 'invalid')
+  step().handleCompareTextChange('{}')
+  assert.equal(error(), undefined)
+  assert.equal(step().getFileInfo(), null)
+  assert.ok(buttons(render()).find(b => String(b.props.className).includes('dshpm-clearCompareBtn')))
 })
 
 console.log('\n管理工具页回归：' + passed + '/' + (passed + failures.length) + ' 通过')

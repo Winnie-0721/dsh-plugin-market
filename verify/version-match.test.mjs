@@ -2,6 +2,7 @@
  * 断言：/status 报的版本等于 package.json 的版本（防止版本号在代码里写死后漂移）。
  * 用假 ctx 注入 webServer.register，抓一条本机 http 请求即可。
  */
+import { withTestProfile } from './lib/test-profile.mjs'
 import { listenLocal } from './lib/listen-local.mjs'
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -20,7 +21,7 @@ const ctx = {
   effect(fn) { const d = fn(); return typeof d === 'function' ? d : () => {} },
   on() { return () => {} },
 }
-mod.apply(ctx)
+mod.apply(withTestProfile(ctx))
 if (route === null) throw new Error('apply 没有注册路由')
 
 const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })

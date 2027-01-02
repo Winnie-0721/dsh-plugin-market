@@ -60,6 +60,25 @@ function makeClient(over = {}) {
 }
 
 console.log('\n[1] P0：安装预览竞态（交错响应与关闭失效）')
+await check('确认只接收目录身份和宿主预检一致的目标，更新允许已安装提示', async () => {
+  const inputs = [
+    { id: 'wrong' },
+    { inspect: { state: 'verified-registry', nameMatches: false } },
+    { npmVersion: '2.0.0', inspect: { state: 'verified-registry', versionMatches: false } },
+    { inspect: { state: 'refused', problem: 'incompatible-version' } },
+    { inspect: { state: 'refused', problem: 'already-installed' } },
+    { kind: 'update', inspect: { state: 'refused', problem: 'already-installed' } }
+  ]
+  let confirmed
+  const ui = makeClient({ api: { targetPreview: async ({ id }) => ({ preview: {
+    id, kind: 'install', fingerprint: { id }, ...inputs[Number(id)]
+  } }) } })
+  ui.openTrustPreview(inputs.map((p, i) => ({ id: String(i), kind: p.kind || 'install' })), rows => { confirmed = rows })
+  await new Promise(resolve => setImmediate(resolve))
+  ui.confirmTrustPreview()
+  assert.deepEqual(Array.from(confirmed, row => row.id), ['5'])
+})
+
 await check('取消 A 立即开 B：A 的迟到响应不覆盖 B 的弹窗与确认目标', async () => {
   const pending = {}
   const api = { targetPreview(body) { return new Promise(resolve => { pending[body.name] = resolve }) } }

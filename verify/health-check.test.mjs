@@ -1,4 +1,5 @@
 /** MARKET-HEALTH-01：体检分类、摘要持久化与脱敏、非 owner、不自动修复回归 */
+import { withTestProfile } from './lib/test-profile.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
@@ -43,6 +44,7 @@ await check('坏包（error / availability=missing）、fiberPhase=failed、启�
   const r = evaluateHealth({
     managerAvailable: true,
     bundles: [
+      { name: 'restore-err', installed: true, availability: 'profile', version: '1.0.0' },
       { name: 'broken-pkg', installed: true, enabled: true, availability: 'profile', error: { code: 'operation-error', diagnostic: 'patch missing' } },
       { name: 'missing-pkg', installed: true, enabled: true, availability: 'missing' },
       { name: 'failed-fiber', installed: true, enabled: true, availability: 'profile', rows: [{ rowId: 'rf', entryId: 'failed-e' }] },
@@ -59,6 +61,24 @@ await check('坏包（error / availability=missing）、fiberPhase=failed、启�
   }
   assert.equal(r.verdict, 'issues')
   assert.ok(r.findings.every((f) => f.fixableHere === false), '体检绝不自动修复')
+})
+
+await check('近期操作按当前已安装包去重，恢复、卸载、无关包及版本已吻合不再报错', () => {
+  const bundles = ['demo-pkg', 'warn', 'recovered', 'matched', 'removed', 'protected'].map(name => ({
+    name, installed: name !== 'removed', official: name === 'protected', availability: 'profile', version: 'v1.0.0'
+  }))
+  const failure = (packageName, code = 'restore-failed') => ({ kind: 'update', packageName, version: '2.0.0', code })
+  const recentOps = [
+    failure('DEMO-pkg'), failure('demo-pkg'), failure('warn', 'version-mismatch'), failure('warn', 'version-mismatch'),
+    { ...failure('recovered', 'ok'), kind: 'install' }, failure('recovered'),
+    { ...failure('matched', 'version-mismatch'), version: '1.0.0' },
+    failure('gone'), failure('removed'), failure('protected')
+  ]
+  const { findings } = evaluateHealth({ bundles, recentOps })
+  assert.deepEqual(findings.map(f => [f.package, f.code]), [['demo-pkg', 'restore-failed'], ['warn', 'update-unverified']])
+  assert.ok(findings.every(f => !f.suggestion.includes('dsh plugin add')))
+  assert.equal(evaluateHealth({ bundles: [], recentOps }).verdict, 'ok')
+  assert.equal(evaluateHealth({ bundlesError: true, recentOps }).verdict, 'unknown')
 })
 
 console.log('\n[2] 摘要持久化（上限 50、30 天、脱敏无路径/凭据/查询参数/原始 log）')
@@ -102,7 +122,7 @@ await check('listBundles 抛错时 /health 回 verdict=unknown；连续 GET 不�
   }
   process.env.DSHM_REGISTRY_URL = 'http://127.0.0.1:1/unreachable.json'
   const mod = await import(pathToFileURL(join(process.cwd(), 'plugin-market/lib/index.js')).href + '?health=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   const srv = http.createServer((q, s) => { void route.handler(q, s, peer) })
   await listenLocal(srv)
   const base = 'http://127.0.0.1:' + srv.address().port
@@ -113,6 +133,19 @@ await check('listBundles 抛错时 /health 回 verdict=unknown；连续 GET 不�
     const r1 = await (await fetch(base + '/plugin-market/health')).json()
     assert.equal(r1.health.verdict, 'unknown')
     assert.ok(r1.health.findings.every((f) => !String(f.evidence).includes('C:\\Users')), 'findings 不得泄漏本机路径')
+    manager.listBundles = async () => null
+    const read = async () => (await (await fetch(base + '/plugin-market/health')).json()).health
+    assert.equal((await read()).verdict, 'unknown')
+    manager.listBundles = async () => [{ name: 'demo', enabled: true, installed: true, rows: [{ entryId: 'demo' }] }]
+    for (const listPlugins of [undefined, async () => null, async () => { throw new Error('not ready') }]) {
+      manager.listPlugins = listPlugins
+      const report = await read()
+      assert.equal(report.verdict, 'unknown')
+      assert.ok(report.findings.some(f => f.code === 'plugins-read-failed'))
+      assert.ok(!report.findings.some(f => ['enabled-but-not-running', 'bundles-read-failed'].includes(f.code)))
+    }
+    manager.listPlugins = async () => [{ entryId: 'demo', fiberPhase: 'active' }]
+    assert.equal((await read()).verdict, 'ok')
     const callsBefore = listCalls
     await new Promise((r) => setTimeout(r, 1200))
     assert.equal(listCalls, callsBefore, '两次请求之间不得有后台循环扫描')

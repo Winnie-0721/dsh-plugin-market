@@ -83,6 +83,8 @@ const INJECTED_CATALOG = {
   ok: true,
   items: Array.from({ length: 24 }, (_, i) => ({
     name: `@fixture/list-${i}`, spec: `@fixture/list-${i}`, id: `fixture/${i}`,
+    owner: 'fixture', sourceKind: 'npm', npm: '@fixture/list-' + i, dshRange: '>=0.4.0-0',
+    changelog: 'Improved search results',
     description: `列表底栏夹具 ${i}`,
     version: '1.0.0',
     stars: 100 - i,
@@ -164,10 +166,14 @@ try {
     } else if (path === 'install-jobs') {
       payload = { ok: true, active: [], finished }
     } else if (path === 'catalog') {
+      if (url.searchParams.get('source') === 'npm' && url.searchParams.get('query') === '@fixture/list-0') {
+        payload = { ...INJECTED_CATALOG, items: INJECTED_CATALOG.items.slice(0, 1), page: { page: 1, pages: 1, total: 1 } }
+      } else {
       const empty = url.searchParams.get('query') === '@fixture/no-such-plugin-zzz'
       const page = Number(url.searchParams.get('page')) || 1
       payload = { ...INJECTED_CATALOG, page: { ...INJECTED_CATALOG.page, page } }
       if (empty) Object.assign(payload, { items: [], page: { page: 1, pages: 1, total: 0 } })
+      }
     } else if (isStatus) {
       payload = {
         ok: true, plugin: { name: 'deepseek-harness-market', version: '1.5.0' },
@@ -196,7 +202,9 @@ try {
           npmVersion: ver,
           repo: null, path: null, commit: null,
           risk: { state: 'unscanned', redLines: [], checkedAt: null },
-          inspect: { state: 'verified-registry', kind: 'registry', name: '@fixture/item', version: ver, bundle: true, nameMatches: true, versionMatches: true, registry: 'https://registry.npmjs.org' },
+          inspect: reqBody.kind === 'update' && reqBody.id === 'fixture/0'
+            ? { state: 'refused', problem: 'already-installed' }
+            : { state: 'verified-registry', kind: 'registry', name: '@fixture/item', version: ver, bundle: true, nameMatches: true, versionMatches: true, registry: 'https://registry.npmjs.org' },
           fingerprint: { id: reqBody.id || reqBody.name || 'fixture', kind: 'npm', version: ver },
           via: 'id'
         }
@@ -240,8 +248,13 @@ try {
       delay = 400 // 拖出「正在更新…」窗口，让按钮文字变化被量到
     } else if (isInstall) {
       if (posted.includes('fixture/list-0')) {
+        const isUpdate = JSON.parse(posted).kind === 'update'
+        const sample = INJECTED_CATALOG.items[0]
+        sample.installedVersion = isUpdate ? '1.1.0' : '1.0.0'
+        sample.updateAvailable = false
+        if (isUpdate) Object.assign(INJECTED_INSTALLED.bundles.at(-1), { version: '1.1.0', updateAvailable: false })
         INJECTED_CATALOG.items[0].installed = true
-        payload = { ok: true, application: 'applied', changed: true }
+        payload = { ok: true, application: 'applied', changed: true, activation: { state: 'live', enabled: true, versionMatches: true } }
       } else if (posted.includes('second-update')) {
         payload = {
           ok: false,
@@ -334,7 +347,8 @@ try {
   expect('「可更新」页签上有可更新数量角标，且数字来自注入的列表', badge === '2', `实际：${badge}`)
 
   const tabs = await evaluate(client, "Array.from(document.querySelectorAll('.dshpm-tab'), t => t.dataset.tab)")
-  expect('市场内三个页签按顺序为：发现、可更新、管理工具', JSON.stringify(tabs) === '["discover","updates","tools"]', JSON.stringify(tabs))
+  expect('主导航只保留发现和可更新', JSON.stringify(tabs) === '["discover","updates"]', JSON.stringify(tabs))
+  expect('管理工具为独立次级入口', await evaluate(client, "!!document.querySelector('.dshpm-toolsEntry') && !document.querySelector('.dshpm-tabs .dshpm-toolsEntry')"))
   console.log('\n[2b] 提示条不能被压扁（用户报的「显示不全」）')
   await waitFor(client, `document.querySelector('.dshpm-notice') !== null`, 8000, '提示条出现')
   const noticeMetrics = await evaluate(
@@ -535,9 +549,9 @@ try {
   expect('恢复提醒后可更新列表回到 2 条', true)
   expect('可更新页不再混入体检与清单迁移卡片', await evaluate(client, "document.querySelectorAll('.dshpm-updatesPanel .dshpm-healthSection, .dshpm-updatesPanel .dshpm-exportCard').length === 0"))
   // UI-01～UI-04：切到独立「管理工具」页签（tools），无通知角标，不在打开时自动体检
-  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"tools\"]').click(); true")
+  await evaluate(client, "document.querySelector('.dshpm-toolsEntry').click(); true")
   await waitFor(client, "document.querySelector('.dshpm-toolsPane') !== null", 8000, '管理工具页渲染')
-  expect('管理工具页签无虚假通知角标', await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"tools\"] .dshpm-count') === null"))
+  expect('管理工具入口无虚假通知角标', await evaluate(client, "document.querySelector('.dshpm-toolsEntry .dshpm-count') === null"))
   expect('进入管理工具页不自动发起体检（默认未检查态）', await evaluate(client, "document.querySelector('.dshpm-healthSection [data-health-verdict]').getAttribute('data-health-verdict') === 'idle'"))
   await screenshot(client, join(shotDir, 'market-tools-initial-light-wide.png'))
   // 点击「开始体检」→ 结果渲染与分组展开
@@ -546,6 +560,26 @@ try {
   await evaluate(client, "(() => { const heads = document.querySelectorAll('.dshpm-healthGroupHead'); for (const h of heads) { if (h.getAttribute('aria-expanded') === 'false') h.click(); } return true; })()")
   await new Promise(r => setTimeout(r, 120))
   expect('体检结果展示 verdict、profile/宿主元信息与通俗分组标题（含 info 组）', await evaluate(client, "document.querySelectorAll('.dshpm-healthFinding').length >= 1 && document.querySelectorAll('.dshpm-healthGroup[data-severity=\"info\"]').length === 1"))
+  // 截获下载链接，读回浏览器生成的文件内容，不在用户的下载目录写入文件。
+  await evaluate(client, `(() => {
+    document.addEventListener('click', function capture(event) {
+      const anchor = event.target.closest('a[download]');
+      if (!anchor) return;
+      document.removeEventListener('click', capture, true);
+      event.preventDefault();
+      fetch(anchor.href).then(r => r.json()).then(doc => {
+        window.__exportedManifest = { name: anchor.download, doc };
+      });
+    }, true);
+    document.querySelector('.dshpm-exportBtn').click();
+    return true;
+  })()`)
+  await waitFor(client, "!!window.__exportedManifest", 5000, '读取导出文件')
+  expect('导出按钮生成可解析的 JSON 清单', await evaluate(client, `(() => {
+    const { name, doc } = window.__exportedManifest;
+    return name === 'dsh-market-manifest.json' && doc.kind === 'dsh-market-manifest' &&
+      doc.schemaVersion === 1 && Array.isArray(doc.packages);
+  })()`))
   // 清单导出与导入比对：点击导入比对展开内联面板 → 粘贴 JSON → 开始比对
   await evaluate(client, "document.querySelector('.dshpm-toggleCompareBtn').click(); true")
   await waitFor(client, "document.querySelector('[data-testid=\"compare-panel\"]') !== null", 8000, '导入比对面板在当前页展开')
@@ -597,14 +631,11 @@ try {
   await evaluate(client, "window.__slowFileResolve('slow-file-content-must-lose'); true")
   await new Promise(r => setTimeout(r, 200))
   expect('慢文件 A 切换手动粘贴后：A 迟到不覆盖粘贴内容且文件标记已清除', await evaluate(client, "document.querySelector('.dshpm-compareInput').value === 'manual-paste-wins' && !document.querySelector('[data-testid=\"compare-file-meta\"]')"))
-  // 清空并切回可更新页，保持后续 [4] 批量更新流程的前置页签状态
-  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"updates\"]').click(); true")
-  await waitFor(client, "document.querySelector('.dshpm-updatesPanel') !== null", 8000, '慢文件竞态测试后回到可更新页')
   // 切回可更新页确认切页保留页签状态机且不报错
   await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"updates\"]').click(); true")
   await waitFor(client, "document.querySelector('.dshpm-updatesPanel') !== null", 8000, '从管理工具切回可更新页')
-  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"tools\"]').click(); true")
-  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"tools\"]').click(); true")
+  await evaluate(client, "document.querySelector('.dshpm-toolsEntry').click(); true")
+  await evaluate(client, "document.querySelector('.dshpm-toolsEntry').click(); true")
   await waitFor(client, "document.querySelector('.dshpm-toolsPane') !== null", 8000, '再切回管理工具页')
   // 文件选择路径实测：构造 File 通过 DataTransfer 触发 input change
   await evaluate(client, "document.querySelector('.dshpm-toggleCompareBtn').click(); true")
@@ -1468,17 +1499,42 @@ try {
     expect('[16] 点「下一页」回顶 未抛异常', false, error.message)
   }
 
-  // 真实点击发现页安装按钮，模拟写入后原地更新卡片，无需切页或刷新上游。
+  // 主路径：找到包、查看详情、确认安装、原地回读，再对同一包进行勾选更新。
   const beforeInstall = submissions.length
   const refreshBefore = refreshCalls
-  await evaluate(client, "document.querySelector('.dshpm-cardActions .dshpm-installAction').click()")
-  await confirmTrustModal()
-  await waitFor(client, `(() => {
-    const b = document.querySelector('.dshpm-cardActions .dshpm-installAction')
-    return b?.disabled && /已安装|Installed/.test(b.textContent)
-  })()`, 8000, '安装完成后当前页卡片原地更新')
-  await evaluate(client, "document.querySelector('.dshpm-cardActions .dshpm-installAction').click()")
+  await evaluate(client, `(() => {
+    const source = document.querySelector('.dshpm-sourceSelect')
+    source.value = 'npm'
+    source.dispatchEvent(new Event('change', {bubbles: true}))
+    const search = document.querySelector('.dshpm-input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, '@fixture/list-0')
+    search.dispatchEvent(new Event('input', {bubbles: true}))
+    return true
+  })()`)
+  await waitFor(client, "document.querySelectorAll('.dshpm-card').length === 1", 8000, '来源与搜索共同生效')
+  expect('发现只显示来源、兼容性和详情入口', await evaluate(client, "document.querySelector('.dshpm-card').textContent.includes('>=0.4.0-0') && !document.querySelector('.dshpm-card .dshpm-installAction')"))
+  await evaluate(client, "document.querySelector('.dshpm-openDetail').click()")
+  await waitFor(client, "!!document.querySelector('.dshpm-detailDialog .dshpm-installAction:not(:disabled)')", 5000, '可在详情安装')
+  expect('详情展示作者、来源、更新日志和风险提示且未写入', submissions.length === beforeInstall && await evaluate(client, `['@fixture', 'npm', 'Improved search results', '未扫描'].every(s => document.querySelector('.dshpm-detailDialog').innerText.includes(s))`))
+  await screenshot(client, join(shotDir, 'market-detail.png'))
+  await evaluate(client, "document.querySelector('.dshpm-installAction').click()")
+  await confirmTrustModal(true)
+  await waitFor(client, "document.querySelector('.dshpm-card')?.innerText.includes('已安装 v1.0.0')", 8000, '卡片回读版本')
+  await evaluate(client, "document.querySelector('.dshpm-openDetail').click()")
+  await waitFor(client, "document.querySelector('.dshpm-installAction')?.disabled", 5000, '已安装时禁止重复写入')
+  await evaluate(client, "document.querySelector('.dshpm-installAction').click(); document.querySelector('.dshpm-detailDialogHead button').click()")
   expect('安装完成后禁止重复点击且没有强制刷新上游', submissions.length === beforeInstall + 1 && refreshCalls === refreshBefore)
+  INJECTED_INSTALLED.bundles.push({ name: '@fixture/list-0', installed: true, version: '1.0.0', latest: '1.1.0', catalogId: 'fixture/0', update: 'registry', updateAvailable: true })
+  INJECTED_CATALOG.items[0].version = '1.1.0'
+  await evaluate(client, "document.querySelector('[data-tab=updates]').click()")
+  await waitFor(client, "!!document.querySelector('.dshpm-updateRow[data-name=\"@fixture/list-0\"]')", 8000, '同一包出现新版本')
+  await evaluate(client, "document.querySelector('.dshpm-updateRow[data-name=\"@fixture/list-0\"] input').click()")
+  await waitFor(client, "!!document.querySelector('.dshpm-updateSelectedBtn:not(:disabled)')", 5000, '勾选更新')
+  await evaluate(client, "document.querySelector('.dshpm-updateSelectedBtn').click()")
+  await waitFor(client, "document.querySelector('.dshpm-trustModal')?.innerText.includes('插件已安装')", 8000, '更新时已安装属于正常状态')
+  await confirmTrustModal()
+  await waitFor(client, "document.querySelector('.dshpm-receipts')?.innerText.includes('当前安装 1.1.0')", 8000, '更新后仍可核对真实安装版本')
+  expect('只更新所选条目并携带原版本', submissions.length === beforeInstall + 2 && submissions.at(-1).expectedInstalledVersion === '1.0.0' && submissions.at(-1).name === '@fixture/list-0')
   simulateOffline = true
   await evaluate(client, "document.querySelector('[data-tab=updates]').click()")
   await waitFor(client, "document.querySelector('.dshpm-updatesPanel')?.textContent.includes('目录还没就绪')", 8000, '离线状态说明')
@@ -1493,7 +1549,9 @@ try {
   await waitFor(client, "!!document.querySelector('button:has(.dshpm-panelGlyph)')", 20000, '只读态入口')
   await evaluate(client, "document.querySelector('button:has(.dshpm-panelGlyph)').click()")
   await waitFor(client, "!!document.querySelector('.dshpm-card')", 10000, '只读态发现页')
-  expect('只读时保留卡片且禁用安装', await evaluate(client, "document.querySelector('.dshpm-cardActions .dshpm-installAction')?.disabled === true"))
+  await evaluate(client, "document.querySelector('.dshpm-openDetail').click()")
+  await waitFor(client, "!!document.querySelector('.dshpm-detailDialog')", 5000, '只读态仍可查看详情')
+  expect('只读时保留卡片且禁用安装', await evaluate(client, "document.querySelector('.dshpm-installAction')?.disabled === true"))
 } catch (error) {
   expect('测试执行未抛异常', false, error.message + '\nconsoleErrors:\n' + consoleErrors.slice(0, 5).map(s => s.split('\n').slice(0, 4).join(' | ')).join('\n'))
 } finally {

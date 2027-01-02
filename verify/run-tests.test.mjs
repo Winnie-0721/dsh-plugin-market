@@ -16,7 +16,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -47,6 +47,7 @@ function check(name, fn) {
 function runRunner(dir, extraArgs = [], timeoutMs = 20000) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [RUNNER, '--dir', dir, '--min', '0', ...extraArgs], {
+      env: { ...process.env, DSH_PROFILE: 'desktop', DSH_HOME: dir },
       stdio: ['ignore', 'pipe', 'pipe']
     })
     let out = ''
@@ -76,9 +77,16 @@ function makeFixture(name, files) {
 
 try {
   // ── 夹具 ──
+  const probe = `
+    import assert from 'node:assert/strict'
+    import { existsSync, writeFileSync } from 'node:fs'
+    assert.equal(process.env.DSH_PROFILE, undefined)
+    assert.ok(existsSync(process.env.DSH_HOME))
+    writeFileSync(new URL(import.meta.url + '.home'), process.env.DSH_HOME)
+  `
   const green = makeFixture('green', {
-    'a.test.mjs': 'console.log("a ok")\n',
-    'b.test.mjs': 'console.log("b ok")\n'
+    'a.test.mjs': probe,
+    'b.test.mjs': probe
   })
   const bad = makeFixture('bad', {
     'ok.test.mjs': 'console.log("ok")\n',
@@ -133,6 +141,15 @@ try {
   check('全部通过时退出 0，并报告通过数', () => {
     assert.equal(rGreen.code, 0, `应当退出 0，实际 ${rGreen.code}\n${rGreen.out}`)
     assert.match(rGreen.out, /回归测试通过 2\/2/, `应报告 2/2\n${rGreen.out}`)
+  })
+
+  check('子进程不继承桌面 profile，临时 DSH_HOME 独立且已清理', () => {
+    const homes = ['a', 'b'].map(name => readFileSync(join(green, name + '.test.mjs.home'), 'utf8'))
+    assert.notEqual(homes[0], homes[1])
+    for (const home of homes) {
+      assert.notEqual(home, green)
+      assert.equal(existsSync(home), false)
+    }
   })
 
   console.log('\n[2] 失败必须被抓住')

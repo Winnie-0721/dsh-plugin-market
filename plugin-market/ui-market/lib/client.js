@@ -48,6 +48,19 @@ var STYLES = `
 /* 根据嵌入面板的可用宽度排版，侧栏展开时也可切换窄版。 */
 .dshpm-root { container:dshpm / inline-size; --pm-line:var(--dsw-alias-border-l2,#0000001a); --pm-muted:var(--dsw-alias-label-secondary,#61666b); --pm-soft:color-mix(in srgb,currentColor 4%,transparent); }
 .dshpm-marketBar { display:flex; align-items:center; justify-content:space-between; gap:6px 20px; flex-wrap:wrap; border-bottom:1px solid var(--pm-line); }
+.dshpm-toolsEntry { margin-left:auto; font-size:.86em; gap:6px; }
+.dshpm-toolsEntry[aria-pressed="true"] { background:var(--dsw-alias-interactive-bg-hover,#2631480f); font-weight:600; }
+.dshpm-marketBar .dshpm-embeddedMeta { margin-left:auto; }
+.dshpm-marketBar .dshpm-embeddedMeta + .dshpm-toolsEntry { margin-left:0; }
+.dshpm-cardFacts { display:flex; align-items:center; gap:6px; min-width:0; flex-wrap:wrap; color:var(--pm-muted); font-size:.79em; overflow-wrap:anywhere; }
+.dshpm-cardFacts .dshpm-source { color:var(--dsw-alias-label-primary,#0f1115); font-weight:500; }
+.dshpm-cardFacts .dshpm-source::after { content:"·"; margin-left:6px; }
+.dshpm-cardActions .dshpm-btn.dshpm-openDetail { margin:0 0 0 auto; }
+.dshpm-detailDialogActions { flex-wrap:wrap; }
+.dshpm-detailDialogActions .dshpm-detailHint { flex:1 1 180px; }
+.dshpm-receipts { font-size:.86em; padding:12px 0; border-top:1px solid var(--pm-line); overflow-wrap:anywhere; }
+.dshpm-receipts summary { cursor:pointer; font-weight:600; }
+.dshpm-receipts .dshpm-updateResult { display:flex; gap:8px; flex-wrap:wrap; }
 .dshpm-tabs { display:flex; align-items:stretch; gap:20px; }
 .dshpm-tab { display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; min-height:40px; border:none; background:transparent; color:var(--pm-muted); font:inherit; font-size:.93em; line-height:20px; padding:6px 0 10px; cursor:pointer; }
 .dshpm-tab[data-active="true"] { color:var(--dsw-alias-label-primary,#0f1115); font-weight:600; }
@@ -585,8 +598,8 @@ window.__ModuleLoader__.load({
         "health.idle": "未检查 · 按需运行",
         "health.start": "开始体检",
         "health.rerun": "重新体检",
-        "health.summaryWarnings": "发现 {count} 项待关注事项",
-        "health.summaryIssues": "发现 {count} 项异常事项",
+        "health.summaryWarnings": "{count} 项待关注",
+        "health.summaryIssues": "{count} 项异常",
         "health.unknown": "无法完成检查（未知状态不代表正常）",
         "health.staleHint": "上次检查结果已过期，建议重新体检。",
         "health.staleAfterFail": "本次检查失败，下方保留上次结果（已过期，仅供参考）。",
@@ -597,6 +610,9 @@ window.__ModuleLoader__.load({
         "health.evidenceLabel": "证据：{text}",
         "health.codeLabel": "查看内部代码",
         "health.code.unknown": "其他待关注事项",
+        "health.code.manager-unavailable": "插件管理服务不可用",
+        "health.code.bundles-read-failed": "无法读取已安装插件列表",
+        "health.code.plugins-read-failed": "无法读取插件运行状态",
         "health.code.bundle-load-error": "插件加载失败",
         "health.code.plugin-fiber-failed": "插件组件运行异常",
         "health.code.enabled-but-not-running": "插件启用但未运行",
@@ -660,6 +676,31 @@ window.__ModuleLoader__.load({
     "filter.more": "更多分类",
     "filter.less": "收起分类",
         "filter.sort": "排序",
+        "sort.relevance": "最相关",
+        "filter.source": "安装来源",
+        "filter.sources": "全部来源",
+        "filter.archive": "预构建包",
+        "filter.unknown": "来源未知",
+        "detail.compat": "DSH 兼容性",
+        "detail.unverified": "兼容性待确认",
+        "detail.range": "声明支持 DSH {range}",
+        "detail.compatHint": "未提供兼容范围。安装时由 DSH 检查，未扫描不代表安全。",
+        "detail.version": "版本",
+        "detail.changes": "更新日志",
+        "detail.releases": "查看发布记录",
+        "detail.noChanges": "作者未提供更新日志",
+        "detail.checkStatus": "无法读取安装状态，请刷新后重试。",
+        "detail.ambiguous": "目录标识重复，无法确定安装目标。",
+        "detail.mine": "启用、停用、配置和卸载请前往「插件 → 我的」。",
+        "detail.viewUpdates": "前往可更新",
+        "detail.statusUnknown": "安装状态未知",
+        "detail.disabled": "已停用",
+        "detail.installedVersion": "已安装 {version}",
+        "updates.reasonGit": "同一仓库有新版本，已锁定提交",
+        "updates.reasonNpm": "同名 npm 包有新版本",
+        "updates.receipts": "本次更新结果",
+        "updates.actual": "当前安装 {version}",
+        "updates.unconfirmed": "未能核对安装版本",
         "sort.top": "热门",
         "sort.new": "最新",
         "sort.downloads": "下载最多",
@@ -709,7 +750,9 @@ window.__ModuleLoader__.load({
     "trust.scanDate": "扫描日期：{date}",
     "trust.inspectUnavailable": "宿主不支持安装前预检（inspect），将沿用宿主既有安全检查。",
     "trust.inspectRegistryOk": "已核对来源包名与版本",
-    "trust.inspectMismatch": "预检包名/版本与目录不一致，请谨慎！",
+    "trust.inspectMismatch": "宿主返回的包名或版本与目录不一致，请刷新目录后重试。",
+    "trust.existing": "插件已安装。更新前，DSH 会核对目标版本和兼容性。",
+    "trust.unpinned": "目录未提供精确版本，请核对安装来源。",
     "trust.inspectRefused": "宿主预检未通过：{problem}",
     "trust.inspectFormOnly": "仅确认来源形式与主机（{host}）；未经兼容或源码审核。",
     "trust.inspectFailed": "安装前预检暂未完成（{reason}），不会标记为已审核。",
@@ -760,7 +803,7 @@ window.__ModuleLoader__.load({
     "export.cConflict": "来源冲突（{count}）",
     "export.cUnportable": "不可移植项（{count}）",
     "export.exported": "已导出 {count} 个插件的清单 JSON。",
-    "export.tooLargeHint": "清单文本过大（超过 60 KB），请使用小一点的文件。",
+    "export.tooLargeHint": "清单文件或比对请求超过 64 KiB，请缩小清单后重试。",
         "notice.installApplied": "已安装 {name}",
         "notice.updateRestored": "{name} 更新未生效，已自动回装旧版本。",
         "notice.updateRestoreFailed": "{name} 更新未生效，且旧版本自动恢复失败；请在终端执行 dsh plugin add <name>@<旧版本>。",
@@ -976,7 +1019,7 @@ window.__ModuleLoader__.load({
         "detail.added": "收录时间",
         "meta.stars": "★ {count}",
         "meta.downloads": "↓ {count}",
-        "meta.downloadsNoData": "↓ 未发布到 npm",
+        "meta.downloadsNoData": "↓ 暂无下载数据",
         // 右边那颗的就绪态：不能和左边的「重新检查」同文案——两颗黑按钮写一样的字会分不清。
         // 装完的短暂成功态：装完按钮会跳回「插件市场更新」，用户看不到「装好了」这一步。
         "action.selfDone": "更新成功",
@@ -1083,8 +1126,8 @@ window.__ModuleLoader__.load({
         "health.idle": "Not checked yet · runs on demand",
         "health.start": "Start check",
         "health.rerun": "Check again",
-        "health.summaryWarnings": "{count} warning item(s) to review",
-        "health.summaryIssues": "{count} issue item(s) found",
+        "health.summaryWarnings": "{count} warning(s)",
+        "health.summaryIssues": "{count} issue(s)",
         "health.unknown": "Check could not complete (unknown is not healthy)",
         "health.staleHint": "Previous result is stale; consider running the check again.",
         "health.staleAfterFail": "This check failed; showing last result (stale, reference only).",
@@ -1095,6 +1138,9 @@ window.__ModuleLoader__.load({
         "health.evidenceLabel": "Evidence: {text}",
         "health.codeLabel": "Show internal code",
         "health.code.unknown": "Other finding",
+        "health.code.manager-unavailable": "Plugin manager unavailable",
+        "health.code.bundles-read-failed": "Could not read installed plugins",
+        "health.code.plugins-read-failed": "Could not read plugin runtime status",
         "health.code.bundle-load-error": "Plugin failed to load",
         "health.code.plugin-fiber-failed": "Plugin runtime component failed",
         "health.code.enabled-but-not-running": "Plugin enabled but not running",
@@ -1158,6 +1204,31 @@ window.__ModuleLoader__.load({
     "filter.more": "More categories",
     "filter.less": "Fewer categories",
         "filter.sort": "Sort",
+        "sort.relevance": "Relevance",
+        "filter.source": "Install source",
+        "filter.sources": "All sources",
+        "filter.archive": "Archive",
+        "filter.unknown": "Unknown source",
+        "detail.compat": "DSH compatibility",
+        "detail.unverified": "Compatibility unknown",
+        "detail.range": "Requires DSH {range}",
+        "detail.compatHint": "No version range supplied. DSH checks at install time. Unscanned does not mean safe.",
+        "detail.version": "Version",
+        "detail.changes": "Changes",
+        "detail.releases": "View releases",
+        "detail.noChanges": "No release notes supplied",
+        "detail.checkStatus": "Could not read installation status. Refresh and try again.",
+        "detail.ambiguous": "Duplicate catalog ID. Cannot identify an installation target.",
+        "detail.mine": "Enable, disable, configure or uninstall in Plugins → Mine.",
+        "detail.viewUpdates": "View updates",
+        "detail.statusUnknown": "Status unknown",
+        "detail.disabled": "Disabled",
+        "detail.installedVersion": "Installed {version}",
+        "updates.reasonGit": "New version in the same repository, pinned to a commit",
+        "updates.reasonNpm": "Newer version of the same npm package",
+        "updates.receipts": "Update results",
+        "updates.actual": "Now installed {version}",
+        "updates.unconfirmed": "Installed version not confirmed",
         "sort.top": "Popular",
         "sort.new": "Newest",
         "sort.downloads": "Most downloaded",
@@ -1200,7 +1271,9 @@ window.__ModuleLoader__.load({
     "trust.scanDate": "Scanned on {date}",
     "trust.inspectUnavailable": "This host does not support pre-install inspection (inspect). Existing host checks still apply.",
     "trust.inspectRegistryOk": "Registry name and version verified",
-    "trust.inspectMismatch": "Inspected package name/version differs from catalog — review carefully!",
+    "trust.inspectMismatch": "The inspected name or version differs from the catalog. Refresh and try again.",
+    "trust.existing": "Already installed. DSH will check the target version and compatibility before updating.",
+    "trust.unpinned": "No exact version in the catalog. Check the install source.",
     "trust.inspectRefused": "Host preflight refused: {problem}",
     "trust.inspectFormOnly": "Only source form and host confirmed ({host}); not compatibility- or source-audited.",
     "trust.inspectFailed": "Preflight could not complete ({reason}); not marked as reviewed.",
@@ -1251,7 +1324,7 @@ window.__ModuleLoader__.load({
     "export.cConflict": "Source conflicts ({count})",
     "export.cUnportable": "Non-portable entries ({count})",
     "export.exported": "Exported a manifest of {count} plugins.",
-    "export.tooLargeHint": "Manifest text is too large (over 60 KB).",
+    "export.tooLargeHint": "The manifest file or comparison request exceeds 64 KiB.",
         "notice.installApplied": "Installed {name}",
         "notice.updateRestored": "Update to {name} failed; the previous version was restored.",
         "notice.updateRestoreFailed": "Update to {name} failed and restoring the previous version also failed; run dsh plugin add <name>@<old-version> in a terminal.",
@@ -1451,7 +1524,7 @@ window.__ModuleLoader__.load({
         "detail.added": "Added",
         "meta.stars": "★ {count}",
         "meta.downloads": "↓ {count}",
-        "meta.downloadsNoData": "↓ not on npm",
+        "meta.downloadsNoData": "↓ No download data",
         // Must differ from the left button's "Re-check plugins": two black buttons with the
         // same label are indistinguishable.
         // Transient success state: without it the button jumps back to its idle label and the
@@ -1858,6 +1931,7 @@ window.__ModuleLoader__.load({
         var parts = [];
         appendParam(parts, "query", params.query);
         appendParam(parts, "category", params.category);
+        if (params.source && params.source !== "all") appendParam(parts, "source", params.source);
         appendParam(parts, "sort", params.sort);
         appendParam(parts, "page", params.page);
         appendParam(parts, "pageSize", params.pageSize);
@@ -3252,20 +3326,22 @@ function errorCopy(error) {
     }
 
     // ───────────────────────────── 发现页 ─────────────────────────────
+    function sourceLabel(item) {
+      if (item.sourceKind === "tarball") return t("filter.archive");
+      if (item.sourceKind === "git") return "Git";
+      if (item.sourceKind === "npm" || item.npm) return "npm";
+      return t("filter.unknown");
+    }
+
     function PluginCard(props) {
       var item = props.item;
       var busy = props.busy;
-      var readOnly = props.readOnly;
-      var canInstall = item.installable !== false && !!item.spec;
       var installed = !!item.installed;
-      var updateAvailable = !!item.updateAvailable;
-      var installDisabled = readOnly || busy || !canInstall || (installed && !updateAvailable);
-      var installLabel = busy && props.busyKind === "update"
-        ? t("action.updating")
+      var version = item.installedVersion ? "v" + item.installedVersion.replace(/^v/i, "") : "";
+      var status = props.installedKnown === false ? t("detail.statusUnknown")
         : busy ? t("action.installing")
-          : updateAvailable ? t("action.update", { version: item.version || "" })
-            : installed ? t("action.installed") : t("action.install");
-      var installTitle = item.updateBlocked === "git-commit" ? t("updates.gitBlocked") : !canInstall ? t("list.notInstallable") : readOnly ? t("readonly.body") : "";
+        : !installed ? "" : item.enabled === false ? t("detail.disabled")
+        : version ? t("detail.installedVersion", { version: version }) : t("action.installed");
       return el("article", {
         className: "dshpm-card",
         // 错峰入场：整页卡片依次浮起，但延迟封顶，翻到第 24 张也不会等。
@@ -3277,7 +3353,8 @@ function errorCopy(error) {
             el("h3", { className: "dshpm-cardName", title: item.name || item.id }, item.name || item.id),
             el("span", { className: "dshpm-cardOwner", title: item.owner || "" },
               [item.owner ? "@" + item.owner : "", item.version ? "v" + String(item.version).replace(/^v/i, "") : ""].filter(Boolean).join(" · "))),
-          updateAvailable ? el(Badge, { tone: "warn" }, t("badge.update")) : null),
+          item.updateAvailable ? el(Badge, { tone: "warn" }, t("action.installed") + " · " + t("badge.update"))
+            : status ? el(Badge, { tone: installed && item.enabled !== false ? "ok" : "muted" }, status) : null),
         el("p", { className: "dshpm-cardDesc" }, descriptionText(item.description)),
         el("div", { className: "dshpm-cardMeta" },
           el("span", null, t("meta.stars", { count: formatCount(item.stars || 0) })),
@@ -3287,24 +3364,17 @@ function errorCopy(error) {
           item.category ? el("span", { className: "dshpm-cardCategory" }, categoryLabel(props.categories, item.category)) : null
         ),
         el("div", { className: "dshpm-cardActions" },
+          el("div", { className: "dshpm-cardFacts" },
+            el("span", { className: "dshpm-source" }, sourceLabel(item)),
+            el("span", null, item.dshRange ? t("detail.range", { range: item.dshRange }) : t("detail.unverified"))),
           el("button", {
             type: "button",
-            className: "dshpm-btn dshpm-btn--quiet",
+            className: "dshpm-btn dshpm-openDetail",
+            "aria-haspopup": "dialog",
             "aria-expanded": props.expanded ? "true" : "false",
-            // 标记这颗按钮：对话框关掉时靠它把焦点还回来（见 PluginDetailDialog 的清理函数）。
-            // 用 data 标记而不是传 ref：对话框与卡片不在同一条 props 链上，
-            // 而标记对 React 重渲染换 DOM 也照样有效。
             "data-detail-opener": props.expanded ? "true" : "false",
-            onClick: function () { props.onToggleDetails(item.id); }
-          }, props.expanded ? t("action.hideDetails") : t("action.details")),
-          el("button", {
-            type: "button",
-            className: "dshpm-btn dshpm-installAction" + (installed ? "" : " dshpm-btn--primary"),
-            disabled: installDisabled,
-            title: installTitle,
-            "aria-busy": busy ? "true" : "false",
-            onClick: function () { props.onInstall(item); }
-          }, busy ? el(IconSpinner, { size: 12 }) : !installed ? svgRoot(13, el("path", { d: "M8 3v10 M3 8h10" })) : null, installLabel)
+            onClick: function () { props.onToggleDetails(item.viewKey || item.id || item.name); }
+          }, props.expanded ? t("action.hideDetails") : t("action.details"))
         )
         // 详情**不在卡片里**（用户反馈「展开太丑」，后又要求改成弹出对话框）：它以前是
         // <article> 的子节点，被塞进 232px 的网格窄列里，行高被撑到几百像素、同排其它卡片
@@ -3333,6 +3403,10 @@ function errorCopy(error) {
      */
     function PluginDetailDialog(props) {
       var item = props.item;
+      var blocked = item.ambiguous ? t("detail.ambiguous")
+        : props.installedKnown === false ? t("detail.checkStatus")
+        : props.readOnly ? t("readonly.body")
+        : !item.spec || item.installable === false || item.sourceKind === "tarball" || item.sourceKind === "unknown" ? t("list.notInstallable") : "";
       // 全屏截图的状态放在这层：它是对话框的最外层可交互容器，
       // PluginDetails 只是渲染函数、不该自己持有跨节点的浮层状态。
       var shotState = React.useState(null);
@@ -3420,7 +3494,7 @@ function errorCopy(error) {
           },
             el("div", { className: "dshpm-detailDialogHead" },
               el("h3", { className: "dshpm-detailDialogName" }, item.name || item.id),
-              el("span", { className: "dshpm-detailDialogOwner" }, "@" + (item.owner || "")),
+              item.owner ? el("span", { className: "dshpm-detailDialogOwner" }, "@" + item.owner) : null,
               el("button", {
                 type: "button",
                 className: "dshpm-iconBtn",
@@ -3441,11 +3515,20 @@ function errorCopy(error) {
               })
             ),
             el("div", { className: "dshpm-detailDialogActions" },
-              el("button", {
-                type: "button",
-                className: "dshpm-btn",
-                onClick: function () { props.onClose(); }
-              }, t("action.closeDetails"))
+              item.installed || blocked ? el("span", { className: "dshpm-detailHint" }, item.installed ? t("detail.mine") : blocked) : null,
+              el("button", { type: "button", className: "dshpm-btn", onClick: props.onClose }, t("action.closeDetails")),
+              item.installed && item.updateAvailable
+                ? el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary", onClick: function () { props.onClose(); props.onUpdates(); } }, t("detail.viewUpdates"))
+                : el("button", {
+                  type: "button",
+                  className: "dshpm-btn dshpm-installAction" + (item.installed ? "" : " dshpm-btn--primary"),
+                  disabled: !!blocked || !!props.busy || !!item.installed,
+                  onClick: function () {
+                    if (blocked || props.busy || item.installed) return;
+                    props.onClose();
+                    props.onInstall(item);
+                  }
+                }, props.busy ? t("action.installing") : item.installed ? t("action.installed") : t("action.install"))
             )
           )
         ),
@@ -3625,6 +3708,21 @@ function errorCopy(error) {
         el("div", { className: "dshpm-detailRow" },
           el("span", { className: "dshpm-detailKey" }, t("detail.description")),
           el("span", { className: "dshpm-detailValue" }, descriptionText(item.description) || "—")),
+        el("div", { className: "dshpm-detailRow" },
+          el("span", { className: "dshpm-detailKey" }, t("detail.version")),
+          el("span", { className: "dshpm-detailValue" }, item.version || "—",
+            item.installedVersion ? " · " + t("detail.installedVersion", { version: item.installedVersion }) : "")),
+        el("div", { className: "dshpm-detailRow" },
+          el("span", { className: "dshpm-detailKey" }, t("filter.source")),
+          el("span", { className: "dshpm-detailValue" }, sourceLabel(item), " · ", item.npm || item.spec || "—")),
+        el("div", { className: "dshpm-detailRow" },
+          el("span", { className: "dshpm-detailKey" }, t("detail.compat")),
+          el("span", { className: "dshpm-detailValue" }, item.dshRange ? t("detail.range", { range: item.dshRange }) : t("detail.compatHint"))),
+        el("div", { className: "dshpm-detailRow" },
+          el("span", { className: "dshpm-detailKey" }, t("detail.changes")),
+          el("span", { className: "dshpm-detailValue" },
+            item.changelog || (!item.releasesUrl ? t("detail.noChanges") : ""),
+            item.releasesUrl ? el("a", { className: "dshpm-link", href: item.releasesUrl, target: "_blank", rel: "noreferrer" }, t("detail.releases"), el(IconExternal, { size: 11 })) : null)),
         el(CapabilityDisclosure, { item: item }),
         screenshots.length
           ? el("div", { className: "dshpm-detailRow" },
@@ -3711,7 +3809,7 @@ function errorCopy(error) {
       var detailItem = null;
       if (detailKey !== null) {
         for (var di = 0; di < items.length; di += 1) {
-          if ((items[di].id || items[di].name) === detailKey) { detailItem = items[di]; break; }
+          if ((items[di].viewKey || items[di].id || items[di].name) === detailKey) { detailItem = items[di]; break; }
         }
       }
       return el("div", { className: "dshpm-installed" },
@@ -3743,6 +3841,13 @@ function errorCopy(error) {
           }, el("option", { value: "all" }, t("filter.all")), categories.map(function (item) {
             return el("option", { key: item.id, value: item.id }, categoryLabel(props.categories, item.id));
           })) : null,
+          el("select", {
+            className: "dshpm-select dshpm-sourceSelect", value: props.source,
+            "aria-label": t("filter.source"), onChange: function (event) { props.onSource(event.target.value); }
+          }, el("option", { value: "all" }, t("filter.sources")),
+            el("option", { value: "npm" }, "npm"), el("option", { value: "git" }, "Git"),
+            el("option", { value: "tarball" }, t("filter.archive")),
+            el("option", { value: "unknown" }, t("filter.unknown"))),
           el("label", { className: "dshpm-sr", htmlFor: "dshpm-sort" }, t("filter.sort")),
           el("select", {
             className: "dshpm-select",
@@ -3750,19 +3855,22 @@ function errorCopy(error) {
             value: props.sort,
             "aria-label": t("filter.sort"),
             onChange: function (event) { props.onSort(event.target.value); }
-          }, SORTS.map(function (option) {
+          }, SORTS.filter(function (option) { return props.query || option.id !== "relevance"; }).map(function (option) {
             return el("option", { key: option.id, value: option.id }, t(option.key));
           }))
         ),
         categories.length ? el(CategoryFilters, {
           items: categories, categories: props.categories, category: props.category, onCategory: props.onCategory
         }) : null,
+        payload.installedKnown === false && !props.readOnly
+          ? el("div", { className: "dshpm-staleNote", role: "status" }, t("detail.checkStatus"),
+              el("button", { className: "dshpm-btn", type: "button", onClick: props.onRetry }, t("action.retry"))) : null,
         state.phase === "error" && state.data
           ? el(ErrorState, { error: state.error, onRetry: props.onRetry })
           : null,
         items.length
           ? el("div", { className: "dshpm-grid" }, items.map(function (item, index) {
-            var key = item.id || item.name;
+            var key = item.viewKey || item.id || item.name;
             var expanded = !!props.expanded[key];
             // 详情**不在网格里**（用户要求改成居中对话框）：它以前是卡片子节点（挤在 232px
             // 窄列里太丑），后来改成跨行卡片（会顶动列表、视线要跟着滚）。现在是浮层对话框，
@@ -3781,7 +3889,7 @@ function errorCopy(error) {
               busyKind: props.busyKind,
               copied: props.copied === key,
               readOnly: props.readOnly,
-              onInstall: props.onInstall,
+              installedKnown: payload.installedKnown,
               onToggleDetails: props.onToggleDetails,
               onCopy: function (command) { props.onCopy(command, key); }
             });
@@ -3808,7 +3916,13 @@ function errorCopy(error) {
         // 它不参与网格布局，所以打开/关闭不会顶动列表，用户视线不丢。
         detailItem
           ? el(PluginDetailDialog, {
+            key: detailKey,
             item: detailItem,
+            readOnly: props.readOnly,
+            installedKnown: payload.installedKnown,
+            busy: state.phase !== "ready" || props.isBusyKey("install:" + detailKey),
+            onInstall: props.onInstall,
+            onUpdates: props.onUpdates,
             copied: props.copied === detailKey,
             onClose: function () { props.onToggleDetails(detailKey); },
             onCopy: function (command) { props.onCopy(command, detailKey); }
@@ -3948,6 +4062,7 @@ function errorCopy(error) {
      */
 
     var SORTS = [
+      { id: "relevance", key: "sort.relevance" },
       { id: "top", key: "sort.top" },
       { id: "new", key: "sort.new" },
       { id: "downloads", key: "sort.downloads" },
@@ -4075,6 +4190,8 @@ function errorCopy(error) {
           el("div", { className: "dshpm-updateName" }, bundle.name),
           description ? el("p", { className: "dshpm-updateDesc", title: description }, description) : null,
           el("div", { className: "dshpm-updateMetaLine" },
+          bundle.update === "git" ? el("span", null, t("updates.reasonGit"))
+            : bundle.update === "registry" ? el("span", null, t("updates.reasonNpm")) : null,
           riskState === "found" ? el("span", { className: "dshpm-tag dshpm-tag--warn" }, t("updates.riskFound")) : riskState === "none-found" ? el("span", { className: "dshpm-tag" }, t("updates.riskNone")) : el("span", { className: "dshpm-tag" }, t("trust.scanUnscanned")),
           bundle.pendingRestart === true ? el("span", null, t("updates.pendingRestartNote")) : null),
           result ? el("div", { className: "dshpm-updateResult", role: "status", "data-ok": String(!!result.ok) }, el(result.ok ? IconCheck : IconAlert, { size: 14 }), el("span", null, result.text)) : null)),
@@ -4114,6 +4231,17 @@ function errorCopy(error) {
       ? el("div", { className: "dshpm-selfBanner" }, el("span", { className: "dshpm-rowMeta" }, selfInstalling ? t("action.updatingSelf") : t("self.available", { version: self.version || "" })), el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary", disabled: !self.available || self.busy || batchRunning, "aria-busy": self.busy ? "true" : "false", onClick: function () { if (self.onApply) self.onApply(); } }, selfInstalling || selfChecking ? el(IconSpinner, { size: 12 }) : null, self.label))
       : null,
       staleFailure !== null && bundles.length > 0 ? el("div", { className: "dshpm-staleNote", role: "status" }, el(IconAlert, { size: 12 }), el("span", null, t("updates.staleFailure", { reason: staleFailure.message || staleFailure.title })), el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: props.onReload }, t("action.retry"))) : null,
+      resKeys.length ? el("details", { className: "dshpm-receipts", open: true },
+        el("summary", null, t("updates.receipts")),
+        resKeys.map(function (name) {
+          var result = results[name];
+          if (!result) return null;
+          var current = state.phase === "ready" && state.data && (state.data.bundles || []).find(function (b) { return b.name === name && b.installed === true; });
+          return el("div", { key: name, className: "dshpm-updateResult", "data-ok": String(!!result.ok) },
+            el("strong", null, name), el("span", null, result.text),
+            el("span", { className: "dshpm-detailHint" }, current && current.version
+              ? t("updates.actual", { version: current.version }) : t("updates.unconfirmed")));
+        })) : null,
       el("div", { className: "dshpm-drawerBody" }, body()),
       snoozedSection());
     };
@@ -4131,6 +4259,9 @@ function errorCopy(error) {
     }
 
     function healthFindingTitle(code) {
+      if (code === "manager-unavailable") return t("health.code.manager-unavailable");
+      if (code === "bundles-read-failed") return t("health.code.bundles-read-failed");
+      if (code === "plugins-read-failed") return t("health.code.plugins-read-failed");
       if (code === "bundle-load-error") return t("health.code.bundle-load-error");
       if (code === "plugin-fiber-failed") return t("health.code.plugin-fiber-failed");
       if (code === "enabled-but-not-running") return t("health.code.enabled-but-not-running");
@@ -4169,21 +4300,10 @@ function errorCopy(error) {
       var data = props.healthData || null;
       var busy = props.healthBusy === true;
       var reqError = props.healthError || null;
-      var verdict = data ? data.verdict : null;
-      var statusText = "";
-      if (busy && !data) statusText = t("health.checking");
-      else if (data) {
-        if (verdict === "ok") statusText = t("health.ok");
-        else if (verdict === "warnings") statusText = t("health.summaryWarnings", { count: (data.findings || []).length });
-        else if (verdict === "issues") statusText = t("health.summaryIssues", { count: (data.findings || []).length });
-        else statusText = t("health.unknown");
-      } else if (reqError) statusText = t("health.unknown");
-      else statusText = t("health.idle");
+      var verdict = busy ? "loading" : reqError ? "unknown" : data ? data.verdict : "idle";
       var isStale = props.healthStale === true;
-      if (data && data.checkedAt) {
-        var ts = Date.parse(data.checkedAt);
-        if (!isNaN(ts) && Date.now() - ts > HEALTH_RESULT_MAX_AGE_MS) isStale = true;
-      }
+      var ts = data && data.checkedAt ? Date.parse(data.checkedAt) : NaN;
+      if (!isNaN(ts) && Date.now() - ts > HEALTH_RESULT_MAX_AGE_MS) isStale = true;
       var findings = data && Array.isArray(data.findings) ? data.findings : [];
       var groups = [
         { key: "error", label: t("health.groupError", { count: 0 }), items: [] },
@@ -4200,6 +4320,16 @@ function errorCopy(error) {
       groups[0].label = t("health.groupError", { count: groups[0].items.length });
       groups[1].label = t("health.groupWarn", { count: groups[1].items.length });
       groups[2].label = t("health.groupInfo", { count: groups[2].items.length });
+      var statusText = t("health.idle");
+      if (busy) statusText = t("health.checking");
+      else if (verdict === "unknown") statusText = t("health.unknown");
+      else if (verdict === "ok") statusText = t("health.ok");
+      else if (verdict === "warnings" || verdict === "issues") {
+        var counts = [];
+        if (groups[0].items.length) counts.push(t("health.summaryIssues", { count: groups[0].items.length }));
+        if (groups[1].items.length) counts.push(t("health.summaryWarnings", { count: groups[1].items.length }));
+        statusText = counts.join(" · ") || t("health.unknown");
+      } else if (data) statusText = t("health.unknown");
       var expandedGroups = props.expandedGroups || {};
       var toggleGroup = props.onToggleGroup || function () {};
       return el("section", { className: "dshpm-toolSection dshpm-healthSection", "aria-label": t("health.shortTitle") },
@@ -4211,7 +4341,7 @@ function errorCopy(error) {
             el("button", { type: "button", className: "dshpm-btn dshpm-healthRunBtn dshpm-toolBtn", disabled: busy, "aria-busy": busy ? "true" : "false", onClick: function () { if (props.onRunHealth) props.onRunHealth(); } },
               busy ? el(IconSpinner, { size: 14 }) : null,
               data ? t("health.rerun") : t("health.start")))),
-        el("div", { className: "dshpm-toolStatusLine", "aria-live": "polite", "data-health-verdict": data && !reqError ? verdict : (reqError ? "unknown" : (data ? verdict : "idle")), "data-state": busy ? "loading" : (data ? (verdict || "unknown") : (reqError ? "unknown" : "idle")) },
+        el("div", { className: "dshpm-toolStatusLine", "aria-live": "polite", "data-health-verdict": verdict, "data-state": verdict },
           el("span", null, statusText),
           el("span", { className: "dshpm-detailHint" }, t("health.readOnlyBadge"))),
         reqError && !busy ? el("div", { className: "dshpm-staleNote", role: "alert", "data-health-error": "true" },
@@ -4219,7 +4349,7 @@ function errorCopy(error) {
           el("span", null, data ? t("health.staleAfterFail") : t("health.failHint", { reason: (props.errorMessageOf ? props.errorMessageOf(reqError) : String(reqError.message || "")) }))) : null,
         isStale && data && !reqError ? el("div", { className: "dshpm-detailHint", role: "status" }, t("health.staleHint")) : null,
         data ? el("div", { className: "dshpm-detailHint" },
-          t("health.meta", { profile: data.profile || "-", host: data.hostVersion || "-", time: formatDate(data.checkedAt) }) + " · " + t("health.sources", { list: (data.sources || []).join(", ") })) : null,
+          t("health.meta", { profile: data.profile || "-", host: data.hostVersion || "-", time: isNaN(ts) ? "-" : new Date(ts).toLocaleString() }) + " · " + t("health.sources", { list: (data.sources || []).join(", ") })) : null,
         data ? groups.map(function (g) {
           if (!g.items.length) return null;
           var open = expandedGroups[g.key] === true;
@@ -4301,6 +4431,8 @@ function errorCopy(error) {
         }
       }
       var fileInfo = props.compareFileInfo || null;
+      if (fileInfo && fileInfo.size > COMPARE_MAX_BODY_BYTES) tooLarge = true;
+      else if (fileInfo && !raw) invalidHint = t("export.errInvalidJson");
       var canRun = !!raw && !busy && !tooLarge && !invalidHint;
       var summary = result && result.summary ? result.summary : null;
       var needCount = summary ? (Number(summary.versionDifferent || 0) + Number(summary.missingCatalogMatched || 0) + Number(summary.missingUnknown || 0) + Number(summary.sourceConflict || 0) + Number(summary.unportable || 0)) : 0;
@@ -4319,7 +4451,8 @@ function errorCopy(error) {
             el("label", { className: "dshpm-btn dshpm-btn--quiet dshpm-toolBtn dshpm-pickFileLabel" },
               t("export.pickFile"),
               el("input", { type: "file", accept: ".json,application/json", className: "dshpm-sr", onChange: function (ev) { var f = ev.target && ev.target.files && ev.target.files[0]; if (props.onCompareFile) props.onCompareFile(f || null); ev.target.value = ""; } })),
-            el("button", { type: "button", className: "dshpm-disclosureBtn dshpm-pasteToggleBtn", "aria-expanded": local.pasteOpen ? "true" : "false", onClick: function () { setLocal(Object.assign({}, local, { pasteOpen: !local.pasteOpen })); } }, local.pasteOpen ? t("export.hidePaste") : t("export.pasteToggle"))),
+            el("button", { type: "button", className: "dshpm-disclosureBtn dshpm-pasteToggleBtn", "aria-expanded": local.pasteOpen ? "true" : "false", onClick: function () { setLocal(Object.assign({}, local, { pasteOpen: !local.pasteOpen })); } }, local.pasteOpen ? t("export.hidePaste") : t("export.pasteToggle")),
+            !fileInfo && text ? el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toolBtn dshpm-clearCompareBtn", onClick: props.onClearCompare }, t("action.clear")) : null),
           fileInfo ? el("div", { className: "dshpm-fileMeta", "data-testid": "compare-file-meta" },
             el("span", null, t("export.fileInfo", { name: fileInfo.name, size: formatFileSize(fileInfo.size) })),
             el("label", { className: "dshpm-btn dshpm-btn--quiet dshpm-toolBtn" }, t("export.replaceFile"),
@@ -4375,13 +4508,13 @@ function errorCopy(error) {
                 el("span", null, op.kind === "update" ? t("tools.opUpdate") : op.kind === "install" ? t("tools.opInstall") : String(op.kind || "")),
                 el("strong", null, String(op.packageName || "-")),
                 el("span", null, opResultLabel(op.code)),
-                el("span", { className: "dshpm-opTime" }, formatDate(op.at)));
+                el("span", { className: "dshpm-opTime" }, typeof op.at === "number" ? new Date(op.at).toLocaleString() : formatDate(op.at)));
             }))) : null);
     }
     // 切走官方标签（plugins.tab 的 { only: tab } 会卸载非激活标签）再切回时，保留搜索/分类/页码与滚动位置。
     var lastAutoCatalogRefreshMs = 0;
     var lastAutoUpdatesCheckMs = 0;
-    var marketViewState = { tab: 'discover', queryInput: '', query: '', category: 'all', sort: 'top', page: 1, scrollTop: 0 };
+    var marketViewState = { tab: 'discover', queryInput: '', query: '', category: 'all', source: 'all', sort: 'relevance', page: 1, scrollTop: 0 };
     function persistViewField(field, value) {
       marketViewState[field] = value;
     }
@@ -4418,7 +4551,7 @@ function errorCopy(error) {
       var queryInput = queryInputState[0];
       var rawSetQueryInput = queryInputState[1];
       function setQueryInput(value) { persistViewField("queryInput", value); rawSetQueryInput(value); }
-      var queryInputRef = React.useRef("");
+      var queryInputRef = React.useRef(queryInput);
 
       var queryState = React.useState(marketViewState.query || "");
       var query = queryState[0];
@@ -4430,8 +4563,11 @@ function errorCopy(error) {
       var rawSetCategory = categoryState[1];
       function setCategory(value) { persistViewField("category", value); rawSetCategory(value); }
 
-      var sortState = React.useState(marketViewState.sort || "top");
-      var sort = sortState[0];
+      var sourceState = React.useState(marketViewState.source || "all");
+      var source = sourceState[0];
+      function setSource(value) { persistViewField("source", value); sourceState[1](value); }
+      var sortState = React.useState(marketViewState.sort || "relevance");
+      var sort = !query && sortState[0] === "relevance" ? "top" : sortState[0];
       var rawSetSort = sortState[1];
       function setSort(value) { persistViewField("sort", value); rawSetSort(value); }
 
@@ -4970,9 +5106,11 @@ function errorCopy(error) {
           var text = payload && payload.text ? String(payload.text) : "";
           var done = function () { if (mountedRef.current) setNotice({ kind: "success", text: t("notice.diagCopied") }); };
           if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-            navigator.clipboard.writeText(text).then(done, function () { done(); });
-          } else {
-            done();
+            navigator.clipboard.writeText(text).then(done, function () {
+              if (mountedRef.current) setNotice({ kind: "warn", text: t("action.copyFailed") });
+            });
+          } else if (mountedRef.current) {
+            setNotice({ kind: "warn", text: t("action.copyFailed") });
           }
         }).catch(function (error) {
           if (mountedRef.current) setNotice({ kind: "error", error: error });
@@ -5022,9 +5160,9 @@ function errorCopy(error) {
 
       function abortKey(key) {
         var bag = registryRef.current[key];
-        if (!bag || !bag.controller) return;
+        if (!bag) return;
         try {
-          bag.controller.abort();
+          if (bag.controller) bag.controller.abort();
         } catch (abortError) {
           // 单个请求的控制器已失效时无需上报，下一批请求会自己拿到新 token。
         }
@@ -5079,7 +5217,7 @@ function errorCopy(error) {
         setDiscover(function (previous) {
           return { phase: "loading", data: previous.data, error: null };
         });
-        api.catalog({ query: query, category: category, sort: sort, page: page, pageSize: PAGE_SIZE }, bag.signal)
+        api.catalog({ query: query, category: category, source: source, sort: sort, page: page, pageSize: PAGE_SIZE }, bag.signal)
           .then(function (payload) {
             if (!isCurrent("catalog", bag.token)) return;
             setDiscover({ phase: "ready", data: payload, error: null });
@@ -5176,14 +5314,20 @@ function errorCopy(error) {
           // 换页签或改搜索条件时立刻放弃上一批结果，避免旧响应盖住新查询。
           abortKey("catalog");
         };
-      }, [tab, query, category, sort, page, catalogTick]);
+      }, [tab, query, category, source, sort, page, catalogTick]);
 
-      var currentProfileKey = (status && status.data && status.data.profile) ? String(status.data.profile) : "";
+      var currentProfileKey = status.data && status.data.host && status.data.host.profile || "";
       var firstProfileRef = React.useRef(currentProfileKey);
       React.useEffect(function () {
-        if (firstProfileRef.current === currentProfileKey) return undefined;
+        if (!currentProfileKey || firstProfileRef.current === currentProfileKey) return undefined;
+        if (!firstProfileRef.current) {
+          firstProfileRef.current = currentProfileKey;
+          return undefined;
+        }
         firstProfileRef.current = currentProfileKey;
         resetCompareState(true);
+        setUpdateResults({});
+        setSelection({});
         setHealthState({ data: null, recentOps: [], busy: false, error: null, stale: false });
         abortKey("healthCheck");
         return undefined;
@@ -5325,7 +5469,7 @@ function errorCopy(error) {
         var scheduler = ensureSearchScheduler();
         var submit = function () {
           var next = queryInputRef.current;
-          setQuery(function (previous) { return previous === next ? previous : next; });
+          setQuery(next);
           setPage(function (previous) { return previous === 1 ? previous : 1; });
         };
         if (immediate) {
@@ -5344,9 +5488,12 @@ function errorCopy(error) {
 
       function resetFilters() {
         queryInputRef.current = "";
+        ensureSearchScheduler().cancel();
         setQueryInput("");
         setQuery("");
         setCategory("all");
+        setSource("all");
+        setSort("relevance");
         setPage(1);
       }
 
@@ -5662,7 +5809,7 @@ function errorCopy(error) {
       }
 
       function installItem(item) {
-        if (item.installed && !item.updateAvailable) return;
+        if (item.ambiguous || item.installable === false || (item.installed && !item.updateAvailable)) return;
         var kind = item.installed ? "update" : "install";
         openTrustPreview([{
           id: item.id,
@@ -5678,7 +5825,7 @@ function errorCopy(error) {
           isUpdate: kind === "update"
         }], function (targets) {
           // 单项确认后复用 submitInstall（目标携带预览指纹；changeBuilds 重提时保留指纹）
-          submitInstall(targets[0], null);
+          if (targets.length) submitInstall(targets[0], null);
         });
       }
 
@@ -5713,7 +5860,20 @@ function errorCopy(error) {
           if (e.name && !e.id) body.name = e.name;
           else if (e.id && e.spec) body.spec = e.spec;
           return api.targetPreview(body, bag.signal).then(function (payload) {
-            if (isCurrent("trustPreview", bag.token)) results[idx] = { ok: true, preview: payload.preview, entry: e };
+            if (!isCurrent("trustPreview", bag.token)) return;
+            var preview = payload.preview;
+            var inspect = preview && preview.inspect;
+            var reason = "";
+            if (!preview || !preview.fingerprint || (e.id && e.id !== preview.id)) reason = t("trust.inspectMismatch");
+            else if (inspect && inspect.state === "verified-registry" &&
+                (inspect.nameMatches === false || (preview.npmVersion && inspect.versionMatches === false))) reason = t("trust.inspectMismatch");
+            else if (inspect && inspect.state === "refused" &&
+                !(preview.kind === "update" && inspect.problem === "already-installed")) {
+              reason = t("trust.inspectRefused", { problem: inspect.problem || "" });
+            }
+            results[idx] = reason
+              ? { ok: false, error: { message: reason }, entry: e }
+              : { ok: true, preview: preview, entry: e };
           }).catch(function (err) {
             if (isCurrent("trustPreview", bag.token)) results[idx] = { ok: false, error: err, entry: e };
           }).then(worker, worker);
@@ -5755,17 +5915,18 @@ function errorCopy(error) {
         var items = tp.items || [];
         var readyCount = 0;
         for (var i = 0; i < items.length; i++) {
-          if (items[i] && items[i].ok && items[i].preview) readyCount += 1;
+          if (items[i] && items[i].ok && items[i].preview && items[i].preview.fingerprint) readyCount += 1;
         }
-        var isBatch = items.length > 1;
-        var isUpdate = items.length > 0 && items[0].entry && (items[0].entry.kind === "update" || items[0].entry.isUpdate);
+        var entries = tp.entries || [];
+        var isBatch = entries.length > 1;
+        var isUpdate = entries.length > 0 && (entries[0].kind === "update" || entries[0].isUpdate);
         var title = isBatch
-          ? t("trust.batchTitle", { count: items.length })
-          : (isUpdate ? t("trust.titleUpdate", { name: items[0] ? items[0].entry.label : "" }) : t("trust.titleInstall", { name: items[0] ? items[0].entry.label : "" }));
+          ? t("trust.batchTitle", { count: entries.length })
+          : (isUpdate ? t("trust.titleUpdate", { name: entries[0] ? entries[0].label : "" }) : t("trust.titleInstall", { name: entries[0] ? entries[0].label : "" }));
         var hostDsh = (status && status.data && status.data.host && status.data.host.dsh) || "";
         function renderRow(row, idx) {
           if (!row || !row.ok) {
-            var errText = row && row.error ? (shortFailureText(row.error) || row.error.message || "preview-failed") : "";
+            var errText = row && row.error ? (row.error.message || shortFailureText(row.error) || "preview-failed") : "";
             return el("div", { className: "dshpm-trustRow dshpm-trustRow--warn", key: idx },
               el("div", { className: "dshpm-trustHead" }, el("strong", null, row && row.entry ? row.entry.label : "")),
               el("div", { className: "dshpm-detailHint" }, t("trust.previewFailed", { reason: errText })));
@@ -5776,7 +5937,8 @@ function errorCopy(error) {
           var insp = p.inspect || { state: "unknown" };
           var inspText = "";
           if (insp.state === "unsupported" || insp.state === "skipped") inspText = t("trust.inspectUnavailable");
-          else if (insp.state === "verified-registry") inspText = insp.nameMatches && insp.versionMatches !== false ? t("trust.inspectRegistryOk") : t("trust.inspectMismatch");
+          else if (insp.state === "verified-registry") inspText = insp.nameMatches && insp.versionMatches ? t("trust.inspectRegistryOk") : t("trust.unpinned");
+          else if (insp.state === "refused" && insp.problem === "already-installed" && isUpdate) inspText = t("trust.existing");
           else if (insp.state === "refused") inspText = t("trust.inspectRefused", { problem: insp.problem || "" });
           else if (insp.state === "form-only") inspText = t("trust.inspectFormOnly", { host: insp.host || p.repo || p.sourceKind });
           else if (insp.state === "failed") inspText = t("trust.inspectFailed", { reason: insp.reason || "" });
@@ -5991,7 +6153,6 @@ function errorCopy(error) {
 
       function resetCompareState(clearText) {
         abortKey("compareManifest");
-        abortKey("compareFile");
         if (clearText) { setCompareText(""); setCompareFileInfo(null); }
         setCompareState({ busy: false, result: null, error: null, duplicates: 0 });
       }
@@ -6006,17 +6167,17 @@ function errorCopy(error) {
 
       function handleCompareFileSelect(file) {
         if (!file) return;
-        abortKey("compareManifest");
-        setCompareFileInfo(null);
-        setCompareText("");
-        setCompareState({ busy: false, result: null, error: null, duplicates: 0 });
+        resetCompareState(true);
+        if (file.size > COMPARE_MAX_BODY_BYTES) {
+          setCompareFileInfo({ name: String(file.name || "manifest.json"), size: file.size });
+          return;
+        }
         var bag = startRequest("compareManifest");
         var p = typeof file.text === "function" ? file.text() : Promise.reject(new Error("no-file-text"));
         Promise.resolve(p).then(function (txt) {
           if (!isCurrent("compareManifest", bag.token)) return;
-          var next = String(txt || "");
           setCompareFileInfo({ name: String(file.name || "manifest.json"), size: Number(file.size) || 0 });
-          setCompareText(next);
+          setCompareText(String(txt || ""));
           setCompareState({ busy: false, result: null, error: null, duplicates: 0 });
         }).catch(function () {
           if (!isCurrent("compareManifest", bag.token)) return;
@@ -6247,10 +6408,8 @@ function errorCopy(error) {
 
       function toggleDetails(key) {
         setExpanded(function (previous) {
-          var next = {};
-          var keys = Object.keys(previous);
-          for (var i = 0; i < keys.length; i++) next[keys[i]] = previous[keys[i]];
-          next[key] = !next[key];
+          var next = Object.create(null);
+          if (previous[key] !== true) next[key] = true;
           return next;
         });
       }
@@ -6329,7 +6488,7 @@ function errorCopy(error) {
       for (var bundleIndex = 0; bundleIndex < allBundles.length; bundleIndex++) {
         var candidate = allBundles[bundleIndex];
         // 已暂缓分组只看「当前目标版本仍等于被暂缓的版本」——目标版本升了（2.1.1）自然回到可更新列表。
-        if (candidate && candidate.latest && candidate.updateSnoozed === true) {
+        if (candidate && candidate.updateAvailable === true && candidate.latest && candidate.updateSnoozed === true) {
           snoozedBundles.push(candidate);
           continue;
         }
@@ -6361,7 +6520,6 @@ function errorCopy(error) {
       var MARKET_TABS = [
         { id: 'discover', label: t("tab.discover"), badge: null, onClick: function () { setTab('discover'); } },
         { id: 'updates', label: t("tab.updates"), badge: function () { return updateCount; }, onClick: goUpdates },
-        { id: 'tools', label: t("tab.tools"), badge: null, onClick: function () { setTab('tools'); } }
       ];
       var MARKET_PANES = {
         discover: function () {
@@ -6369,7 +6527,10 @@ function errorCopy(error) {
             state: discover,
             categories: categoriesById,
             queryInput: queryInput,
+            query: query,
             sort: sort,
+            source: source,
+            onSource: function (value) { setSource(value); setPage(1); },
             category: category,
             expanded: expanded,
             copied: copied,
@@ -6379,12 +6540,13 @@ function errorCopy(error) {
             busyKind: job ? job.kind : null,
             onQueryInput: handleQueryInput,
             onQuerySubmit: function () { commitQueryInput(true); },
-            onQueryClear: function () { resetFilters(); },
+            onQueryClear: function () { queryInputRef.current = ""; setQueryInput(""); setQuery(""); setPage(1); },
             onSort: function (value) { setSort(value); setPage(1); },
             onCategory: function (value) { setCategory(value); setPage(1); },
             onPage: goToPage,
             onResetFilters: resetFilters,
             onInstall: installItem,
+            onUpdates: goUpdates,
             onToggleDetails: toggleDetails,
             onCopy: copyCommand,
             onRetry: function () { bumpCatalog(); }
@@ -6435,7 +6597,13 @@ function errorCopy(error) {
             errorMessageOf: function (err) { var c = errorCopy(err); return c.message || c.title; },
             onRunHealth: runHealth,
             expandedGroups: healthExpanded,
-            onToggleGroup: function (key) { var next = Object.assign({}, healthExpanded); next[key] = !next[key]; setHealthExpanded(next); },
+            onToggleGroup: function (key) {
+              setHealthExpanded(function (prev) {
+                var next = Object.assign({}, prev);
+                next[key] = !next[key];
+                return next;
+              });
+            },
             onCopyJobDiagnostics: function () { copyJobDiagnostics(undefined); },
             exportBusy: exportBusy,
             onExportManifest: runExportManifest,
@@ -6484,6 +6652,8 @@ function errorCopy(error) {
                 entry.label, entryCount > 0 ? el("span", { className: "dshpm-count" }, String(entryCount)) : null);
             })),
           el("div", { className: "dshpm-embeddedMeta" }, [version ? t("market.version", { version: version }) : "", metaText, installed.phase === "ready" ? t("updates.installedCount", { count: profileCount }) : ""].filter(Boolean).join(" · ")),
+          el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toolsEntry",
+            "aria-pressed": tab === "tools", onClick: function () { setTab("tools"); } }, t("tab.tools"))
         ),
         notice
           ? el(NoticeBar, {
@@ -6610,7 +6780,7 @@ function errorCopy(error) {
           : null,
         // 页面内容：同一时刻只渲染当前页（切走即卸载），并且统一套一层 .dshpm-page 外壳——
         // 三页共享同一套间距与高度，新增页面也自动对齐。
-        el("div", { className: "dshpm-page", "data-page": tab, role: "tabpanel" }, activePane())
+        el("div", { className: "dshpm-page", "data-page": tab, role: tab === "tools" ? "region" : "tabpanel", "aria-label": tab === "tools" ? t("tab.tools") : undefined }, activePane())
         ),
         // 重启询问弹窗：装完主动问一次「立即重启 / 稍后重启」（v1.2.0）。
         restartAsk

@@ -11,6 +11,7 @@
  *  - 版本变化链接：只指向已验证 GitHub 仓库 releases 页或 npm 包页，不伪造 /releases/tag/vX.Y.Z；
  *  - 宿主无 updateBundle 时更新拒绝（不卸载再安装绕过）；预览不调用 listVersions（无全量预检）。
  */
+import { withTestProfile } from './lib/test-profile.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
@@ -83,7 +84,11 @@ await check('5 个候选：默认 0 选中、全选全选 5、取消 3 个后选
   selectionState.updateSelection = {}
   const submitted = []
   const api = {
-    async targetPreview({ name }) { return { preview: { id: 'o/' + name, name, version: '2.0.0', fingerprint: { id: 'o/' + name, version: '2.0.0' } } } },
+    async targetPreview({ id }) {
+      const target = updates.find(b => b.catalogId === id)
+      assert.ok(target)
+      return { preview: { id, name: target.name, version: target.latest, fingerprint: { id, version: target.latest } } }
+    },
     async installAsync(body) { submitted.push({ name: body.name, version: body.confirmTarget?.version }); return { deduped: false, job: { id: 'j-' + body.name } } },
     async installJobs() { return { active: [], finished: [{ id: 'j-pkg-1', state: 'succeeded', result: { application: 'applied' } }, { id: 'j-pkg-4', state: 'succeeded', result: { application: 'applied' } }] } },
     async installed() { return { bundles: updates } }
@@ -168,7 +173,7 @@ async function makeServer(opts = {}) {
     on() { return () => {} }
   }
   const mod = await import(pathToFileURL(resolve('plugin-market/lib/index.js')).href + '?up1=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
   const origin = 'http://127.0.0.1:' + server.address().port
@@ -208,13 +213,16 @@ await check('入队后（并发 1 被包 A 阻塞时）包 B 已装版本被别�
   const gateA = new Promise((r) => { releaseA = r })
   let callsA = 0
   const callsB = []
+  let sourceC = 'pkg-c'
+  let installCalls = 0
   const installedState = [
     { name: 'pkg-a', version: '1.0.0', installed: true, enabled: true, availability: 'profile', update: 'registry', source: 'pkg-a@^1.0.0' },
     { name: 'pkg-b', version: '1.0.0', installed: true, enabled: true, availability: 'profile', update: 'registry', source: 'pkg-b@^1.0.0' }
   ]
   const fixture = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ count: 2, plugins: [
+    res.end(JSON.stringify({ count: 3, plugins: [
+      { name: 'pkg-c', owner: 'org', npm: sourceC, version: '1.0.0' },
       { name: 'pkg-a', owner: 'org', npm: 'pkg-a', version: '2.0.0' },
       { name: 'pkg-b', owner: 'org', npm: 'pkg-b', version: '2.0.0' }
     ] }))
@@ -223,7 +231,7 @@ await check('入队后（并发 1 被包 A 阻塞时）包 B 已装版本被别�
   process.env.DSHM_REGISTRY_URL = 'http://127.0.0.1:' + fixture.address().port + '/plugins.json'
   const manager = {
     async listBundles() { return installedState.map((b) => ({ ...b })) },
-    async installBundle() { return { application: 'applied', changed: true } },
+    async installBundle() { installCalls++; return { application: 'applied', changed: true } },
     async updateBundle(name, version, o) {
       if (name === 'pkg-a') { callsA += 1; await gateA }
       else callsB.push({ name, version })
@@ -237,7 +245,7 @@ await check('入队后（并发 1 被包 A 阻塞时）包 B 已装版本被别�
     on() { return () => {} }
   }
   const mod = await import(pathToFileURL(resolve('plugin-market/lib/index.js')).href + '?up2=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
   const origin = 'http://127.0.0.1:' + server.address().port
@@ -250,6 +258,10 @@ await check('入队后（并发 1 被包 A 阻塞时）包 B 已装版本被别�
     assert.equal(callsA, 1, '包 A 已开始并占住并发槽（默认 installConcurrency=1）')
     const rB = await (await post('/plugin-market/install', { name: 'pkg-b', kind: 'update', async: true, previousVersion: '1.0.0', skipIfChanged: true })).json()
     assert.ok(rB.job, '包 B 应作为独立作业入队：' + JSON.stringify(rB))
+    const rC = await (await post('/plugin-market/install', { id: 'org/pkg-c', kind: 'install', async: true })).json()
+    assert.ok(rC.job)
+    sourceC = 'different-npm'
+    assert.ok((await post('/plugin-market/refresh', {})).ok)
     // 排队期间 B 被其他操作更新到 1.5.0
     installedState[1].version = '1.5.0'
     releaseA()
@@ -260,6 +272,10 @@ await check('入队后（并发 1 被包 A 阻塞时）包 B 已装版本被别�
     assert.deepEqual(callsB, [], '包 B 不得被 updateBundle 覆盖已变化的 1.5.0')
     assert.equal(jobB.error.skipped, true)
     assert.equal(jobB.error.code, 'target-changed')
+    const jobC = jobs.finished.find(j => j.id === rC.job.id)
+    assert.equal(jobC.error.code, 'target-changed', '版本不变但来源变更时必须重新确认')
+    assert.equal(jobC.error.skipped, true)
+    assert.equal(installCalls, 0)
     void rA
   } finally {
     releaseA()

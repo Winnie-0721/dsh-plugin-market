@@ -11,6 +11,7 @@
  *  - Git/tarball inspect 只标 form-only，绝不标已审核；未扫描永不显示安全绿（state === 'unscanned'）；
  *  - 非 owner 访问预览与提交均 403；打开预览/目录不触发全量 registry 查询（listVersions 调用次数为 0）。
  */
+import { withTestProfile } from './lib/test-profile.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { once } from 'node:events'
@@ -166,7 +167,7 @@ async function boot(plugins, manager, opts = {}) {
     on() { return () => {} }
   }
   const mod = await import(pathToFileURL(resolve('plugin-market/lib/index.js')).href + '?trust=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   const server = http.createServer((req, res) => { void route.handler(req, res, opts.peer === undefined ? { principal: { kind: 'owner' } } : opts.peer) })
   await listenLocal(server)
   return {

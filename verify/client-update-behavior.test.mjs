@@ -6,7 +6,7 @@ const source = readFileSync(new URL('../plugin-market/ui-market/lib/client.js', 
 const funcs = [
   'installedCountOf', 'updateCheck', 'UpdatesPane', 'updateAll', 'updateBundle', 'updateSpecFor',
   'submitInstall', 'awaitJob', 'confirmAfterJobGone', 'fetchInstallJobsShared',
-  'handleInstallResult', 'installItem', 'PluginCard', 'goUpdates', 'bumpTick',
+  'handleInstallResult', 'installItem', 'sourceLabel', 'PluginCard', 'goUpdates', 'bumpTick',
   'openTrustPreview', 'closeTrustPreview', 'startRequest', 'isCurrent', 'abortKey', 'confirmTrustPreview', 'runBatchUpdate'
 ]
 const body = funcs.map(name => {
@@ -43,10 +43,12 @@ function client(extra = {}) {
 let clicks = 0
 const ui = client()
 const current = { id: 'a/demo', name: 'demo', spec: 'demo', installed: true, updateAvailable: false }
-const cardButtons = buttons(ui.PluginCard({ item: current, onInstall: () => clicks++ }))
-const button = cardButtons.find(b => String(b.props.className || '').includes('dshpm-installAction')) || cardButtons[cardButtons.length - 1]
-assert.equal(button.props.disabled, true)
-if (!button.props.disabled) button.props.onClick()
+let opened
+const cardButtons = buttons(ui.PluginCard({ item: current, onInstall: () => clicks++, onToggleDetails: key => { opened = key } }))
+assert.equal(cardButtons.length, 1)
+assert.equal(cardButtons[0].props['aria-haspopup'], 'dialog')
+cardButtons[0].props.onClick()
+assert.equal(opened, current.id)
 assert.equal(clicks, 0)
 ui.installItem(current) // 直接调用时也不能走入提交逻辑。
 assert.equal(ui.updateCheck({ catalog: { available: false } }).unavailable, true)

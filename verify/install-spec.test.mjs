@@ -14,6 +14,7 @@
 //
 // 用法：node verify/install-spec.test.mjs [plugin-market/lib/index.js]
 // 退出码：0 = 全部通过；1 = 有失败
+import { withTestProfile } from './lib/test-profile.mjs'
 import { listenLocal } from './lib/listen-local.mjs'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -94,7 +95,7 @@ try {
 }
 if (applyFn) {
   try {
-    await applyFn(ctx)
+    await applyFn(withTestProfile(ctx))
     check('apply(ctx) 不抛', true)
   } catch (error) {
     check('apply(ctx) 不抛', false, String(error.stack ?? error.message))

@@ -6,6 +6,7 @@
  * 这里用真实 lib/index.js + lib/install-jobs.js 起本地 HTTP 服务，发真实
  * async:true 请求并轮询 /install-jobs 到终态，观察 manager 实际调用了什么。
  */
+import { withTestProfile } from './lib/test-profile.mjs'
 import { listenLocal } from './lib/listen-local.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -43,7 +44,7 @@ async function serve(manager) {
     on() { return () => {} }
   }
   const mod = await import(entry + '?probe=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
   return { port: server.address().port, close: () => { server.close(); catalogServer.close() } }
@@ -83,7 +84,7 @@ await check('异步 kind=update 经过队列后仍调用 updateBundle，传 npm 
   const calls = { update: [], install: [] }
   const manager = {
     async listBundles() { return [BUNDLE] },
-    async updateBundle(name, version, options) { calls.update.push({ name, version, options }); return { from: '1.0.0', to: version, step: 'install', result: { application: 'applied', changed: true, target: name } } },
+    async updateBundle(name, version, options) { calls.update.push({ name, version, options }); return { from: '1.0.0', to: version, step: 'install', result: { application: 'applied', changed: true, version: '1.0.0' } } },
     async installBundle(spec, options) { calls.install.push({ spec, options }); return { application: 'failed', changed: false, error: { code: 'already-installed' } } }
   }
   const s = await serve(manager)
@@ -96,6 +97,12 @@ await check('异步 kind=update 经过队列后仍调用 updateBundle，传 npm 
     assert.equal(calls.install.length, 0, '异步更新不得退回 installBundle')
     assert.equal(calls.update[0].name, 'demo-plugin')
     assert.equal(calls.update[0].version, '2.0.0')
+    const report = await request(s.port, 'GET', '/plugin-market/health')
+    const op = report.json.recentOps[0]
+    assert.equal(op.packageName, 'demo-plugin')
+    assert.equal(op.version, '2.0.0', '摘要记录目录目标版本，不是宿主回显的旧版本')
+    assert.equal(op.code, 'version-mismatch')
+    assert.ok(report.json.health.findings.some(f => f.code === 'update-unverified'))
   } finally { s.close() }
 })
 

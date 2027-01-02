@@ -1,6 +1,7 @@
 /**
  * N6 预检错误文案、git pinned 更新与 OPT-3 合并轮询的行为回归（门禁执行）。
  */
+import { withTestProfile } from './lib/test-profile.mjs'
 import { listenLocal } from './lib/listen-local.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -41,7 +42,7 @@ async function serve(manager, catalogExtra = {}) {
     on() { return () => {} }
   }
   const mod = await import(entry + '?probe=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
   return { port: server.address().port, close: () => { server.close(); catalogServer.close() } }
@@ -160,7 +161,7 @@ await check('update-state 事件把阶段同步到作业 publicView.phase', asyn
     on(event, cb) { if (event === 'plugin-manager/update-state') handlers.push(cb) }
   }
   const mod = await import(entry + '?probe=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   assert.equal(handlers.length, 1, 'apply 应订阅官方 plugin-manager/update-state 事件')
   const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
@@ -228,7 +229,7 @@ await check('install-state 更新 attempt；install-log 入缓冲已脱敏；/di
     on(event, cb) { (handlers[event] ??= []).push(cb) }
   }
   const mod = await import(entry + '?probe=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   assert.ok((handlers['plugin-manager/install-state'] || []).length === 1, '应订阅 install-state')
   assert.ok((handlers['plugin-manager/install-log'] || []).length === 1, '应订阅 install-log')
   const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })

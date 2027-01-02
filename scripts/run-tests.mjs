@@ -24,8 +24,8 @@
  *   node scripts/run-tests.mjs --timeout-ms 60000
  */
 import { spawn } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
-import { cpus } from "node:os";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { cpus, tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -73,10 +73,25 @@ function discover(dir) {
   return found.sort();
 }
 
-function runOne(file, timeoutMs) {
+async function runOne(file, timeoutMs) {
+  // 模拟宿主可能继承真实桌面 profile。父进程负责清理，子进程超时也不遗留数据。
+  const home = mkdtempSync(path.join(tmpdir(), "dshpm-test-home-"));
+  try {
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) {
+      if (/^DSH_(HOME|PROFILE)$/i.test(key)) delete env[key];
+    }
+    env.DSH_HOME = home;
+    return await runChild(file, timeoutMs, env);
+  } finally {
+    rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+function runChild(file, timeoutMs, env) {
   return new Promise((resolve) => {
     const started = process.hrtime.bigint();
-    const child = spawn(process.execPath, [file], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [file], { env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     let timedOut = false;
     const timer = setTimeout(() => {

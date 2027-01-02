@@ -1,18 +1,27 @@
+import { withTestProfile } from './lib/test-profile.mjs'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { apply } from '../plugin-market/lib/index.js'
-import { joinInstalled, normalizeItem } from '../plugin-market/lib/catalog.js'
+import { joinInstalled, normalizeItem, normalizeCatalog, resolveCatalogTarget } from '../plugin-market/lib/catalog.js'
 
 const git = 'https://github.com/o/demo'
 const commit = git + '#' + 'a'.repeat(40)
 const plugins = [
-  { owner: 'o', name: 'demo', url: git, version: '2.0.0' },
-  { owner: 'o', name: 'two', npm: 'two', version: '2.0.0' }
+  { owner: 'o', name: 'demo', url: git, version: '2.0.0', description: 'two', stars: 1000 },
+  { owner: 'o', name: 'two', npm: 'two', version: '2.0.0', engines: { dsh: '>=0.4.0-0' }, changelog: 'Version notes' }
 ]
 const bundles = [
   { name: 'demo', version: '1.0.0', installed: true, update: 'git', source: git + '#' + 'a'.repeat(40) },
   { name: 'two', version: '1.0.0', installed: true, update: 'registry' }
 ]
+const repeated = normalizeCatalog({ plugins: [
+  { owner: 'same', name: 'dup', npm: 'a' },
+  { owner: 'same', name: 'dup', npm: 'b' }
+] }).plugins
+assert.equal(resolveCatalogTarget(repeated, { id: 'same/dup' }).code, 'ambiguous')
+assert.equal(resolveCatalogTarget(repeated, { name: 'a' }).code, 'ambiguous')
+assert.notEqual(repeated[0].viewKey, repeated[1].viewKey)
+assert.ok(repeated.every(item => !item.installable))
 const catalog = plugins.map(normalizeItem)
 const first = joinInstalled(catalog, bundles)
 assert.equal(first, joinInstalled(catalog, bundles.map(b => ({ ...b }))))
@@ -37,11 +46,11 @@ globalThis.fetch = async () => {
   if (offline) throw new Error('fixture offline')
   return Response.json({ count: 2, plugins })
 }
-apply({
+apply(withTestProfile({
   get: key => key === 'pluginManager' ? manager : undefined,
   on: (key, callback) => { events[key] = callback },
   webServer: { register(route) { handler = route.handler; return () => {} } }
-})
+}))
 async function request(path, payload) {
   const req = Object.assign(Readable.from(payload ? [Buffer.from(JSON.stringify(payload))] : []), {
     url: '/plugin-market/' + path, method: payload ? 'POST' : 'GET',
@@ -60,6 +69,21 @@ assert.ok(unavailable.catalog.error)
 offline = false
 assert.ok((await request('refresh', {})).ok)
 const start = requests
+const exact = await request('catalog?query=two&pageSize=1')
+assert.equal(exact.items[0].npm, 'two', '精确包名优先于高星介绍命中')
+assert.equal(exact.items[0].dshRange, '>=0.4.0-0')
+assert.equal(exact.items[0].changelog, 'Version notes')
+assert.equal((await request('catalog?query=two&sort=top')).items[0].name, 'demo')
+const repo = await request('catalog?source=git&query=two&pageSize=1')
+assert.equal(repo.page.total, 1)
+assert.equal(repo.items[0].releasesUrl, git + '/releases')
+assert.equal((await request('catalog?source=npm')).page.total, 1)
+assert.equal((await request('catalog?source=bogus')).ok, false)
+const readBundles = manager.listBundles
+manager.listBundles = async () => null
+assert.equal((await request('catalog')).installedKnown, false)
+manager.listBundles = readBundles
+assert.equal((await request('catalog')).installedKnown, true)
 for (const [capability, expected] of [[undefined, false], [null, false], ['registry', true]]) {
   if (capability === undefined) delete bundles[1].update
   else bundles[1].update = capability

@@ -74,7 +74,8 @@ Query 参数（全部可选，未知参数忽略）：
 |---|---|---|
 | `query` | 字符串，≤128 字符 | 空 |
 | `category` | 分类 id 或 `all` | `all` |
-| `sort` | `top`（star 降序）/ `new`（added 降序）/ `downloads`（下载降序）/ `name`（名称升序） | `top` |
+| `source` | `all`、`npm`、`git`、`tarball` 或 `unknown`，按实际安装目标筛选 | `all` |
+| `sort` | `relevance`（相关性）、`top`（star 降序）、`new`（added 降序）、`downloads`（下载降序）、`name`（名称升序） | 有搜索词时为 `relevance`，否则为 `top` |
 | `page` | ≥1 整数 | `1` |
 | `pageSize` | 1..100 整数 | `24` |
 | `installed` | `0`/`1`，仅返回已安装项 | `0` |
@@ -124,7 +125,10 @@ Query 参数（全部可选，未知参数忽略）：
 }
 ```
 
-- `id` = `owner/name`（目录内唯一）。`spec` 优先级：`npm` → `url`（git 仓库地址）→ `null`；`spec` 为 `null` 时 `installable=false`。
+- 相关性排序先列精确身份命中，再列名称或包名包含查询词的结果，然后是其他字面命中、同义词命中。各组按热度排序，之后分页。显式指定其他排序时使用该排序。
+- `installedKnown: false` 表示无法读取已安装列表。客户端仍可浏览，暂停安装并提示重试。
+- 条目提供 `sourceKind`、可空的 `dshRange`（作者声明的 `engines.dsh`）、`changelog` 和可选的 GitHub `releasesUrl`。声明范围不代表宿主已验证兼容。
+- `id` = `owner/name`。重复 ID 标记 `ambiguous: true` 并禁用安装、更新。仅供渲染的 `viewKey` 不参与写操作。`spec` 优先级：`npm` → `url`（git 仓库地址）→ `null`；`spec` 为 `null` 时 `installable=false`。
 - **上游目录新字段（v1.3.0 适配）**。权威 schema 在数据源仓库的 `scripts/build-site.mjs`
   （`https://github.com/awesome-dsh-plugin/awesome-dsh-plugin`，经 npm 包 `dsh-plugin-catalog`
   镜像发布）。实测 2026-10-18 快照 5786 条：
@@ -252,7 +256,7 @@ Git 更新的 `gitSpec` 必须指向目录内同一仓库，包含完整 40 位�
   `202` = 新起了一个作业（去追结果）；`200` = 没有新起——已在队列里（`deduped`）
   或刚装好过（`alreadyDone`）。把后两者也说成「已受理」是撒谎：客户端会以为又要等一轮。
 - `id` / `name` / `spec` 至少给一个：服务端统一调用纯函数 `resolveCatalogTarget(items, { id, name, spec })` 在目录里解析唯一条目。安装使用的 `spec` **一律取目录条目自己的 `hit.spec`**（npm 钉版本规则不变），绝不把客户端传入的 `spec`、`registry`、`version` 或下载 URL 原样传给 `installBundle`。显示名 `name` 仅在唯一命中时作建议，重名返回 `400 bad-request`；显式 `id` / `spec` 查无此条返回 `400 not-in-catalog`。
-- `confirmTarget`（MARKET-TRUST-01，可选）：客户端把预览返回的 `fingerprint` 原样带回；服务端按当前目录快照重算目标指纹，不一致时返回 `409 target-changed`（要求重新确认，绝不悄悄装新换的目标）。老客户端不带 `confirmTarget` 保持兼容。
+- `confirmTarget`（MARKET-TRUST-01，可选）：客户端把预览返回的 `fingerprint` 原样带回；服务端按当前目录快照重算目标指纹，不一致时返回 `409 target-changed`（要求重新确认，绝不悄悄装新换的目标）。老客户端不带 `confirmTarget` 保持兼容。入队时服务端保存目录指纹，安装或更新实际执行前再次核对，来源、版本或扫描信息变化时返回 `target-changed` 并跳过作业。
 - `expected` 传参：当目标具有可确认的 npm 包名与精确 semver 版本时，宿主 `installBundle` 的 `options.expected = { name, version }` 会被带上，由宿主在产物加载前拒绝版本/包名不符或新增额外直接依赖的安装并回滚。
 - `spec` 显式给出时必须在目录里存在（等于某个条目的 `spec`、`npm` 或 `url`），否则 `400 not-in-catalog`（安全约束：只允许装目录内的插件）。
 - **`kind`（v1.3.0，可选）**：`"install"` 或 `"update"`。客户端把「更新到 x.y.z」标成 `"update"`。
@@ -489,15 +493,15 @@ Git 更新的 `gitSpec` 必须指向目录内同一仓库，包含完整 40 位�
 
 只读体检（owner 门禁；不做后台循环扫描、不自动修复）：
 - 响应 `{ ok, health: { checkedAt, profile, hostVersion, sources, verdict, findings }, recentOps, summaryWarning }`。
-- `verdict`：`'ok' | 'warnings' | 'issues' | 'unknown'`。宿主 `pluginManager` 不可用或读取 bundles 失败时 `verdict === 'unknown'`（绝不显示全绿）。
-- `findings` 分类：`manager-unavailable`、`bundles-read-failed`、`bundle-load-error`、`plugin-fiber-failed`、`enabled-but-not-running`、`update-source-unverified`、`pending-restart`、`catalog-unavailable`、`catalog-stale`、`restore-failed`、`update-unverified`、`manifest-warning`。每项带 `severity`（error/warn/info）、`package`、`evidence`、`suggestion`、`fixableHere: false`；正常停用的包与官方受保护的包不列为故障。
+- `verdict`：`'ok' | 'warnings' | 'issues' | 'unknown'`。宿主 `pluginManager` 不可用、无法读取插件列表或运行状态时 `verdict === 'unknown'`（绝不显示全绿）。
+- `findings` 分类：`manager-unavailable`、`bundles-read-failed`、`plugins-read-failed`、`bundle-load-error`、`plugin-fiber-failed`、`enabled-but-not-running`、`update-source-unverified`、`pending-restart`、`catalog-unavailable`、`catalog-stale`、`restore-failed`、`update-unverified`、`manifest-warning`。每项带 `severity`（error/warn/info）、`package`、`evidence`、`suggestion`、`fixableHere: false`；正常停用的包与官方受保护的包不列为故障。
 - `recentOps` 存于 `<profileDir>/market-op-summary.json`：最多 50 条、30 天，每条仅 `{ at, kind, packageName, version, code }`——不含原始日志、路径、配置、凭据或带查询参数的 URL；损坏/未知 schema 安全退化。
 
 ### 2.4.4 `GET /plugin-market/export-manifest` 与 `POST /plugin-market/compare-manifest`（MARKET-EXPORT-01）
 
 - `GET /export-manifest`（owner）：从官方 `listBundles` 导出第三方插件清单 `{ ok, manifest: { schemaVersion: 1, kind: 'dsh-market-manifest', exportedAt, dshVersion, packages: [{ name, version, portable, source, enabled }] } }`。私有源、`file:`/`link:`、本机绝对路径、含凭据/查询参数的 URL 与非公开 git 主机均标 `portable: false, source: null`，绝不泄漏路径/凭据/主机。不导出包配置、环境变量、密钥或日志。
 - `POST /compare-manifest`（同源 + owner，64 KiB 上限）：请求 `{ manifest: <JSON 对象或 JSON 字符串> }`，只读返回 `comparison`：
-  - `alreadyInstalled`（已装且版本一致）、`versionDifferent`（版本不同）、`missingCatalogMatched`（未装但匹配当前可信目录，附 `catalogId` 与目录版本，仅提示）、`missingUnknown`（未装且目录无匹配或目录不可用）、`sourceConflict`（同名已装但来源身份不同）、`unportable`（不可移植项），附 `summary` 计数。
+  - `alreadyInstalled`（已装且版本和来源一致，Git 来源按仓库和子目录核对）、`versionDifferent`（版本不同）、`missingCatalogMatched`（未装但匹配当前可信目录，附 `catalogId` 与目录版本，仅提示）、`missingUnknown`（未装且目录无匹配或目录不可用）、`sourceConflict`（同名已装但来源不同或无法核实）、`unportable`（不可移植项），附 `summary` 计数。
   - 拒绝：非 JSON / 非对象（`invalid-json`/`invalid-schema`）、不支持 `schemaVersion`（`unsupported-schema`）、超过 256 KiB 或 1000 条（413 `too-large`）、非法包名/版本（`invalid-entry`）；重复包名去重并在 `duplicatesIgnored` 中列出。
   - 全程只读：绝不自动安装、降级、卸载、改启停或请求清单中的任何 URL。
 

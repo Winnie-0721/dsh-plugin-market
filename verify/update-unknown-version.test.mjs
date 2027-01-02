@@ -4,6 +4,7 @@
  * 但未被收录进社区目录 plugins.json → 目录 join 得到 latest=null，被旧逻辑计入 unknown=1，
  * 界面只显示「有 1 个插件暂时无法确认版本」而不告诉用户是谁，且明明 npm 上 0.40.0 就是最新版。
  */
+import { withTestProfile } from './lib/test-profile.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -36,7 +37,7 @@ async function bootScenario({ bundles, listVersions, plugins }) {
     effect(fn) { const d = fn(); return typeof d === 'function' ? d : () => {} }, on() { return () => {} }
   }
   const mod = await import(pathToFileURL(resolve('plugin-market/lib/index.js')).href + '?unk=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   const srv = http.createServer((q, s) => { void route.handler(q, s, { principal: { kind: 'owner' } }) })
   await listenLocal(srv)
   const base = 'http://127.0.0.1:' + srv.address().port

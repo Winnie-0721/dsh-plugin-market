@@ -292,8 +292,10 @@ export function normalizeItem(raw) {
   const owner = optionalText(source.owner) ?? ''
   const npm = optionalText(source.npm)
   const url = optionalText(source.url)
-  // 契约 §2.2：spec 优先级 npm → 仓库地址 → null；spec 为空即不可安装。
-  const spec = npm ?? url ?? null
+  // 契约 §2.2：spec 优先级 npm → 仓库地址 → null；纯预构建 tarball（非 npm）不直接安装。
+  const urlIsTarball = url !== null && /^https:\/\//i.test(url) && /\.(tgz|tar\.gz)$/i.test(new URL(url).pathname)
+  const tarball = safeTarball(source.tarball) ?? (urlIsTarball ? url : null)
+  const spec = npm ?? (urlIsTarball ? null : url)
 
   const rawDescription = source.description
   const description =
@@ -327,7 +329,7 @@ export function normalizeItem(raw) {
   // 把坏数据当成「扫过、没问题」比当成「未扫描」更危险——那是在替它背书。
   const scanned = capabilities !== null || capabilityRedLines !== null
 
-  return {
+  const item = {
     id: owner === '' ? name : `${owner}/${name}`,
     name,
     owner,
@@ -352,14 +354,23 @@ export function normalizeItem(raw) {
     capabilityRedLines: scanned ? capabilityRedLines ?? [] : null,
     capabilityCheckedAt: optionalText(source.capabilityCheckedAt),
     screenshots: safeScreenshots(source.screenshots),
-    tarball: safeTarball(source.tarball),
+    tarball,
     install: optionalText(source.install),
     // 以下四项是 join 结果的位置；先给默认值，保证 item 形状恒定。
     installed: false,
     installedVersion: null,
     enabled: null,
-    updateAvailable: false
+    updateAvailable: false,
+    dshRange: optionalText(source.engines?.dsh),
+    changelog: optionalText(source.changelog)?.slice(0, 2000) ?? null
   }
+  const target = catalogTargetOf(item)
+  item.sourceKind = target?.kind ?? 'unknown'
+  const repo = target?.repo
+  if (repo?.host === 'github.com') {
+    item.releasesUrl = 'https://github.com/' + encodeURIComponent(repo.owner) + '/' + encodeURIComponent(repo.repo) + '/releases'
+  }
+  return item
 }
 
 /**
@@ -392,6 +403,16 @@ export function categoryCounts(plugins, labels = {}) {
  */
 export function normalizeCatalog(raw, options = {}) {
   const plugins = (Array.isArray(raw?.plugins) ? raw.plugins : []).map(normalizeItem)
+  // 相同目录 ID 不能靠数组顺序选择目标。保留详情供核对，禁止写操作。
+  const ids = new Map()
+  for (const item of plugins) ids.set(item.id, (ids.get(item.id) ?? 0) + 1)
+  plugins.forEach((item, i) => {
+    if (ids.get(item.id) > 1) {
+      item.ambiguous = true
+      item.installable = false
+      item.viewKey = JSON.stringify([item.id, item.spec, i])
+    }
+  })
   const categoryLabels = normalizeLabels(raw?.categories)
   const source =
     optionalText(options.source) ?? optionalText(raw?.url) ?? optionalText(raw?.source) ?? DEFAULT_SOURCE
@@ -738,6 +759,7 @@ export function filterPlugins(plugins, options = {}) {
   for (let index = 0; index < list.length; index += 1) {
     const item = list[index]
     if (category !== null && item.category !== category) continue
+    if (options.source && options.source !== 'all' && item.sourceKind !== options.source) continue
     if (options.installedOnly === true && item.installed !== true) continue
     if (options.updatesOnly === true && item.updateAvailable !== true) continue
     filtered.push(item)
@@ -758,15 +780,23 @@ export function filterPlugins(plugins, options = {}) {
   const { slots } = snapshot
   // 字面命中优先：全部查询词都字面命中的排在前，靠同义词命中的排在后；
   // 两组各自保持原有输入顺序（稳定分组，不调用 sortPlugins，不改显式排序语义）。
+  const exact = []
+  const identifiers = []
   const literalHits = []
   const synonymHits = []
   for (let index = 0; index < filtered.length; index += 1) {
     const item = filtered[index]
     const entry = searchFieldsAtSlot(slots, filteredIndices[index], item)
     const matched = matchTokensResult(entry, expandedTokens)
-    if (matched === true) literalHits.push(item)
+    if (matched === true && options.relevance) {
+      const keys = [entry.raw0, entry.raw3, entry.raw1].map(foldText)
+      if (keys.includes(query) || entry.url === query) exact.push(item)
+      else if (tokens.every(token => keys.some(key => key.includes(token)))) identifiers.push(item)
+      else literalHits.push(item)
+    } else if (matched === true) literalHits.push(item)
     else if (matched === false) synonymHits.push(item)
   }
+  if (options.relevance) return [exact, identifiers, literalHits, synonymHits].flatMap(group => sortPlugins(group, 'top'))
   return literalHits.concat(synonymHits)
 }
 
@@ -1113,6 +1143,7 @@ export function resolveCatalogTarget(items, request) {
   }
   const pick = (pred, via) => {
     const hits = list.filter(pred)
+    if (hits.some(hit => hit.ambiguous)) return { ok: false, code: 'ambiguous', message: '目录 ID 重复，无法确定目标。', ambiguous: true }
     if (hits.length === 1) return { ok: true, item: hits[0], target: catalogTargetOf(hits[0]), via, ambiguous: false }
     if (hits.length > 1) return { ok: false, code: 'ambiguous', message: '目录里有多个条目匹配这个身份，无法确定目标。', ambiguous: true }
     return null
@@ -1120,8 +1151,8 @@ export function resolveCatalogTarget(items, request) {
   const norm = (v) => (optionalText(v) === null ? null : optionalText(v).toLowerCase())
   // 1) 目录 ID（大小写精确优先，再大小写不敏感）。显式给了 id 就必须命中这个 id：不回退显示名/其它条目。
   if (idKey !== null) {
-    const exact = list.find((item) => optionalText(item.id) === idKey)
-    if (exact !== undefined) return { ok: true, item: exact, target: catalogTargetOf(exact), via: 'id', ambiguous: false }
+    const exact = pick((item) => optionalText(item.id) === idKey, 'id')
+    if (exact !== null) return exact
     const ci = pick((item) => norm(item.id) === norm(idKey), 'id')
     if (ci !== null) return ci
     return { ok: false, code: 'not-in-catalog', message: '目录里没有这个 id 对应的条目。' }
@@ -1382,7 +1413,7 @@ function updateInfo(bundle, item) {
   if (!newer) {
     return { updateAvailable: false, updateBlocked: null, gitSpec: update === 'git' ? pinnedGitSpec(item?.url) : null }
   }
-  if (!item?.spec) return { updateAvailable: false, updateBlocked: 'unsupported', gitSpec: null }
+  if (item?.ambiguous || !item?.spec) return { updateAvailable: false, updateBlocked: 'unsupported', gitSpec: null }
   if (update === 'git') {
     const gitSpec = pinnedGitSpec(item?.url)
     if (gitSpec === null) return { updateAvailable: false, updateBlocked: 'git-commit', gitSpec: null }

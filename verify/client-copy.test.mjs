@@ -405,7 +405,7 @@ check('写操作按页签重读本地状态，/status 只读一次', () => {
   assert.equal(source.includes('loadStatus();\n      }, [tick]'), false, 'loadStatus 不该再挂在写操作的 tick 上')
   // 目录重抓只由「刷新目录」触发（bumpCatalog），不被写操作连带。
   assert.match(source, /function bumpCatalog\(\)/, '要有独立的目录重读入口')
-  assert.match(source, /\[tab, query, category, sort, page, catalogTick\]/, '目录 effect 依赖 catalogTick 而非写操作 tick')
+  assert.match(source, /\[tab, query, category, source, sort, page, catalogTick\]/, '目录 effect 依赖 catalogTick 而非写操作 tick')
   assert.match(source, /\[installedTick\]/, '已安装 effect 依赖 installedTick')
   const tick = source.slice(source.indexOf('function bumpTick()'), source.indexOf('function bumpCatalog()'))
   assert.match(tick, /bumpInstalledTick\(/)
@@ -471,10 +471,9 @@ check('内部页签统一为两个：发现 | 可更新（已安装页已移除�
   const tabsBlock = source.slice(tabsAt, panesAt)
   const discoverAt = tabsBlock.indexOf('t("tab.discover")')
   const updatesAt = tabsBlock.indexOf('t("tab.updates")')
-  const toolsAt = tabsBlock.indexOf('t("tab.tools")')
-  assert.ok(discoverAt > 0 && updatesAt > discoverAt && toolsAt > updatesAt, '页签顺序：发现 → 可更新 → 管理工具')
-  assert.ok(tabsBlock.includes("id: 'tools'"), '必须有 tools 页签注册项')
-  assert.equal(/id: 'tools'[^}]*badge: function/.test(tabsBlock), false, '管理工具页签不得设置虚假通知角标')
+  assert.ok(discoverAt > 0 && updatesAt > discoverAt)
+  assert.equal(tabsBlock.includes("id: 'tools'"), false, '管理工具不占用主导航')
+  assert.match(source, /dshpm-toolsEntry[\s\S]*?setTab\("tools"\)[\s\S]*?t\("tab.tools"\)/)
   assert.equal(tabsBlock.includes('t("tab.installed")'), false, '内部标签里不得再出现「已安装」页签')
   assert.equal(source.includes('function InstalledPane('), false, 'InstalledPane 页面组件已删除')
   assert.ok(source.includes('el(UpdatesPane,'))
@@ -482,13 +481,13 @@ check('内部页签统一为两个：发现 | 可更新（已安装页已移除�
   assert.match(source, /MARKET_PANES\[tab\]/, '正文必须查表渲染当前页')
   assert.match(source, /entryCount > 0 \? el\("span", \{ className: "dshpm-count" \}/, '可更新页签带计数角标')
 })
-check('三个页签页面统一布局：共用一个外壳 + 固定页签高度（用户报「高度不对齐」）', () => {  // 用户截图：三个页签各自的页面内容起点/高度不一样，切一下就跳。修法是给页面加统一外壳，
+check('主页面与管理工具统一布局：共用一个外壳 + 固定页签高度（用户报「高度不对齐」）', () => {  // 用户截图：三个页签各自的页面内容起点/高度不一样，切一下就跳。修法是给页面加统一外壳，
   // 并把页签按钮的高度固定（有没有角标都一样高）——这样后续新增页面天然对齐。
   assert.match(css, /\.dshpm-root > \.dshpm-page\s*\{[^}]*display:flex[^}]*flex-direction:column[^}]*gap:12px/,
     '页面外壳 .dshpm-page 要统一纵向间距')
   assert.match(css, /\.dshpm-root > \.dshpm-page\s*\{[^}]*flex:1 0 auto/, '页面外壳要撑满剩余高度（内容短时三页等高），且不参与收缩')
   assert.match(css, /\.dshpm-tab\s*\{[^}]*min-height:\d+px/, '页签按钮高度要固定，加不加角标都一样高')
-  assert.match(source, /el\("div", \{ className: "dshpm-page", "data-page": tab, role: "tabpanel" \}, activePane\(\)\)/,
+  assert.match(source, /el\("div", \{ className: "dshpm-page", "data-page": tab, role: tab === "tools" \? "region" : "tabpanel", "aria-label": tab === "tools" \? t\("tab.tools"\) : undefined \}, activePane\(\)\)/,
     '渲染处必须把当前页套进统一外壳（新增页面自动继承）')
   // 页面级节距只有一个单位：外壳、根容器、两个页面内容容器的 gap 都是 12px。
   assert.match(css, /\.dshpm-root \{[^}]*gap:12px/, '面板根节距 12px')

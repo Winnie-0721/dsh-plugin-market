@@ -126,7 +126,7 @@ await check('tarball 安全降级：纯 tarball 条目不可直装（接口 400�
     const item = (cat.json.items || cat.json.plugins || []).find(x => x.name === 'prebuilt')
     assert.ok(item && item.installable === false && item.spec === null && item.tarball === tbUrl, JSON.stringify(item))
     const clientSrc = readFileSync('plugin-market/ui-market/lib/client.js', 'utf8')
-    assert.ok(clientSrc.includes('var canInstall = item.installable !== false && !!item.spec;'), '卡片仅在 installable 且有 spec 时允许安装')
+    assert.ok(clientSrc.includes('item.sourceKind === "tarball"') && clientSrc.includes('item.installable === false'), '详情页对 tarball 来源关闭安装入口')
     assert.ok(clientSrc.includes('t("detail.tarball")') && clientSrc.includes('href: item.tarball'), '详情页提供 tarball 作者链接')
   } finally { await h.close(); rmSync(dir, { recursive: true, force: true }) }
 })

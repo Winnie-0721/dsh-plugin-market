@@ -1,4 +1,4 @@
-import { parseRepoIdentity } from './catalog.js'
+import { parseRepoIdentity, sameRepoIdentity } from './catalog.js'
 
 export const MANIFEST_SCHEMA_VERSION = 1
 export const MANIFEST_MAX_PACKAGES = 1000
@@ -16,41 +16,32 @@ function cleanVersion(value) {
   return t.length <= 64 && VER_RE.test(t) ? t : null
 }
 
+const PUBLIC_GIT_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org'])
+
 export function classifyPortableSource(bundle) {
-  if (!bundle || typeof bundle !== 'object') return { portable: false, source: null, reason: 'unknown' }
-  const raw = typeof bundle.source === 'string' ? bundle.source.trim() : ''
-  const name = typeof bundle.name === 'string' ? bundle.name.toLowerCase() : ''
-  // 1) 明确不可移植协议/本地路径
-  if (/^(file|link):/i.test(raw)) return { portable: false, source: null, reason: 'local-path' }
-  if (/^(?:[a-z]:[\\/]|\\|\/)/i.test(raw) || /^\//.test(raw)) return { portable: false, source: null, reason: 'absolute-path' }
-  if (/^https?:\/\//i.test(raw)) {
-    try {
-      const u = new URL(raw)
-      // Git 带 #commit 是合法的，带 ?query 或凭据不可移植（可能含 token）
-      if (u.search || u.username || u.password) return { portable: false, source: null, reason: 'credentials-or-query' }
-      const repo = parseRepoIdentity(raw)
-      if (repo !== null) {
-        // 只把公开 git 托管域名视为可移植公开源（内网私有 git 不输出主机）
-        const PUBLIC_HOSTS = ['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org']
-        if (!PUBLIC_HOSTS.includes(repo.host)) return { portable: false, source: null, reason: 'private-git-host' }
-        const cleanUrl = 'https://' + repo.host + '/' + repo.owner + '/' + repo.repo
-        return { portable: true, source: { kind: 'git', value: cleanUrl + (repo.commit ? '#' + repo.commit : '') } }
-      }
-      return { portable: false, source: null, reason: 'non-git-url' }
-    } catch { return { portable: false, source: null, reason: 'bad-url' } }
+  const name = cleanName(bundle?.name)
+  if (!name) return { portable: false, source: null, reason: 'unknown' }
+  const raw = typeof bundle?.source === 'string' ? bundle.source.trim() : ''
+  // 宿主可能返回 <包名>@<依赖描述>，要先剥去包名再判断 file:、link:、Git 等来源。
+  const prefixed = raw.toLowerCase().startsWith(name + '@')
+  const spec = prefixed ? raw.slice(name.length + 1) : raw
+  const unavailable = { portable: false, source: null, reason: 'unknown-form' }
+  if (/^(file|link):/i.test(spec)) return { ...unavailable, reason: 'local-path' }
+  if (/^(?:[a-z]:[\\/]|[\\/])/i.test(spec)) return { ...unavailable, reason: 'absolute-path' }
+  if (/^(?:git\+|https?:|ssh:|git:|github:|gitlab:|bitbucket:|git@)/i.test(spec)) {
+    if (spec.includes('?') || /:\/\/[^/#]*@/.test(spec)) return { ...unavailable, reason: 'credentials-or-query' }
+    const repo = parseRepoIdentity(spec)
+    if (!repo || !PUBLIC_GIT_HOSTS.has(repo.host)) return { ...unavailable, reason: 'private-git-host' }
+    const safePart = (part) => /^[a-z0-9_~.-]+$/i.test(part) && part !== '.' && part !== '..'
+    if (![repo.owner, repo.repo, ...(repo.path ? repo.path.split('/') : [])].every(safePart)) return unavailable
+    const ref = [repo.commit, repo.path && 'path:' + repo.path].filter(Boolean).join('&')
+    const url = 'https://' + repo.host + '/' + repo.owner + '/' + repo.repo
+    return { portable: true, source: { kind: 'git', value: url + (ref ? '#' + ref : '') } }
   }
-  if (/^(git\+|ssh:|git:|github:|gitlab:|git@)/i.test(raw)) {
-    const repo = parseRepoIdentity(raw)
-    if (repo !== null && ['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org'].includes(repo.host)) {
-      return { portable: true, source: { kind: 'git', value: 'https://' + repo.host + '/' + repo.owner + '/' + repo.repo + (repo.commit ? '#' + repo.commit : '') } }
-    }
-    return { portable: false, source: null, reason: 'private-git-host' }
+  if (raw === name || ((prefixed || bundle.update === 'registry') && !/[:\/\\@?#]/.test(spec))) {
+    return { portable: true, source: { kind: 'npm', value: name } }
   }
-  // registry 形态：'demo@^1.0.0' 或裸名
-  if (bundle.update === 'registry' || raw === '' || raw.startsWith(name + '@') || raw === name) {
-    if (name && PKG_RE.test(name)) return { portable: true, source: { kind: 'npm', value: name } }
-  }
-  return { portable: false, source: null, reason: 'unknown-form' }
+  return unavailable
 }
 
 /** 从 listBundles 的投影生成清单文档（纯函数） */
@@ -103,11 +94,9 @@ export function parseManifestInput(input) {
     if (portable) {
       const s = raw.source
       if (s !== null && typeof s === 'object' && (s.kind === 'npm' || s.kind === 'git') && typeof s.value === 'string') {
-        if (s.kind === 'npm' && cleanName(s.value) === s.value.toLowerCase()) src = { kind: 'npm', value: s.value.toLowerCase() }
-        else if (s.kind === 'git') {
-          const r = parseRepoIdentity(s.value)
-          // 导入清单里的 source 必须本身是可公开解析的 git URL，且不含凭据/查询参数
-          if (r !== null && /^https:\/\//i.test(s.value) && !s.value.includes('?')) src = { kind: 'git', value: s.value }
+        if (s.kind === 'npm' && cleanName(s.value) === name) src = { kind: 'npm', value: name }
+        else if (s.kind === 'git' && /^https:\/\//i.test(s.value)) {
+          src = classifyPortableSource({ name, source: s.value }).source
         }
       }
       if (src === null) portable = false // 自称可移植但来源不合法 → 降级为不可移植，不信任
@@ -117,17 +106,11 @@ export function parseManifestInput(input) {
   return { ok: true, manifest: { schemaVersion: MANIFEST_SCHEMA_VERSION, packages: cleaned }, duplicates }
 }
 
-function repoBaseOf(value) {
-  if (typeof value !== 'string') return null
-  const r = parseRepoIdentity(value)
-  return r === null ? null : r.repoKey + '#' + (r.path ? r.path.toLowerCase() : '')
-}
-
 export function compareManifest(manifest, currentBundles, catalogItems, catalogAvailable = true) {
   const curList = Array.isArray(currentBundles) ? currentBundles : []
   const byName = new Map()
   for (const b of curList) {
-    if (b && typeof b.name === 'string') byName.set(b.name.toLowerCase(), b)
+    if (b?.installed === true && typeof b.name === 'string') byName.set(b.name.toLowerCase(), b)
   }
   const cats = Array.isArray(catalogItems) ? catalogItems : []
   const result = {
@@ -144,20 +127,15 @@ export function compareManifest(manifest, currentBundles, catalogItems, catalogA
       result.unportable.push({ name: item.name, version: item.version, reason: '该条目导出时已标不可移植（本地路径/私有源），请单独处理' })
       continue
     }
-    const cur = byName.get(item.name) || (item.source && item.source.kind === 'npm' ? byName.get(item.source.value) : null)
-    // 先检查与已装项的来源冲突
+    const cur = byName.get(item.name)
     if (cur) {
-      const curSrc = classifyPortableSource(cur)
-      if (item.source && item.source.kind === 'git' && curSrc.portable) {
-        const wantRepo = repoBaseOf(item.source.value)
-        const curRepo = repoBaseOf(curSrc.source && curSrc.source.value)
-        if (wantRepo && curRepo && wantRepo.split('#')[0] !== curRepo.split('#')[0]) {
-          result.sourceConflict.push({ name: item.name, installedVersion: cur.version || null, reason: '同名已装插件来自不同仓库' })
-          continue
-        }
-      }
-      if (item.source && item.source.kind === 'npm' && curSrc.portable && curSrc.source.kind === 'npm' && curSrc.source.value !== item.source.value.toLowerCase()) {
-        result.sourceConflict.push({ name: item.name, installedVersion: cur.version || null, reason: '包名来源指向不同 npm 包' })
+      const actual = classifyPortableSource(cur).source
+      const expected = item.source
+      const sameSource = actual && expected && actual.kind === expected.kind && (actual.kind === 'npm'
+        ? actual.value === expected.value
+        : sameRepoIdentity(parseRepoIdentity(actual.value), parseRepoIdentity(expected.value)))
+      if (!sameSource) {
+        result.sourceConflict.push({ name: item.name, installedVersion: cur.version || null, reason: actual ? '同名已装插件的来源不同' : '无法核实同名已装插件的来源' })
         continue
       }
       const itemVer = item.version
@@ -178,8 +156,8 @@ export function compareManifest(manifest, currentBundles, catalogItems, catalogA
     if (item.source && item.source.kind === 'npm') {
       matched = cats.find((it) => it.npm && String(it.npm).toLowerCase() === item.source.value.toLowerCase() && it.spec)
     } else if (item.source && item.source.kind === 'git') {
-      const wantRepo = repoBaseOf(item.source.value)
-      matched = cats.find((it) => it.url && repoBaseOf(it.url) && repoBaseOf(it.url).split('#')[0] === wantRepo.split('#')[0] && it.spec)
+      const wantRepo = parseRepoIdentity(item.source.value)
+      matched = cats.find((it) => it.spec && sameRepoIdentity(parseRepoIdentity(it.url), wantRepo))
     }
     if (matched) {
       result.missingCatalogMatched.push({ name: item.name, catalogId: matched.id, manifestVersion: item.version, catalogVersion: matched.version || null, installSpec: matched.spec })

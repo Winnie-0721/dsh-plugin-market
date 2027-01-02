@@ -70,7 +70,7 @@ const PLUGIN_VERSION = (() => {
   }
 })()
 const ROUTE_PREFIX = '/plugin-market'
-const SORT_VALUES = ['top', 'new', 'downloads', 'name']
+const SORT_VALUES = ['top', 'new', 'downloads', 'name', 'relevance']
 
 /** 宿主把「这条由基础设施管理」表达成 ReadOnlyReason，映射到契约的 not-allowed。 */
 const READ_ONLY_CODES = new Set(['management-required', 'unaddressable', 'not-removable'])
@@ -1112,12 +1112,12 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
     if (!hasMethod(manager, 'listBundles')) return { available: false, bundles: [] }
     try {
       const bundles = await manager.listBundles()
-      return { available: true, bundles: Array.isArray(bundles)
+      return { available: Array.isArray(bundles), bundles: Array.isArray(bundles)
         ? bundles.filter(isProfilePackage).map(bundle => ({ ...bundle, update: updateCapability(bundle, manager) }))
         : [] }
     } catch (error) {
       console.warn(`[${PLUGIN_NAME}] 读取已安装列表失败，本次目录结果不带安装标记：${describe(error)}`)
-      return { available: true, bundles: [] }
+      return { available: false, bundles: [] }
     }
   }
 
@@ -1154,6 +1154,15 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
 
     let result
     try {
+      // 排队时目录可能刷新。同一 ID 即使版本未变，来源、提交或扫描结果变化也要重新确认。
+      if (job.catalogId && job.catalogFingerprint) {
+        const snapshot = catalog.peek()
+        const current = resolveCatalogTarget(snapshot?.plugins, { id: job.catalogId })
+        if (!current.ok || JSON.stringify(targetFingerprint(current.item)) !== job.catalogFingerprint) {
+          const error = { code: 'target-changed', message: '排队期间安装目标或扫描信息已变化，已跳过。', hint: '请刷新目录后重新确认。' }
+          return { ok: false, skipped: true, payload: { changed: false, application: 'failed', error }, error }
+        }
+      }
       // 更新优先走官方 updateBundle：它做版本/兼容性预检、精确版本写入，并在失败时
       // 回装旧版本（restorePrevious）。旧宿主没有这个方法时才退回 installBundle。
       const update = kind === 'update' ? officialUpdateTarget(job) : null
@@ -1169,15 +1178,6 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
             ? { code: 'invalid-spec', message: '无法自动更新 Git 插件。', hint: '需要宿主支持 Git 更新，并提供同一仓库的完整提交地址。' }
             : { code: 'invalid-spec', message: '目录缺少有效的目标版本。' }
           return { ok: false, payload: { changed: false, application: 'failed', error }, error }
-        }
-        // MARKET-UPDATE-01：冻结的已确认 ID+版本计划在真正执行前重读目录与当前安装版本。
-        const currentPeek = catalog.peek()
-        if (currentPeek && Array.isArray(currentPeek.plugins)) {
-          const stillThere = currentPeek.plugins.find((it) => (job.catalogId && it.id === job.catalogId) || (it.npm && job.npm && it.npm.toLowerCase() === String(job.npm).toLowerCase()))
-          if (!stillThere || (job.expectedVersion && stillThere.version !== job.expectedVersion)) {
-            const error = { code: 'target-changed', message: '执行前重读目录发现目标版本或来源已变化，该项已跳过（未自动换成新版本）。', hint: '刷新可更新列表后重新确认计划。' }
-            return { ok: false, skipped: true, payload: { changed: false, application: 'failed', error }, error }
-          }
         }
         if (job.expectedInstalledVersion && (!installed || !installed.version || normalizeVersion(installed.version) !== normalizeVersion(job.expectedInstalledVersion))) {
           const error = { code: 'target-changed', message: '执行前发现已装版本已变为 ' + (installed && installed.version ? 'v' + installed.version : '未安装') + '（计划基线 v' + job.expectedInstalledVersion + '），该项已跳过。', hint: '刷新列表查看最新状态。' }
@@ -1333,8 +1333,9 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
         : (application === 'applied' || application === 'restart-required') ? 'ok' : 'failed'
       void opSummaryStore.record({
         kind: kind === 'update' ? 'update' : 'install',
-        packageName: optionalText(shape.bundle) ?? optionalText(job.npm) ?? optionalText(result?.target) ?? optionalText(job.name) ?? 'unknown',
-        version: shape.version ?? job.expectedVersion,
+        // updateBundle 的 target 可能只是目标版本，不能拿它当包名。
+        packageName: optionalText(job.npm) ?? optionalText(shape.bundle) ?? optionalText(job.bundleName) ?? optionalText(job.name),
+        version: job.expectedVersion ?? shape.version,
         code: summaryCode
       })
     }
@@ -1529,19 +1530,23 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       let rawBundles = []
       let rawPlugins = []
       let bundlesError = false
+      let pluginsError = false
       if (managerAvailable) {
         try {
           const r = await manager.listBundles()
-          rawBundles = Array.isArray(r) ? r : []
-        } catch (error) {
+          if (!Array.isArray(r)) throw new Error('listBundles-non-array')
+          rawBundles = r
+        } catch {
           bundlesError = true
-          console.warn(`[${PLUGIN_NAME}] 体检读取 bundles 失败：${describe(error)}`)
         }
         if (hasMethod(manager, 'listPlugins')) {
           try {
             const p = await manager.listPlugins()
-            rawPlugins = Array.isArray(p) ? p : []
-          } catch { bundlesError = true }
+            if (!Array.isArray(p)) throw new Error('listPlugins-non-array')
+            rawPlugins = p
+          } catch { pluginsError = true }
+        } else {
+          pluginsError = true
         }
       }
       const loaded = await catalog.ensure().catch(() => ({ ok: false }))
@@ -1556,9 +1561,10 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       const report = evaluateHealth({
         managerAvailable,
         bundlesError,
+        pluginsError,
         bundles: joined,
         plugins: rawPlugins.map((p) => ({ entryId: optionalText(p?.entryId), fiberPhase: optionalText(p?.fiberPhase) })),
-        catalog: { available: loaded.ok === true, stale: loaded.ok ? loaded.cache.stale === true : false },
+        catalog: { available: loaded.ok === true, stale: loaded.revalidating === true || loaded.cache?.stale === true },
         pendingRestart: restartPending.names,
         recentOps,
         profile: hi.profile,
@@ -1590,7 +1596,8 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       }
       try {
         const raw = await manager.listBundles()
-        const projected = (Array.isArray(raw) ? raw : []).map((b) => projectBundle(b, manager))
+        if (!Array.isArray(raw)) throw new Error('listBundles-non-array')
+        const projected = raw.map((b) => projectBundle(b, manager))
         const manifest = buildManifest(projected, hostInfo(ctx).dsh)
         sendJson(res, 200, { ok: true, manifest })
       } catch (error) {
@@ -1616,7 +1623,8 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       let rawBundles = []
       try {
         const r = await manager.listBundles()
-        rawBundles = (Array.isArray(r) ? r : []).map((b) => projectBundle(b, manager))
+        if (!Array.isArray(r)) throw new Error('listBundles-non-array')
+        rawBundles = r.map((b) => projectBundle(b, manager))
       } catch (error) {
         sendError(res, 500, 'internal', { message: '读取当前已安装列表失败：' + redact(describe(error), { maxChars: 200 }) })
         return
@@ -1712,7 +1720,9 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       if (query.ok !== true) return invalidQuery(res, query)
       const category = pickQueryText(params, 'category', { maxLength: 64 })
       if (category.ok !== true) return invalidQuery(res, category)
-      const sort = pickQueryEnum(params, 'sort', SORT_VALUES, 'top')
+      const source = pickQueryEnum(params, 'source', ['all', 'npm', 'git', 'tarball', 'unknown'], 'all')
+      if (source.ok !== true) return invalidQuery(res, source)
+      const sort = pickQueryEnum(params, 'sort', SORT_VALUES, query.value ? 'relevance' : 'top')
       if (sort.ok !== true) return invalidQuery(res, sort)
       const page = pickQueryInt(params, 'page', { min: 1, fallback: 1 })
       if (page.ok !== true) return invalidQuery(res, page)
@@ -1727,15 +1737,18 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       const cache = await requireCatalog(res)
       if (cache === null) return
 
-      const { bundles } = await listBundlesSafe()
+      const { bundles, available } = await listBundlesSafe()
       const joined = joinInstalled(cache.plugins, bundles)
       const filtered = filterPlugins(joined, {
         query: query.value,
         category: category.value,
+        source: source.value,
+        relevance: sort.value === 'relevance',
         installedOnly: installed.value,
         updatesOnly: updates.value
       })
-      const sorted = sortPlugins(filtered, sort.value)
+      const sorted = sort.value === 'relevance' && query.value?.trim()
+        ? filtered : sortPlugins(filtered, sort.value === 'relevance' ? 'top' : sort.value)
       const pageInfo = paginate(sorted, page.value, pageSize.value)
 
       sendJson(res, 200, {
@@ -1759,6 +1772,7 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
           pages: pageInfo.pages
         },
         categories: cache.categories,
+        installedKnown: available,
         items: pageInfo.items
       })
     },
@@ -2003,6 +2017,7 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       const jobInput = {
         key: jobKey,
         catalogId: optionalText(hit?.id) ?? undefined,
+        catalogFingerprint: JSON.stringify(targetFingerprint(hit)),
         expectedInstalledVersion: optionalText(payload.previousVersion) ?? optionalText(payload.expectedInstalledVersion) ?? undefined,
         skipIfChanged: payload.skipIfChanged === true,
         name: requestedName ?? jobKey,

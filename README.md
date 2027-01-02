@@ -12,7 +12,7 @@
 </p>
 
 <p align="center"><strong>A plugin market that lives inside DeepSeek Harness.</strong></p>
-<p align="center">A “Plugin market” tab inside the built-in “Plugins” page (sidebar entry optional): browse and search the community catalog, install, update, enable / disable, uninstall — all without leaving the GUI.</p>
+<p align="center">Find, review, install and update plugins in Plugin Market. Manage installed plugins in the built-in Plugins page.</p>
 
 <p align="center">
   <img src="docs/assets/market-discover.png" alt="Plugin market: Discover and Updates tabs inside the official Plugins page, with search and categories" width="880" />
@@ -28,9 +28,11 @@
 
 ## Why it exists
 
-**One-line positioning: this is a DeepSeek Harness plugin market that works like a phone app store** —
-browse, inspect, install, update, enable/disable and uninstall, all inside the sidebar, using the same
-mental model you already have from installing apps on your phone. Everything below is that positioning made concrete:
+- **Discover** searches names, package IDs, authors and descriptions. Filter by category and source. Searches default to relevance. Cards show the source, declared DSH requirements and installation status.
+- **Details** shows the author, version, description, release notes or releases page, source and risk information. Review these before choosing Install and confirming the target. Missing compatibility information is marked as unknown.
+- **Updates** shows the reason for each update and both versions. Update one, selected or all plugins, or snooze a specific version. Check the installed version and any restart or rollback notices in the results.
+- **Tools** in the upper right offers read-only health checks, manifest export and comparison.
+- **Plugins → Mine** in DSH handles enabling, disabling, configuration and removal.
 
 - **A big catalog that loads fast.** The community-curated [awesome-dsh-plugin](https://awesome-dsh-plugin.com/plugins.json) catalog with 4400+ entries (updated daily); it tries **sharded manifest first, npm mirror fallback, official monolithic URL last**, with shard SHA-256 incremental reuse, `ETag` conditional requests and stale-while-revalidate caching in the host process — the browser only talks to our own endpoints.
 - **Update results.** Batch updates run in sequence. The market flags pending restarts, counts rollbacks as failures, and reports cancelled, skipped and unverified jobs separately. It also flags stale or missing catalog data.
@@ -60,8 +62,8 @@ dsh plugin --profile web add deepseek-harness-market
 ```
 
 1. After installing, restart `dsh web` once (or let the desktop app recompose) and refresh — open the built-in **Plugins** panel and click the **Plugin market** tab at the top (or choose “Browse the plugin market” in the “Add plugin” dropdown). To use a standalone sidebar entry instead, turn it on in the market settings card on the market bundle page (at least one entry must stay enabled).
-2. Search or filter by category in **Discover** and select **Install**. Use the built-in **Plugins** page to enable, disable or remove plugins.
-3. Open **Updates** to check plugins and the market automatically. Update a single row or choose **Update all (N)** when at least two updates are available. A separate banner appears when the market has an update.
+2. Search or filter by category and source in **Discover**. Open **Details**, review the source, version and risk information, then choose **Install** and confirm.
+3. Check the result and installed version. Open **Updates** to select newer versions, confirm the plan and verify the results. Use **Plugins → Mine** in DSH to configure, enable, disable or remove plugins.
 4. One-shot Windows install (with profile backup and rollback):
 
    ```powershell

@@ -1,4 +1,5 @@
 /** MARKET-INDEX-01：format:1 适配器转换纪律 + tarball 预构建包安全门禁回归 */
+import { withTestProfile } from './lib/test-profile.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -85,7 +86,7 @@ await check('tarball 预构建包 URL 经市场 /install 提交被明确拒绝�
     effect(fn) { const d = fn(); return typeof d === 'function' ? d : () => {} }, on() { return () => {} }
   }
   const mod = await import(pathToFileURL(join(process.cwd(), 'plugin-market/lib/index.js')).href + '?idx=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   const srv = http.createServer((q, s) => { void route.handler(q, s, { principal: { kind: 'owner' } }) })
   await listenLocal(srv)
   const base = 'http://127.0.0.1:' + srv.address().port

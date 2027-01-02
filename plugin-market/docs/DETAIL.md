@@ -4,9 +4,11 @@ Open **Plugin Market** from the built-in **Plugins** page to browse, search, ins
 
 ## Overview
 
-- **Discover**: search by plugin name, author or description, filter by category, sort by trending / newest / most downloaded / name, and page through results; hit **Install** and the host `pluginManager` takes over.
-- **Plugin management** is available on the host’s Plugins page. Use it to enable, disable or uninstall plugins.
-- **Updates** automatically checks plugins and the market. Update an individual plugin or run multiple updates in sequence. The summary lists cancelled, skipped and unverified jobs separately.
+- **Discover** searches names, package IDs, authors and descriptions. Filter by category and source. Searches default to relevance. Cards show the source, declared DSH requirements and installation status.
+- **Details** shows the author, version, description, release notes or releases page, source and risk information. Review these before choosing Install and confirming the target. Missing compatibility information is marked as unknown.
+- **Updates** shows the reason for each update and both versions. Update one, selected or all plugins, or snooze a specific version. Check the installed version and any restart or rollback notices in the results.
+- **Tools** in the upper right offers read-only health checks, manifest export and comparison.
+- **Plugins → Mine** in DSH handles enabling, disabling, configuration and removal.
 - **Install queue**: installs run as asynchronous jobs — you do not have to wait for one before starting the next. Running and queued jobs are shown, and queued ones can be cancelled.
 - **Honest restart notices**: changes that need a restart are tracked by the host, so refreshing the page does not lose them. `dsh web` / CLI offers a **Restart DSH** button; on desktop, close the window and reopen it.
 - **Standalone sidebar entry** is off by default. Enable it in the market settings card.

@@ -7,6 +7,7 @@
  *
  * 用法：node verify/update-official.test.mjs
  */
+import { withTestProfile } from './lib/test-profile.mjs'
 import { listenLocal } from './lib/listen-local.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -45,7 +46,7 @@ async function serve(manager) {
     on() { return () => {} }
   }
   const mod = await import(entry + '?probe=' + Math.random())
-  mod.apply(ctx)
+  mod.apply(withTestProfile(ctx))
   const server = http.createServer((req, res) => { void route.handler(req, res, { principal: { kind: 'owner' } }) })
   await listenLocal(server)
   return { port: server.address().port, close: () => { server.close(); catalogServer.close() } }

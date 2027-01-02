@@ -146,6 +146,15 @@ export function evaluateHealth(input = {}) {
       fixableHere: false
     })
   }
+  if (input.pluginsError === true) {
+    findings.push({
+      code: 'plugins-read-failed', severity: 'warn', package: null,
+      evidence: '未能读取宿主的插件运行状态',
+      suggestion: '稍后重新体检，或在官方插件页核对组件运行状态。',
+      fixableHere: false
+    })
+  }
+  const incomplete = input.managerAvailable === false || input.bundlesError === true || input.pluginsError === true
   const byEntry = Object.create(null)
   for (const p of plugins) {
     if (p && typeof p.entryId === 'string') {
@@ -158,6 +167,7 @@ export function evaluateHealth(input = {}) {
     if (p && typeof p.entryId === 'string' && byEntry[p.entryId.toLowerCase()] === 1) pluginById[p.entryId.toLowerCase()] = p
   }
 
+  const installedVersions = new Map()
   for (const b of bundles) {
     if (!b || typeof b !== 'object') continue
     // 官方受保护/非 profile 包且没有错误 → 不列为故障
@@ -190,8 +200,9 @@ export function evaluateHealth(input = {}) {
       })
       continue
     }
+    if (name && b.installed === true) installedVersions.set(name.toLowerCase(), sanitizeVersion(b.version))
     // 保存启用（enabled=true）但运行状态不一致：非待重启且 bundle 的行均未运行
-    if (b.enabled === true && b.readOnlyReason !== 'management-required' && !isPending && Array.isArray(b.rows) && b.rows.length > 0) {
+    if (!incomplete && b.enabled === true && b.readOnlyReason !== 'management-required' && !isPending && Array.isArray(b.rows) && b.rows.length > 0) {
       const activeCount = b.rows.filter((r) => {
         if (!r || !r.entryId) return false
         const p = pluginById[r.entryId.toLowerCase()]
@@ -235,12 +246,20 @@ export function evaluateHealth(input = {}) {
   } else if (input.catalog && input.catalog.stale === true) {
     findings.push({ code: 'catalog-stale', severity: 'info', package: null, evidence: '目录缓存已过期或后台刷新失败', suggestion: '点「刷新目录」拉取最新版本列表。', fixableHere: false })
   }
-  // 近期操作中的回装失败 / 更新未验证
+  // 摘要按时间倒序。历史事件保留在「近期操作」，体检仅核对每个当前包的最近一次安装或更新。
+  // 宿主已报告加载失败的包在上面单独列出，避免同一故障重复计数。
+  const checked = new Set()
   for (const op of Array.isArray(input.recentOps) ? input.recentOps.slice(0, 20) : []) {
+    if (!op || !['install', 'update', 'remove'].includes(op.kind)) continue
+    const name = sanitizePackageName(op.packageName)
+    if (!installedVersions.has(name) || checked.has(name)) continue
+    checked.add(name)
+    const current = installedVersions.get(name)
+    if (op.kind === 'remove' || (current && current === sanitizeVersion(op.version))) continue
     if (op.code === 'restore-failed') {
-      findings.push({ code: 'restore-failed', severity: 'error', package: op.packageName, evidence: '最近一次更新失败且旧版本自动恢复也失败', suggestion: '立即在终端执行 dsh plugin add ' + (op.packageName || '<包名>') + '@<可用版本> 恢复依赖。', fixableHere: false })
+      findings.push({ code: 'restore-failed', severity: 'error', package: name, evidence: '最近一次更新失败，自动恢复旧版本也失败', suggestion: '请在「插件 → 我的」核对当前版本和运行状态，确认仍有异常后再处理。', fixableHere: false })
     } else if (op.code === 'version-mismatch') {
-      findings.push({ code: 'update-unverified', severity: 'warn', package: op.packageName, evidence: '近期更新后的版本回读与目标版本不符', suggestion: '在官方插件页确认实际安装版本，再决定是否需要重装。', fixableHere: false })
+      findings.push({ code: 'update-unverified', severity: 'warn', package: name, evidence: '安装或更新后的版本回读与目标版本不符', suggestion: '在「插件 → 我的」核对实际安装版本。', fixableHere: false })
     }
   }
   return {
@@ -249,7 +268,7 @@ export function evaluateHealth(input = {}) {
     hostVersion: input.hostVersion || null,
     sources: ['pluginManager.listBundles', 'pluginManager.listPlugins', 'catalog-cache', 'market-op-summary'],
     // 读取失败时 verdict 绝不给 healthy
-    verdict: (input.managerAvailable === false || input.bundlesError === true) ? 'unknown' : findings.some((f) => f.severity === 'error') ? 'issues' : (findings.some((f) => f.severity === 'warn') ? 'warnings' : 'ok'),
+    verdict: incomplete ? 'unknown' : findings.some((f) => f.severity === 'error') ? 'issues' : (findings.some((f) => f.severity === 'warn') ? 'warnings' : 'ok'),
     findings
   }
 }

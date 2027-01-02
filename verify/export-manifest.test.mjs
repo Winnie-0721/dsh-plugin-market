@@ -65,6 +65,31 @@ await check('非法 JSON、不支持 schemaVersion、过大、条目超上限、
   assert.deepEqual(dup.duplicates, ['foo'])
 })
 
+await check('只比较实际已装包，区分 npm、本地链接、Git 仓库和同仓子目录', () => {
+  const demo = { name: 'demo', version: '1.0.0', installed: true, source: 'demo@^1.0.0' }
+  const git = { ...demo, source: 'demo@git+https://github.com/org/repo.git#path:pkg/a' }
+  const npmDoc = buildManifest([demo])
+  const gitDoc = parseManifestInput(buildManifest([git])).manifest
+  assert.equal(gitDoc.packages[0].source.value, 'https://github.com/org/repo#path:pkg/a')
+  assert.equal(compareManifest(npmDoc, [{ ...demo, installed: false }], []).summary.missingUnknown, 1)
+  for (const source of [git.source, 'demo@link:./test', 'demo@file:./test']) {
+    assert.equal(compareManifest(npmDoc, [{ ...demo, source }], []).summary.sourceConflict, 1)
+  }
+  assert.equal(compareManifest(gitDoc, [demo], []).summary.sourceConflict, 1)
+  assert.equal(compareManifest(gitDoc, [git], []).summary.alreadyInstalled, 1)
+  const other = 'https://github.com/org/repo#path:pkg/b'
+  assert.equal(compareManifest(gitDoc, [{ ...demo, source: other }], []).summary.sourceConflict, 1)
+  assert.equal(compareManifest(gitDoc, [], [{ url: other, spec: other }]).summary.missingUnknown, 1)
+  for (const source of ['demo@link:./test', 'demo@file:./test', 'git+https://github.com/org/repo?x=1', 'git+https://user:pass@github.com/org/repo']) {
+    assert.equal(classifyPortableSource({ ...demo, source }).portable, false)
+  }
+  for (const value of ['https://private.example/org/demo', 'https://user:pass@github.com/org/repo', 'another-name']) {
+    const source = { kind: value.startsWith('https:') ? 'git' : 'npm', value }
+    const doc = parseManifestInput({ ...npmDoc, packages: [{ ...npmDoc.packages[0], source }] })
+    assert.equal(doc.manifest.packages[0].portable, false)
+  }
+})
+
 console.log('\n[3] 源 A 导出 → 临时 profile B 导入比对 + 无网络拉取/无文件写入/非 owner 拒绝')
 async function bootHost(profileName, bundles, catalogItems) {
   const profDir = join(tmpRoot, profileName)

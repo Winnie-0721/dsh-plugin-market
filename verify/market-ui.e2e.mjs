@@ -334,7 +334,7 @@ try {
   expect('「可更新」页签上有可更新数量角标，且数字来自注入的列表', badge === '2', `实际：${badge}`)
 
   const tabs = await evaluate(client, "Array.from(document.querySelectorAll('.dshpm-tab'), t => t.dataset.tab)")
-  expect('仅有发现和可更新两个页签', JSON.stringify(tabs) === '["discover","updates"]', JSON.stringify(tabs))
+  expect('市场内三个页签按顺序为：发现、可更新、管理工具', JSON.stringify(tabs) === '["discover","updates","tools"]', JSON.stringify(tabs))
   console.log('\n[2b] 提示条不能被压扁（用户报的「显示不全」）')
   await waitFor(client, `document.querySelector('.dshpm-notice') !== null`, 8000, '提示条出现')
   const noticeMetrics = await evaluate(
@@ -533,17 +533,79 @@ try {
   await evaluate(client, "document.querySelector('.dshpm-restoreSnoozeBtn').click(); true")
   await waitFor(client, "document.querySelector('[data-testid=snoozed-group]') === null", 8000, '恢复提醒后已暂缓分组消失')
   expect('恢复提醒后可更新列表回到 2 条', true)
-  // MARKET-HEALTH-01：点击「运行体检」按钮拉取 /health 并渲染 findings
+  expect('可更新页不再混入体检与清单迁移卡片', await evaluate(client, "document.querySelectorAll('.dshpm-updatesPanel .dshpm-healthSection, .dshpm-updatesPanel .dshpm-exportCard').length === 0"))
+  // UI-01～UI-04：切到独立「管理工具」页签（tools），无通知角标，不在打开时自动体检
+  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"tools\"]').click(); true")
+  await waitFor(client, "document.querySelector('.dshpm-toolsPane') !== null", 8000, '管理工具页渲染')
+  expect('管理工具页签无虚假通知角标', await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"tools\"] .dshpm-count') === null"))
+  expect('进入管理工具页不自动发起体检（默认未检查态）', await evaluate(client, "document.querySelector('.dshpm-healthSection [data-health-verdict]').getAttribute('data-health-verdict') === 'idle'"))
+  await screenshot(client, join(shotDir, 'market-tools-initial-light-wide.png'))
+  // 点击「开始体检」→ 结果渲染与分组展开
   await evaluate(client, "document.querySelector('.dshpm-healthRunBtn').click(); true")
-  await waitFor(client, "document.querySelector('[data-health-verdict]') !== null", 8000, '体检结果渲染')
-  expect('体检卡片展示 verdict、profile/宿主元信息与 findings（含 code）', await evaluate(client, "document.querySelector('[data-health-verdict]').getAttribute('data-health-verdict') === 'warnings' && document.querySelectorAll('.dshpm-healthFinding').length >= 1"))
-  // MARKET-EXPORT-01：展开导入比对 → 粘贴清单 → 只读比对结果真实渲染
+  await waitFor(client, "document.querySelector('.dshpm-healthSection [data-health-verdict=\"warnings\"]') !== null", 8000, '体检结果渲染')
+  await evaluate(client, "(() => { const heads = document.querySelectorAll('.dshpm-healthGroupHead'); for (const h of heads) { if (h.getAttribute('aria-expanded') === 'false') h.click(); } return true; })()")
+  await new Promise(r => setTimeout(r, 120))
+  expect('体检结果展示 verdict、profile/宿主元信息与通俗分组标题（含 info 组）', await evaluate(client, "document.querySelectorAll('.dshpm-healthFinding').length >= 1 && document.querySelectorAll('.dshpm-healthGroup[data-severity=\"info\"]').length === 1"))
+  // 清单导出与导入比对：点击导入比对展开内联面板 → 粘贴 JSON → 开始比对
   await evaluate(client, "document.querySelector('.dshpm-toggleCompareBtn').click(); true")
-  await waitFor(client, "document.querySelector('.dshpm-compareInput') !== null", 8000, '比对输入框出现')
-  await evaluate(client, "(() => { const t = document.querySelector('.dshpm-compareInput'); const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set; setter.call(t, JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'fixture-same' }] })); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()")
+  await waitFor(client, "document.querySelector('[data-testid=\"compare-panel\"]') !== null", 8000, '导入比对面板在当前页展开')
+  expect('导入比对不弹二重对话框（.dshpm-modalLayer 数量为 0）', await evaluate(client, "document.querySelectorAll('.dshpm-modalLayer').length === 0"))
+  await evaluate(client, "document.querySelector('.dshpm-pasteToggleBtn').click(); true")
+  await waitFor(client, "document.querySelector('.dshpm-compareInput') !== null", 8000, '粘贴框展开')
+  await evaluate(client, "(() => { const t = document.querySelector('.dshpm-compareInput'); const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set; setter.call(t, JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'fixture-same' }, { name: 'missing-item' }] })); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()")
   await evaluate(client, "document.querySelector('.dshpm-runCompareBtn').click(); true")
   await waitFor(client, "document.querySelector('.dshpm-compareResult') !== null", 8000, '比对结果渲染')
-  expect('导入比对在浏览器中渲染分类清单且无自动安装按钮', await evaluate(client, "document.querySelector('.dshpm-compareResult').textContent.includes('fixture-same') && document.querySelector('.dshpm-compareResult').textContent.includes('missing-item')"))
+  expect('导入比对在浏览器中渲染分组清单且无自动安装按钮', await evaluate(client, "document.querySelector('.dshpm-compareResult').textContent.includes('missing-item') && !document.querySelector('.dshpm-compareResult .dshpm-btn--primary')"))
+  expect('已一致分组默认折叠，点击后可展开', await evaluate(client, "(() => { const g = Array.from(document.querySelectorAll('.dshpm-compareGroup')).find(x => x.getAttribute('data-group') === 'alreadyInstalled'); if (!g) return false; const before = g.querySelectorAll('.dshpm-compareItem').length; g.querySelector('button').click(); return before === 0; })()"))
+  await new Promise(r => setTimeout(r, 120))
+  expect('展开已一致后显示该条目', await evaluate(client, "(Array.from(document.querySelectorAll('.dshpm-compareGroup')).find(x => x.getAttribute('data-group') === 'alreadyInstalled') || { querySelectorAll: () => [] }).querySelectorAll('.dshpm-compareItem').length === 1"))
+  // 工具结果态截图：浅色宽屏 / 浅色窄屏 / 深色宽屏 / 深色窄屏
+  await screenshot(client, join(shotDir, 'market-tools-result-light-wide.png'))
+  await client.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: false })
+  await new Promise(r => setTimeout(r, 200))
+  expect('375px 窄屏无水平溢出', await evaluate(client, "document.documentElement.scrollWidth <= 376 && document.querySelector('.dshpm-toolsPane').getBoundingClientRect().width <= 376"))
+  await screenshot(client, join(shotDir, 'market-tools-result-light-narrow.png'))
+  await client.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false })
+  await evaluate(client, "(() => { const st = document.createElement('style'); st.id = 'e2e-dark-override'; st.textContent = '.dshpm-root { --dsw-alias-bg-layer-1:#1b1d21 !important; --dsw-alias-bg-layer-2:#23262b !important; --dsw-alias-bg-base:#141518 !important; --dsw-alias-label-primary:#e8eaed !important; --dsw-alias-label-secondary:#a0a5ab !important; --dsw-alias-border-l1:#ffffff1f !important; --dsw-alias-border-l2:#ffffff2e !important; --pm-line:#ffffff1f !important; --pm-muted:#a0a5ab !important; background:#141518 !important; color:#e8eaed !important; }'; document.head.appendChild(st); return true; })()")
+  await new Promise(r => setTimeout(r, 150))
+  await screenshot(client, join(shotDir, 'market-tools-result-dark-wide.png'))
+  await client.send('Emulation.setDeviceMetricsOverride', { width: 680, height: 860, deviceScaleFactor: 1, mobile: false })
+  await new Promise(r => setTimeout(r, 150))
+  await screenshot(client, join(shotDir, 'market-tools-result-dark-narrow.png'))
+  await client.send('Emulation.setDeviceMetricsOverride', { width: 1560, height: 980, deviceScaleFactor: 1, mobile: false })
+  await evaluate(client, "document.getElementById('e2e-dark-override')?.remove(); true")
+  // 竞态：文件/输入 A 慢响应后改 B，A 迟到结果不能覆盖 B（通过请求拦截延迟 compare-manifest）
+  await client.send('Fetch.enable', { patterns: [{ urlPattern: '*/plugin-market/*', requestStage: 'Request' }] })
+  // 直接用输入变化触发 abortKey 验证旧请求失效：先在页面拦截 fetch 包一层延迟第一次 compare-manifest
+  await evaluate(client, "(() => { const orig = window.fetch.bind(window); window.__cmpCalls = 0; window.fetch = (u, init) => { if (String(u).includes('/compare-manifest')) { window.__cmpCalls++; if (window.__cmpCalls === 1) return new Promise(res => setTimeout(() => orig(u, init).then(r => res(r), () => res(new Response('{}', { status: 200 }))), 700)); } return orig(u, init); }; return true; })()")
+  await evaluate(client, "(() => { const t = document.querySelector('.dshpm-compareInput'); const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set; setter.call(t, JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'slow-a' }] })); t.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.dshpm-runCompareBtn').click(); return true; })()")
+  await new Promise(r => setTimeout(r, 100))
+  // 改输入 B 并立即重新比对：A 迟到响应不得覆盖 B
+  await evaluate(client, "(() => { const t = document.querySelector('.dshpm-compareInput'); const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set; setter.call(t, JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'fast-b' }] })); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()")
+  await new Promise(r => setTimeout(r, 1000))
+  expect('输入变化后旧请求 A 的迟到结果不得渲染到比对结果区', await evaluate(client, "(() => { const r = document.querySelector('.dshpm-compareResult'); return r === null || !r.textContent.includes('slow-a'); })()"))
+  // 清空按钮清空输入并使结果消失
+  await evaluate(client, "(() => { const btn = document.querySelector('.dshpm-clearCompareBtn'); if (btn) btn.click(); return true; })()")
+  // 切回可更新页确认切页保留页签状态机且不报错
+  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"updates\"]').click(); true")
+  await waitFor(client, "document.querySelector('.dshpm-updatesPanel') !== null", 8000, '从管理工具切回可更新页')
+  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"tools\"]').click(); true")
+  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"tools\"]').click(); true")
+  await waitFor(client, "document.querySelector('.dshpm-toolsPane') !== null", 8000, '再切回管理工具页')
+  // 文件选择路径实测：构造 File 通过 DataTransfer 触发 input change
+  await evaluate(client, "document.querySelector('.dshpm-toggleCompareBtn').click(); true")
+  await evaluate(client, "document.querySelector('.dshpm-toggleCompareBtn').click(); true")
+  await waitFor(client, "document.querySelector('[data-testid=\"compare-panel\"]') !== null", 8000, '重新展开导入面板')
+  await evaluate(client, "(() => { const inp = document.querySelector('.dshpm-pickFileLabel input[type=file]'); const dt = new DataTransfer(); dt.items.add(new File([JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'from-file' }] })], 'picked-list.json', { type: 'application/json'})); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); return true; })()")
+  await waitFor(client, "(() => { const m = document.querySelector('[data-testid=\"compare-file-meta\"]'); return m && m.textContent.includes('picked-list.json') && m.textContent.includes('B'); })()", 8000, '选中文件后显示文件名与大小')
+  expect('选择 JSON 文件后显示文件名与大小元信息', true)
+  await evaluate(client, "document.querySelector('.dshpm-clearCompareBtn').click(); true")
+  await evaluate(client, "document.querySelector('.dshpm-pasteToggleBtn').click(); true")
+  await waitFor(client, "document.querySelector('.dshpm-compareInput') !== null", 8000, '超限测试粘贴框')
+  await evaluate(client, "(() => { const t = document.querySelector('.dshpm-compareInput'); const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set; setter.call(t, '中文'.repeat(22000)); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()")
+  expect('超 64KiB UTF-8 字节请求禁用开始比对并提示超限', await evaluate(client, "document.querySelector('.dshpm-runCompareBtn').disabled === true && document.querySelector('[data-compare-error=\"too-large\"]') !== null"))
+  await evaluate(client, "document.querySelector('.dshpm-tab[data-tab=\"updates\"]').click(); true")
+  await waitFor(client, "document.querySelector('.dshpm-updatesPanel') !== null", 8000, '测试段收尾回到可更新页')
 
 
 

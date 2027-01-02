@@ -490,18 +490,43 @@ var STYLES = `
 .dshpm-snoozedHint { margin-bottom:8px; font-size:.79em; color:var(--pm-muted); }
 .dshpm-snoozedRow { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 0; border-top:1px solid var(--pm-line); animation:none; }
 .dshpm-snoozedRow:hover { background:transparent; }
-.dshpm-featureCard { padding:14px 16px; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
-.dshpm-featureCardHead { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.dshpm-featureCardTitle { font-size:.93em; font-weight:600; }
-.dshpm-featureCardBody { margin-top:8px; font-size:.86em; }
-.dshpm-healthFinding { margin-top:8px; padding-top:8px; border-top:1px dashed var(--pm-line); font-size:.86em; }
-.dshpm-findingName { margin-left:6px; font-weight:500; }
-.dshpm-okText { margin:6px 0 0; font-size:.86em; color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-featureActions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; }
-.dshpm-compareArea { width:100%; box-sizing:border-box; margin-top:8px; font-family:monospace; font-size:.79em; min-height:96px; padding:8px 10px; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-md,12px); background:transparent; color:inherit; }
+.dshpm-toolsPane { display:flex; flex-direction:column; gap:24px; box-sizing:border-box; width:100%; max-width:960px; }
+.dshpm-toolSection { padding-bottom:24px; border-bottom:1px solid var(--dsw-alias-border-l1,#0000000a); }
+.dshpm-toolSection:last-child { border-bottom:none; padding-bottom:0; }
+.dshpm-toolSectionHead { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+.dshpm-toolTitle { font-size:1.02em; font-weight:600; color:var(--dsw-alias-label-primary,#0f1115); }
+.dshpm-toolDesc { margin:4px 0 0; font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); line-height:1.5; }
+.dshpm-toolStatusLine { margin-top:8px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-toolActions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.dshpm-toolBtn { min-height:36px; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.dshpm-toolBtn:disabled { cursor:default; }
+@media (pointer: coarse) { .dshpm-toolBtn { min-height:44px; } }
+.dshpm-healthGroup { margin-top:10px; }
+.dshpm-healthGroupHead { display:flex; align-items:center; gap:8px; width:100%; padding:8px 0; border:none; background:transparent; color:var(--dsw-alias-label-primary,#0f1115); font:inherit; font-size:.86em; font-weight:600; cursor:pointer; text-align:left; }
+.dshpm-healthGroupHead:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-healthGroup[data-severity="error"] .dshpm-healthGroupHead { color:var(--dsw-alias-state-error-primary,#ec1313); }
+.dshpm-healthGroup[data-severity="warn"] .dshpm-healthGroupHead { color:var(--dsw-alias-state-warn-primary,#f59e0b); }
+.dshpm-healthFinding { margin:4px 0 0 16px; padding:8px 0; border-top:1px solid var(--dsw-alias-border-l1,#0000000a); font-size:.86em; }
+.dshpm-findingName { font-weight:600; color:var(--dsw-alias-label-primary,#0f1115); }
+.dshpm-healthEvidence { margin-top:4px; color:var(--dsw-alias-label-secondary,#61666b); user-select:text; }
+.dshpm-healthSuggest { margin-top:4px; color:var(--dsw-alias-label-secondary,#61666b); user-select:text; }
+.dshpm-disclosureBtn { display:inline-flex; align-items:center; gap:6px; padding:4px 0; border:none; background:transparent; color:inherit; font:inherit; font-size:.86em; cursor:pointer; }
+.dshpm-disclosureBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-filePanel { margin-top:14px; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-fileMeta { margin-top:10px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.86em; }
+.dshpm-compareArea { width:100%; box-sizing:border-box; margin-top:8px; font-family:inherit; font-size:.86em; min-height:96px; padding:8px 10px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:transparent; color:inherit; }
 .dshpm-compareArea:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-compareResult { margin-top:10px; font-size:.86em; }
-.dshpm-compareGroup { margin-top:6px; color:var(--pm-muted); line-height:1.5; }`;
+.dshpm-compareResult { margin-top:14px; font-size:.86em; }
+.dshpm-compareSummary { margin:8px 0; font-weight:600; color:var(--dsw-alias-label-primary,#0f1115); }
+.dshpm-compareGroup { margin-top:8px; }
+.dshpm-compareGroupList { margin:6px 0 0 18px; padding:0; list-style:none; }
+.dshpm-compareItem { padding:7px 0; border-top:1px solid var(--dsw-alias-border-l1,#0000000a); color:var(--dsw-alias-label-primary,#0f1115); }
+.dshpm-compareItemMeta { margin-top:2px; font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); }
+.dshpm-opList { margin:10px 0 0; padding:0; list-style:none; font-size:.86em; }
+.dshpm-opRow { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:7px 0; border-top:1px solid var(--dsw-alias-border-l1,#0000000a); }
+.dshpm-opTime { color:var(--dsw-alias-label-secondary,#61666b); margin-left:auto; }
+.dshpm-okText { margin:6px 0 0; font-size:.86em; color:var(--dsw-alias-state-success-primary,#22c55e); }
+.dshpm-featureActions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; }`;
 
 window.__ModuleLoader__.load({
   id: "dsh-market-ui",
@@ -553,6 +578,65 @@ window.__ModuleLoader__.load({
         "crash.details": "技术详情",
         "tab.discover": "发现",
         "tab.updates": "可更新",
+        "tab.tools": "管理工具",
+        "health.shortTitle": "插件体检",
+        "health.shortDesc": "检查已安装插件的运行状态、待重启事项和目录异常。",
+        "health.readOnlyBadge": "只读 · 不自动修复",
+        "health.idle": "未检查 · 按需运行",
+        "health.start": "开始体检",
+        "health.rerun": "重新体检",
+        "health.summaryWarnings": "发现 {count} 项待关注事项",
+        "health.summaryIssues": "发现 {count} 项异常事项",
+        "health.unknown": "无法完成检查（未知状态不代表正常）",
+        "health.staleHint": "上次检查结果已过期，建议重新体检。",
+        "health.staleAfterFail": "本次检查失败，下方保留上次结果（已过期，仅供参考）。",
+        "health.failHint": "检查未能完成：{reason}",
+        "health.groupError": "异常（{count}）",
+        "health.groupWarn": "待关注（{count}）",
+        "health.groupInfo": "信息（{count}）",
+        "health.evidenceLabel": "证据：{text}",
+        "health.codeLabel": "查看内部代码",
+        "health.code.unknown": "其他待关注事项",
+        "health.code.bundle-load-error": "插件加载失败",
+        "health.code.plugin-fiber-failed": "插件组件运行异常",
+        "health.code.enabled-but-not-running": "插件启用但未运行",
+        "health.code.update-source-unverified": "插件来源待核实",
+        "health.code.pending-restart": "等待重启",
+        "health.code.catalog-unavailable": "目录暂不可用",
+        "health.code.catalog-stale": "目录缓存待更新",
+        "health.code.restore-failed": "更新回滚失败",
+        "health.code.update-unverified": "更新版本待核实",
+        "health.code.manifest-warning": "插件清单声明异常",
+        "export.shortTitle": "插件清单",
+        "export.shortDesc": "用于迁移第三方插件列表，不含设置、密钥或本机路径。",
+        "export.downloadShort": "导出清单",
+        "export.pasteToggle": "粘贴清单 JSON",
+        "export.hidePaste": "收起粘贴框",
+        "export.fileInfo": "{name} · {size}",
+        "export.replaceFile": "更换",
+        "export.pasteLabel": "粘贴清单 JSON",
+        "export.fileReadFailed": "读取文件失败，请重新选择文件或直接粘贴 JSON。",
+        "export.errNotObject": "清单内容必须是 JSON 对象。",
+        "export.errInvalidJson": "不是合法的 JSON 内容，请检查后再比对。",
+        "export.exportFailed": "导出失败，请重试。",
+        "export.duplicatesIgnored": "已忽略 {count} 条重复包名（以首条为准）。",
+        "export.runCompareShort": "开始比对",
+        "export.summaryLine": "清单 {total} 项 · 一致 {same} 项 · 其余 {rest} 项需处理",
+        "export.itemVerDiff": "当前 v{cur} · 清单 v{want}",
+        "export.itemMatched": "目录 {id} · 清单 v{cur} / 目录 v{cat}",
+        "export.itemInstalledVer": "当前 v{ver}",
+        "export.reasonUnportable": "本地路径或私有来源，导出时已标不可移植",
+        "export.unknownValue": "未知",
+        "export.showMore": "显示更多（还有 {count} 条）",
+        "jobs.copyRecentDiag": "复制近期作业诊断",
+        "tools.recentOps": "近期操作",
+        "tools.opOk": "成功",
+        "tools.opFailed": "失败",
+        "tools.opFailedRollback": "失败（已回滚旧版本）",
+        "tools.opRestoreFailed": "回装失败",
+        "tools.opVersionMismatch": "版本不符",
+        "tools.opUpdate": "更新",
+        "tools.opInstall": "安装",
         "action.refresh": "刷新目录",
         "action.retry": "重试",
         "action.install": "安装",
@@ -660,19 +744,13 @@ window.__ModuleLoader__.load({
     "snooze.noStale": "当前没有失效的暂缓规则。",
     "snooze.pruned": "已删除 {count} 条失效暂缓规则（其他设置保持不变）。",
     "snooze.checkPrune": "检查失效规则",
-    "health.title": "插件体检（只读，不自动修复）",
-    "health.run": "运行体检",
     "health.checking": "正在检查…",
     "health.ok": "未发现异常项（基于上述事实来源；不代表源码已审核）。",
     "health.meta": "profile {profile} · DSH {host} · 检查于 {time}",
     "health.sources": "事实来源：{list}",
     "health.suggestion": "建议：{text}",
-    "export.title": "插件清单迁移（导出 / 只读导入比对）",
-    "export.desc": "导出第三方插件清单（不含配置、密钥或本机路径）。导入只比对差异，不自动安装或改动配置。",
-    "export.downloadBtn": "导出清单 JSON",
     "export.compareBtn": "导入比对",
     "export.placeholder": "粘贴清单 JSON，或点击下方「选择文件」",
-    "export.runCompare": "开始只读比对",
     "export.pickFile": "选择文件",
     "export.readOnlyNote": "以下为只读比对结果，未执行任何安装或配置修改。",
     "export.cAlready": "已安装且版本一致（{count}）",
@@ -998,6 +1076,65 @@ window.__ModuleLoader__.load({
         "crash.details": "Technical details",
         "tab.discover": "Discover",
         "tab.updates": "Updates",
+        "tab.tools": "Tools",
+        "health.shortTitle": "Plugin health",
+        "health.shortDesc": "Check running state, pending restarts and catalog issues of installed plugins.",
+        "health.readOnlyBadge": "Read-only · never auto-fixes",
+        "health.idle": "Not checked yet · runs on demand",
+        "health.start": "Start check",
+        "health.rerun": "Check again",
+        "health.summaryWarnings": "{count} warning item(s) to review",
+        "health.summaryIssues": "{count} issue item(s) found",
+        "health.unknown": "Check could not complete (unknown is not healthy)",
+        "health.staleHint": "Previous result is stale; consider running the check again.",
+        "health.staleAfterFail": "This check failed; showing last result (stale, reference only).",
+        "health.failHint": "Check failed: {reason}",
+        "health.groupError": "Issues ({count})",
+        "health.groupWarn": "Warnings ({count})",
+        "health.groupInfo": "Info ({count})",
+        "health.evidenceLabel": "Evidence: {text}",
+        "health.codeLabel": "Show internal code",
+        "health.code.unknown": "Other finding",
+        "health.code.bundle-load-error": "Plugin failed to load",
+        "health.code.plugin-fiber-failed": "Plugin runtime component failed",
+        "health.code.enabled-but-not-running": "Plugin enabled but not running",
+        "health.code.update-source-unverified": "Plugin source unverified",
+        "health.code.pending-restart": "Waiting for restart",
+        "health.code.catalog-unavailable": "Catalog unavailable",
+        "health.code.catalog-stale": "Catalog cache stale",
+        "health.code.restore-failed": "Rollback failed",
+        "health.code.update-unverified": "Updated version unverified",
+        "health.code.manifest-warning": "Manifest declaration issue",
+        "export.shortTitle": "Plugin manifest",
+        "export.shortDesc": "Migrate third-party plugin lists. Never includes settings, secrets or local paths.",
+        "export.downloadShort": "Export list",
+        "export.pasteToggle": "Paste manifest JSON",
+        "export.hidePaste": "Hide paste box",
+        "export.fileInfo": "{name} · {size}",
+        "export.replaceFile": "Replace",
+        "export.pasteLabel": "Paste manifest JSON",
+        "export.fileReadFailed": "Could not read the file. Choose another file or paste JSON directly.",
+        "export.errNotObject": "Manifest must be a JSON object.",
+        "export.errInvalidJson": "Invalid JSON content. Fix it before comparing.",
+        "export.exportFailed": "Export failed. Please try again.",
+        "export.duplicatesIgnored": "Ignored {count} duplicate package name(s) (kept the first).",
+        "export.runCompareShort": "Compare",
+        "export.summaryLine": "{total} in list · {same} identical · {rest} need attention",
+        "export.itemVerDiff": "Installed v{cur} · Manifest v{want}",
+        "export.itemMatched": "Catalog {id} · manifest v{cur} / catalog v{cat}",
+        "export.itemInstalledVer": "Installed v{ver}",
+        "export.reasonUnportable": "Local path or private source marked non-portable at export",
+        "export.unknownValue": "unknown",
+        "export.showMore": "Show more ({count} more)",
+        "jobs.copyRecentDiag": "Copy recent job diagnostics",
+        "tools.recentOps": "Recent operations",
+        "tools.opOk": "Succeeded",
+        "tools.opFailed": "Failed",
+        "tools.opFailedRollback": "Failed (rolled back)",
+        "tools.opRestoreFailed": "Rollback failed",
+        "tools.opVersionMismatch": "Version mismatch",
+        "tools.opUpdate": "Update",
+        "tools.opInstall": "Install",
         "action.refresh": "Refresh catalog",
         "action.retry": "Retry",
         "action.install": "Install",
@@ -1098,19 +1235,13 @@ window.__ModuleLoader__.load({
     "snooze.noStale": "No stale snooze rules found.",
     "snooze.pruned": "Removed {count} stale snooze rules (other settings kept).",
     "snooze.checkPrune": "Check stale rules",
-    "health.title": "Plugin health check (read-only, no auto-fix)",
-    "health.run": "Run check",
     "health.checking": "Checking…",
     "health.ok": "No issues found in the sources listed above (not a source-code audit).",
     "health.meta": "profile {profile} · DSH {host} · checked {time}",
     "health.sources": "Sources: {list}",
     "health.suggestion": "Suggested action: {text}",
-    "export.title": "Plugin list migration (export / read-only compare)",
-    "export.desc": "Export a list of third-party plugins (no config, secrets or local paths). Importing only compares differences — nothing is installed or changed automatically.",
-    "export.downloadBtn": "Export list JSON",
     "export.compareBtn": "Compare import",
     "export.placeholder": "Paste manifest JSON, or click Choose file below",
-    "export.runCompare": "Run read-only comparison",
     "export.pickFile": "Choose file",
     "export.readOnlyNote": "Read-only comparison only. No packages or settings were changed.",
     "export.cAlready": "Already installed (same version) ({count})",
@@ -1777,11 +1908,11 @@ window.__ModuleLoader__.load({
       exportManifest: function () {
         return requestJSON("/export-manifest");
       },
-      compareManifest: function (manifest) {
-        return requestJSON("/compare-manifest", { method: "POST", body: { manifest: manifest } });
+      compareManifest: function (manifest, signal) {
+        return requestJSON("/compare-manifest", { method: "POST", body: { manifest: manifest }, signal: signal });
       },
-      health: function () {
-        return requestJSON("/health");
+      health: function (signal) {
+        return requestJSON("/health", { signal: signal });
       },
       updateSnooze: function (body) {
         return body === undefined || body === null
@@ -3860,10 +3991,7 @@ function errorCopy(error) {
       return { text: messages.join(" "), stale: !!(catalog && catalog.stale) };
     }
 
-        function compareSection(title, lines) {
-      if (!lines || lines.length === 0) return null;
-      return el("div", { className: "dshpm-compareGroup" }, title + "：" + lines.slice(0, 12).join("；") + (lines.length > 12 ? "…" : ""));
-    }
+    
 
     function UpdatesPane(props) {
       var state = props.state || {};
@@ -3919,7 +4047,10 @@ function errorCopy(error) {
         if (bundles.length === 0 && check.unavailable && !props.readOnly) {
           return el(EmptyState, { title: t("updates.noCatalog.title"), body: t("updates.noCatalog.body"), actionLabel: t("action.refresh"), onAction: props.onRefreshCatalog });
         }
-        if (!bundles.length) return null;
+        if (!bundles.length) {
+          if (props.readOnly) return null;
+          return el(EmptyState, { title: t("updates.subtitleEmpty", { installed: props.installedCount || 0 }), body: check.text || "", actionLabel: t("action.refresh"), onAction: props.onRefreshCatalog });
+        }
         return el("div", { className: "dshpm-drawerList" },
         el("div", { className: "dshpm-updateLabels", "aria-hidden": "true" }, el("span", null, t("updates.package")), el("span", null, t("updates.versions")), el("span", null, t("updates.operation"))),
         el("div", { className: "dshpm-updateToolbar" },
@@ -3984,35 +4115,269 @@ function errorCopy(error) {
       : null,
       staleFailure !== null && bundles.length > 0 ? el("div", { className: "dshpm-staleNote", role: "status" }, el(IconAlert, { size: 12 }), el("span", null, t("updates.staleFailure", { reason: staleFailure.message || staleFailure.title })), el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: props.onReload }, t("action.retry"))) : null,
       el("div", { className: "dshpm-drawerBody" }, body()),
-      snoozedSection(),
-      el("div", { className: "dshpm-featureCard dshpm-healthCard" },
-      el("div", { className: "dshpm-featureCardHead" }, el("strong", { className: "dshpm-featureCardTitle" }, t("health.title")), el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-healthRunBtn", disabled: props.healthBusy === true, onClick: function () { if (props.onRunHealth) props.onRunHealth(); } }, props.healthBusy ? t("health.checking") : t("health.run"))),
-      props.healthData ? el("div", { className: "dshpm-featureCardBody" },
-      el("div", { className: "dshpm-detailHint", "data-health-verdict": props.healthData.verdict }, t("health.meta", { profile: props.healthData.profile || "-", host: props.healthData.hostVersion || "-", time: formatDate(props.healthData.checkedAt) })),
-      el("div", { className: "dshpm-detailHint" }, t("health.sources", { list: (props.healthData.sources || []).join(", ") })),
-      props.healthData.verdict === "ok" ? el("p", { className: "dshpm-okText" }, t("health.ok")) : null,
-      (props.healthData.findings || []).map(function (f, i) { return el("div", { className: "dshpm-healthFinding", "data-severity": f.severity, "data-code": f.code, key: "hf-" + i }, el("div", null, el(Badge, { tone: f.severity === "error" ? "warn" : "info" }, f.code), f.package ? el("span", { className: "dshpm-findingName" }, f.package) : null), el("div", { className: "dshpm-detailHint" }, f.evidence), el("div", { className: "dshpm-detailHint" }, t("health.suggestion", { text: f.suggestion })) ); }),
-      el("div", { className: "dshpm-featureActions" }, el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: function () { copyJobDiagnostics(undefined); } }, t("jobs.copyDiag")))) : null),
-      el("div", { className: "dshpm-featureCard dshpm-exportCard" },
-      el("strong", { className: "dshpm-featureCardTitle" }, t("export.title")),
-      el("p", { className: "dshpm-detailHint" }, t("export.desc")),
-      el("div", { className: "dshpm-featureActions" },
-      el("button", { type: "button", className: "dshpm-btn dshpm-exportBtn", disabled: props.exportBusy === true, onClick: function () { if (props.onExportManifest) props.onExportManifest(); } }, t("export.downloadBtn")),
-      el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toggleCompareBtn", onClick: function () { if (props.onToggleCompare) props.onToggleCompare(); } }, t("export.compareBtn"))),
-      props.compareOpen ? el("div", { className: "dshpm-featureCardBody" },
-      el("textarea", { className: "dshpm-compareInput dshpm-compareArea", rows: 4, maxLength: 64000, placeholder: t("export.placeholder"), value: props.compareText || "", onChange: function (ev) { if (props.onCompareTextChange) props.onCompareTextChange(ev.target.value); } }),
-      el("div", { className: "dshpm-featureActions" },
-      el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary dshpm-runCompareBtn", disabled: props.compareBusy === true || !(props.compareText || "").trim(), onClick: function () { if (props.onRunCompare) props.onRunCompare(); } }, props.compareBusy ? t("health.checking") : t("export.runCompare")),
-      el("label", { className: "dshpm-btn dshpm-btn--quiet" }, t("export.pickFile"), el("input", { type: "file", accept: ".json,application/json", className: "dshpm-sr", onChange: function (ev) { var f = ev.target && ev.target.files && ev.target.files[0]; if (!f || typeof f.text !== "function") return; f.text().then(function (txt) { if (props.onCompareTextChange) props.onCompareTextChange(txt); }).catch(function () {}); ev.target.value = ""; } }))),
-      props.compareResult ? el("div", { className: "dshpm-compareResult" },
-      el("div", { className: "dshpm-detailHint" }, t("export.readOnlyNote")),
-      compareSection(t("export.cAlready", { count: props.compareResult.summary.alreadyInstalled }), props.compareResult.alreadyInstalled.map(function (x) { return x.name + "@" + x.version; })),
-      compareSection(t("export.cVerDiff", { count: props.compareResult.summary.versionDifferent }), props.compareResult.versionDifferent.map(function (x) { return x.name + "（已装 " + (x.installedVersion || "?") + " / 清单 " + (x.manifestVersion || "?") + "）"; })),
-      compareSection(t("export.cMatched", { count: props.compareResult.summary.missingCatalogMatched }), props.compareResult.missingCatalogMatched.map(function (x) { return x.name + " → " + (x.catalogId || "") + "（" + (x.catalogVersion || "?") + "）"; })),
-      compareSection(t("export.cUnknown", { count: props.compareResult.summary.missingUnknown }), props.compareResult.missingUnknown.map(function (x) { return x.name + "（" + x.reason + "）"; })),
-      compareSection(t("export.cConflict", { count: props.compareResult.summary.sourceConflict }), props.compareResult.sourceConflict.map(function (x) { return x.name + "（" + x.reason + "）"; })),
-      compareSection(t("export.cUnportable", { count: props.compareResult.summary.unportable }), props.compareResult.unportable.map(function (x) { return x.name + "（不可移植）"; }))) : null) : null));
+      snoozedSection());
     };
+    // ── 管理工具页（UI-01～UI-04）：健康检查与清单迁移独立成区，各自独立状态与竞态令牌 ──
+    var HEALTH_RESULT_MAX_AGE_MS = 10 * 60 * 1000;
+    var COMPARE_MAX_BODY_BYTES = 64 * 1024;
+
+    function utf8ByteLength(text) {
+      if (typeof TextEncoder === "function") return new TextEncoder().encode(text).length;
+      return unescape(encodeURIComponent(text)).length;
+    }
+
+    function compareRequestBytes(rawText) {
+      return utf8ByteLength(JSON.stringify({ manifest: rawText }));
+    }
+
+    function healthFindingTitle(code) {
+      if (code === "bundle-load-error") return t("health.code.bundle-load-error");
+      if (code === "plugin-fiber-failed") return t("health.code.plugin-fiber-failed");
+      if (code === "enabled-but-not-running") return t("health.code.enabled-but-not-running");
+      if (code === "update-source-unverified") return t("health.code.update-source-unverified");
+      if (code === "pending-restart") return t("health.code.pending-restart");
+      if (code === "catalog-unavailable") return t("health.code.catalog-unavailable");
+      if (code === "catalog-stale") return t("health.code.catalog-stale");
+      if (code === "restore-failed") return t("health.code.restore-failed");
+      if (code === "update-unverified") return t("health.code.update-unverified");
+      if (code === "manifest-warning") return t("health.code.manifest-warning");
+      return t("health.code.unknown");
+    }
+    function compareGroupTitle(key, count) {
+      if (key === "sourceConflict") return t("export.cConflict", { count: count });
+      if (key === "unportable") return t("export.cUnportable", { count: count });
+      if (key === "versionDifferent") return t("export.cVerDiff", { count: count });
+      if (key === "missingCatalogMatched") return t("export.cMatched", { count: count });
+      if (key === "missingUnknown") return t("export.cUnknown", { count: count });
+      return t("export.cAlready", { count: count });
+    }
+    function unusedHealthKeyHelper(code) {
+      if (code === "bundle-load-error") return "health.code.bundle-load-error";
+      if (code === "plugin-fiber-failed") return "health.code.plugin-fiber-failed";
+      if (code === "enabled-but-not-running") return "health.code.enabled-but-not-running";
+      if (code === "update-source-unverified") return "health.code.update-source-unverified";
+      if (code === "pending-restart") return "health.code.pending-restart";
+      if (code === "catalog-unavailable") return "health.code.catalog-unavailable";
+      if (code === "catalog-stale") return "health.code.catalog-stale";
+      if (code === "restore-failed") return "health.code.restore-failed";
+      if (code === "update-unverified") return "health.code.update-unverified";
+      if (code === "manifest-warning") return "health.code.manifest-warning";
+      return "";
+    }
+
+    function HealthSection(props) {
+      var data = props.healthData || null;
+      var busy = props.healthBusy === true;
+      var reqError = props.healthError || null;
+      var verdict = data ? data.verdict : null;
+      var statusText = "";
+      if (busy && !data) statusText = t("health.checking");
+      else if (data) {
+        if (verdict === "ok") statusText = t("health.ok");
+        else if (verdict === "warnings") statusText = t("health.summaryWarnings", { count: (data.findings || []).length });
+        else if (verdict === "issues") statusText = t("health.summaryIssues", { count: (data.findings || []).length });
+        else statusText = t("health.unknown");
+      } else if (reqError) statusText = t("health.unknown");
+      else statusText = t("health.idle");
+      var isStale = props.healthStale === true;
+      if (data && data.checkedAt) {
+        var ts = Date.parse(data.checkedAt);
+        if (!isNaN(ts) && Date.now() - ts > HEALTH_RESULT_MAX_AGE_MS) isStale = true;
+      }
+      var findings = data && Array.isArray(data.findings) ? data.findings : [];
+      var groups = [
+        { key: "error", label: t("health.groupError", { count: 0 }), items: [] },
+        { key: "warn", label: t("health.groupWarn", { count: 0 }), items: [] },
+        { key: "info", label: t("health.groupInfo", { count: 0 }), items: [] }
+      ];
+      for (var i = 0; i < findings.length; i++) {
+        var f = findings[i];
+        if (!f) continue;
+        if (f.severity === "error") groups[0].items.push(f);
+        else if (f.severity === "warn") groups[1].items.push(f);
+        else groups[2].items.push(f);
+      }
+      groups[0].label = t("health.groupError", { count: groups[0].items.length });
+      groups[1].label = t("health.groupWarn", { count: groups[1].items.length });
+      groups[2].label = t("health.groupInfo", { count: groups[2].items.length });
+      var expandedGroups = props.expandedGroups || {};
+      var toggleGroup = props.onToggleGroup || function () {};
+      return el("section", { className: "dshpm-toolSection dshpm-healthSection", "aria-label": t("health.shortTitle") },
+        el("div", { className: "dshpm-toolSectionHead" },
+          el("div", null,
+            el("div", { className: "dshpm-toolTitle" }, t("health.shortTitle")),
+            el("p", { className: "dshpm-toolDesc" }, t("health.shortDesc"))),
+          el("div", { className: "dshpm-toolActions" },
+            el("button", { type: "button", className: "dshpm-btn dshpm-healthRunBtn dshpm-toolBtn", disabled: busy, "aria-busy": busy ? "true" : "false", onClick: function () { if (props.onRunHealth) props.onRunHealth(); } },
+              busy ? el(IconSpinner, { size: 14 }) : null,
+              data ? t("health.rerun") : t("health.start")))),
+        el("div", { className: "dshpm-toolStatusLine", "aria-live": "polite", "data-health-verdict": data && !reqError ? verdict : (reqError ? "unknown" : (data ? verdict : "idle")), "data-state": busy ? "loading" : (data ? (verdict || "unknown") : (reqError ? "unknown" : "idle")) },
+          el("span", null, statusText),
+          el("span", { className: "dshpm-detailHint" }, t("health.readOnlyBadge"))),
+        reqError && !busy ? el("div", { className: "dshpm-staleNote", role: "alert", "data-health-error": "true" },
+          el(IconAlert, { size: 14 }),
+          el("span", null, data ? t("health.staleAfterFail") : t("health.failHint", { reason: (props.errorMessageOf ? props.errorMessageOf(reqError) : String(reqError.message || "")) }))) : null,
+        isStale && data && !reqError ? el("div", { className: "dshpm-detailHint", role: "status" }, t("health.staleHint")) : null,
+        data ? el("div", { className: "dshpm-detailHint" },
+          t("health.meta", { profile: data.profile || "-", host: data.hostVersion || "-", time: formatDate(data.checkedAt) }) + " · " + t("health.sources", { list: (data.sources || []).join(", ") })) : null,
+        data ? groups.map(function (g) {
+          if (!g.items.length) return null;
+          var open = expandedGroups[g.key] === true;
+          return el("div", { className: "dshpm-healthGroup", "data-severity": g.key, key: "hg-" + g.key },
+            el("button", { type: "button", className: "dshpm-healthGroupHead", "aria-expanded": open ? "true" : "false", onClick: function () { toggleGroup(g.key); } },
+              el("span", { "aria-hidden": "true" }, open ? "▾" : "▸"),
+              el("span", null, g.label)),
+            open ? g.items.map(function (f, idx) {
+              return el("div", { className: "dshpm-healthFinding", "data-code": f.code, "data-severity": f.severity, key: g.key + "-" + idx },
+                el("div", null,
+                  el("span", { className: "dshpm-findingName" }, f.package ? f.package + " · " : ""),
+                  el("span", null, healthFindingTitle(f.code))),
+                el("div", { className: "dshpm-healthEvidence" }, t("health.evidenceLabel", { text: f.evidence || "-" })),
+                el("div", { className: "dshpm-healthSuggest" }, t("health.suggestion", { text: f.suggestion || "-" })),
+                el("details", { className: "dshpm-detailHint" }, el("summary", null, t("health.codeLabel")), el("div", null, String(f.code || ""))));
+            }) : null);
+        }) : null,
+        data ? el("div", { className: "dshpm-toolActions", style: { marginTop: "10px" } },
+          el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toolBtn", onClick: function () { if (props.onCopyJobDiagnostics) props.onCopyJobDiagnostics(); } }, t("jobs.copyRecentDiag"))) : null);
+    }
+
+    var COMPARE_GROUP_DEFS = [
+      { key: "sourceConflict", labelKey: "export.cConflict", field: "sourceConflict" },
+      { key: "unportable", labelKey: "export.cUnportable", field: "unportable" },
+      { key: "versionDifferent", labelKey: "export.cVerDiff", field: "versionDifferent" },
+      { key: "missingCatalogMatched", labelKey: "export.cMatched", field: "missingCatalogMatched" },
+      { key: "missingUnknown", labelKey: "export.cUnknown", field: "missingUnknown" },
+      { key: "alreadyInstalled", labelKey: "export.cAlready", field: "alreadyInstalled" }
+    ];
+
+    function formatFileSize(size) {
+      var n = Number(size);
+      if (!isFinite(n) || n < 0) return "-";
+      if (n < 1024) return n + " B";
+      return (Math.round(n / 102.4) / 10) + " KB";
+    }
+
+    function renderCompareEntry(groupKey, item, idx, unknownLabel) {
+      var name = item && item.name ? item.name : "-";
+      var meta = "";
+      if (groupKey === "versionDifferent") meta = t("export.itemVerDiff", { cur: item.installedVersion || unknownLabel, want: item.manifestVersion || unknownLabel });
+      else if (groupKey === "missingCatalogMatched") meta = t("export.itemMatched", { id: item.catalogId || unknownLabel, cur: item.manifestVersion || unknownLabel, cat: item.catalogVersion || unknownLabel });
+      else if (groupKey === "alreadyInstalled") meta = t("export.itemInstalledVer", { ver: item.version || unknownLabel });
+      else if (groupKey === "sourceConflict") meta = (item.installedVersion ? "v" + item.installedVersion + " · " : "") + (item.reason || "");
+      else if (groupKey === "unportable") meta = (item.version ? "v" + item.version + " · " : "") + t("export.reasonUnportable");
+      else if (groupKey === "missingUnknown") meta = (item.version ? "v" + item.version + " · " : "") + (item.reason || "");
+      return el("li", { className: "dshpm-compareItem", "data-name": name, key: groupKey + "-" + idx },
+        el("div", null, name),
+        meta ? el("div", { className: "dshpm-compareItemMeta" }, meta) : null);
+    }
+
+    function ManifestSection(props) {
+      var result = props.compareResult || null;
+      var busy = props.compareBusy === true;
+      var localState = React.useState({ openGroups: { sourceConflict: true, unportable: true, versionDifferent: true, missingCatalogMatched: true, missingUnknown: true, alreadyInstalled: false }, limits: {}, pasteOpen: false });
+      var local = localState[0];
+      var setLocal = localState[1];
+      function toggleGroup(key) {
+        var nextOpen = Object.assign({}, local.openGroups);
+        nextOpen[key] = !nextOpen[key];
+        setLocal(Object.assign({}, local, { openGroups: nextOpen }));
+      }
+      function showMore(key, currentLimit) {
+        var nextLimits = Object.assign({}, local.limits);
+        nextLimits[key] = currentLimit + 20;
+        setLocal(Object.assign({}, local, { limits: nextLimits }));
+      }
+      var text = props.compareText || "";
+      var raw = text.trim();
+      var tooLarge = false;
+      var invalidHint = "";
+      if (raw) {
+        if (compareRequestBytes(raw) > COMPARE_MAX_BODY_BYTES) tooLarge = true;
+        else {
+          try {
+            var parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) invalidHint = t("export.errNotObject");
+          } catch (_) { invalidHint = t("export.errInvalidJson"); }
+        }
+      }
+      var fileInfo = props.compareFileInfo || null;
+      var canRun = !!raw && !busy && !tooLarge && !invalidHint;
+      var summary = result && result.summary ? result.summary : null;
+      var needCount = summary ? (Number(summary.versionDifferent || 0) + Number(summary.missingCatalogMatched || 0) + Number(summary.missingUnknown || 0) + Number(summary.sourceConflict || 0) + Number(summary.unportable || 0)) : 0;
+      var serverErrText = props.compareError ? (props.errorMessageOf ? props.errorMessageOf(props.compareError) : String(props.compareError.message || "")) : "";
+      return el("section", { className: "dshpm-toolSection dshpm-exportCard dshpm-manifestSection", "aria-label": t("export.shortTitle") },
+        el("div", { className: "dshpm-toolSectionHead" },
+          el("div", null,
+            el("div", { className: "dshpm-toolTitle" }, t("export.shortTitle")),
+            el("p", { className: "dshpm-toolDesc" }, t("export.shortDesc"))),
+          el("div", { className: "dshpm-toolActions" },
+            el("button", { type: "button", className: "dshpm-btn dshpm-exportBtn dshpm-toolBtn", disabled: props.exportBusy === true, "aria-busy": props.exportBusy ? "true" : "false", onClick: function () { if (props.onExportManifest) props.onExportManifest(); } },
+              props.exportBusy ? el(IconSpinner, { size: 14 }) : null, t("export.downloadShort")),
+            el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toggleCompareBtn dshpm-toolBtn", "aria-expanded": props.compareOpen ? "true" : "false", onClick: function () { if (props.onToggleCompare) props.onToggleCompare(); } }, t("export.compareBtn")))),
+        props.compareOpen ? el("div", { className: "dshpm-filePanel", "data-testid": "compare-panel" },
+          el("div", { className: "dshpm-toolActions" },
+            el("label", { className: "dshpm-btn dshpm-btn--quiet dshpm-toolBtn dshpm-pickFileLabel" },
+              t("export.pickFile"),
+              el("input", { type: "file", accept: ".json,application/json", className: "dshpm-sr", onChange: function (ev) { var f = ev.target && ev.target.files && ev.target.files[0]; if (props.onCompareFile) props.onCompareFile(f || null); ev.target.value = ""; } })),
+            el("button", { type: "button", className: "dshpm-disclosureBtn dshpm-pasteToggleBtn", "aria-expanded": local.pasteOpen ? "true" : "false", onClick: function () { setLocal(Object.assign({}, local, { pasteOpen: !local.pasteOpen })); } }, local.pasteOpen ? t("export.hidePaste") : t("export.pasteToggle"))),
+          fileInfo ? el("div", { className: "dshpm-fileMeta", "data-testid": "compare-file-meta" },
+            el("span", null, t("export.fileInfo", { name: fileInfo.name, size: formatFileSize(fileInfo.size) })),
+            el("label", { className: "dshpm-btn dshpm-btn--quiet dshpm-toolBtn" }, t("export.replaceFile"),
+              el("input", { type: "file", accept: ".json,application/json", className: "dshpm-sr", onChange: function (ev) { var f = ev.target && ev.target.files && ev.target.files[0]; if (props.onCompareFile) props.onCompareFile(f || null); ev.target.value = ""; } })),
+            el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toolBtn dshpm-clearCompareBtn", onClick: function () { if (props.onClearCompare) props.onClearCompare(); } }, t("action.clear"))) : null,
+          local.pasteOpen ? el("textarea", { className: "dshpm-compareInput dshpm-compareArea", rows: 4, placeholder: t("export.placeholder"), "aria-label": t("export.pasteLabel"), value: text, onChange: function (ev) { if (props.onCompareTextChange) props.onCompareTextChange(ev.target.value); } }) : null,
+          (tooLarge || invalidHint || props.compareError) ? el("div", { className: "dshpm-staleNote", role: "alert", "data-compare-error": tooLarge ? "too-large" : (invalidHint ? "invalid" : "server"), style: { marginTop: "8px" } },
+            el(IconAlert, { size: 14 }),
+            el("span", null, tooLarge ? t("export.tooLargeHint") : (invalidHint || serverErrText))) : null,
+          props.duplicatesCount ? el("div", { className: "dshpm-detailHint", style: { marginTop: "6px" } }, t("export.duplicatesIgnored", { count: props.duplicatesCount })) : null,
+          el("div", { className: "dshpm-toolActions", style: { marginTop: "10px", justifyContent: "flex-end" } },
+            el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary dshpm-runCompareBtn dshpm-toolBtn", disabled: !canRun, "aria-busy": busy ? "true" : "false", onClick: function () { if (props.onRunCompare) props.onRunCompare(); } },
+              busy ? el(IconSpinner, { size: 14 }) : null,
+              busy ? t("health.checking") : t("export.runCompareShort")))) : null,
+        result ? el("div", { className: "dshpm-compareResult", "aria-live": "polite" },
+          el("div", { className: "dshpm-detailHint" }, t("export.readOnlyNote")),
+          summary ? el("div", { className: "dshpm-compareSummary" }, t("export.summaryLine", { total: summary.total || 0, same: summary.alreadyInstalled || 0, rest: needCount })) : null,
+          COMPARE_GROUP_DEFS.map(function (def) {
+            var list = Array.isArray(result[def.field]) ? result[def.field] : [];
+            if (!list.length) return null;
+            var open = local.openGroups[def.key] === true;
+            var limit = local.limits[def.key] || 20;
+            var shown = list.slice(0, limit);
+            return el("div", { className: "dshpm-compareGroup", "data-group": def.key, key: "cg-" + def.key },
+              el("button", { type: "button", className: "dshpm-healthGroupHead", "aria-expanded": open ? "true" : "false", onClick: function () { toggleGroup(def.key); } },
+                el("span", { "aria-hidden": "true" }, open ? "▾" : "▸"),
+                el("span", null, compareGroupTitle(def.key, list.length))),
+              open ? el("ul", { className: "dshpm-compareGroupList" },
+                shown.map(function (x, i) { return renderCompareEntry(def.key, x, i, t("export.unknownValue")); })) : null,
+              open && limit < list.length ? el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toolBtn dshpm-compareMoreBtn", style: { marginTop: "6px" }, onClick: function () { showMore(def.key, limit); } }, t("export.showMore", { count: list.length - limit })) : null);
+          })) : null);
+    }
+
+    function opResultLabel(code) {
+      if (code === "ok") return t("tools.opOk");
+      if (code === "restore-failed") return t("tools.opRestoreFailed");
+      if (code === "version-mismatch") return t("tools.opVersionMismatch");
+      if (code === "update-failed") return t("tools.opFailedRollback");
+      return t("tools.opFailed");
+    }
+
+    function ToolsPane(props) {
+      var ops = Array.isArray(props.recentOps) ? props.recentOps.slice() : [];
+      ops.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+      return el("div", { className: "dshpm-toolsPane" },
+        el(HealthSection, props),
+        el(ManifestSection, props),
+        (props.healthData && ops.length > 0) ? el("section", { className: "dshpm-toolSection dshpm-recentOpsSection", "aria-label": t("tools.recentOps") },
+          el("div", { className: "dshpm-toolTitle" }, t("tools.recentOps")),
+          el("ul", { className: "dshpm-opList" },
+            ops.map(function (op, i) {
+              return el("li", { className: "dshpm-opRow", key: "op-" + i },
+                el("span", null, op.kind === "update" ? t("tools.opUpdate") : op.kind === "install" ? t("tools.opInstall") : String(op.kind || "")),
+                el("strong", null, String(op.packageName || "-")),
+                el("span", null, opResultLabel(op.code)),
+                el("span", { className: "dshpm-opTime" }, formatDate(op.at)));
+            }))) : null);
+    }
     // 切走官方标签（plugins.tab 的 { only: tab } 会卸载非激活标签）再切回时，保留搜索/分类/页码与滚动位置。
     var lastAutoCatalogRefreshMs = 0;
     var lastAutoUpdatesCheckMs = 0;
@@ -4026,7 +4391,7 @@ function errorCopy(error) {
       useChangeTick();
       ensureStyles();
 
-      var tabState = React.useState(function () { return marketViewState.tab === "updates" ? "updates" : "discover"; });
+      var tabState = React.useState(function () { return marketViewState.tab === "updates" || marketViewState.tab === "tools" ? marketViewState.tab : "discover"; });
       var tab = tabState[0];
       var rawSetTab = tabState[1];
       function setTab(value) {
@@ -4812,6 +5177,17 @@ function errorCopy(error) {
           abortKey("catalog");
         };
       }, [tab, query, category, sort, page, catalogTick]);
+
+      var currentProfileKey = (status && status.data && status.data.profile) ? String(status.data.profile) : "";
+      var firstProfileRef = React.useRef(currentProfileKey);
+      React.useEffect(function () {
+        if (firstProfileRef.current === currentProfileKey) return undefined;
+        firstProfileRef.current = currentProfileKey;
+        resetCompareState(true);
+        setHealthState({ data: null, recentOps: [], busy: false, error: null, stale: false });
+        abortKey("healthCheck");
+        return undefined;
+      }, [currentProfileKey]);
 
       // 进入「可更新」页自动检查：插件更新（重读已安装并给回执）+ 市场本体更新（检查，有新版页内出横幅）。
       React.useEffect(function () {
@@ -5606,15 +5982,49 @@ function errorCopy(error) {
       var compareTextState = React.useState("");
       var compareText = compareTextState[0];
       var setCompareText = compareTextState[1];
-      var compareStateTuple = React.useState({ busy: false, result: null });
+      var compareFileInfoState = React.useState(null);
+      var compareFileInfo = compareFileInfoState[0];
+      var setCompareFileInfo = compareFileInfoState[1];
+      var compareStateTuple = React.useState({ busy: false, result: null, error: null, duplicates: 0 });
       var compareState = compareStateTuple[0];
       var setCompareState = compareStateTuple[1];
+
+      function resetCompareState(clearText) {
+        abortKey("compareManifest");
+        abortKey("compareFile");
+        if (clearText) { setCompareText(""); setCompareFileInfo(null); }
+        setCompareState({ busy: false, result: null, error: null, duplicates: 0 });
+      }
+
+      function handleCompareTextChange(next) {
+        abortKey("compareManifest");
+        setCompareState({ busy: false, result: null, error: null, duplicates: 0 });
+        setCompareText(next);
+      }
+
+      function handleCompareFileSelect(file) {
+        if (!file) return;
+        abortKey("compareManifest");
+        setCompareState({ busy: false, result: null, error: null, duplicates: 0 });
+        var bag = startRequest("compareFile");
+        var p = typeof file.text === "function" ? file.text() : Promise.reject(new Error("no-file-text"));
+        Promise.resolve(p).then(function (txt) {
+          if (!isCurrent("compareFile", bag.token)) return;
+          setCompareFileInfo({ name: String(file.name || "manifest.json"), size: Number(file.size) || 0 });
+          handleCompareTextChange(String(txt || ""));
+        }).catch(function () {
+          if (!isCurrent("compareFile", bag.token)) return;
+          setNotice({ kind: "warn", text: t("export.fileReadFailed") });
+        });
+      }
+
       var runExportManifest = function () {
         if (exportBusy) return;
         setExportBusy(true);
         api.exportManifest().then(function (res) {
+          if (!mountedRef.current) return;
           setExportBusy(false);
-          if (!res || !res.manifest) return;
+          if (!res || !res.manifest) { setNotice({ kind: "warn", text: t("export.exportFailed") }); return; }
           try {
             var blob = new Blob([JSON.stringify(res.manifest, null, 2) + "\n"], { type: "application/json" });
             var url = URL.createObjectURL(blob);
@@ -5625,44 +6035,55 @@ function errorCopy(error) {
             a.click();
             document.body.removeChild(a);
             setTimeout(function () { try { URL.revokeObjectURL(url); } catch (_) {} }, 5000);
-          } catch (_) {}
-          setNotice({ kind: "success", text: t("export.exported", { count: (res.manifest.packages || []).length }) });
+            setNotice({ kind: "success", text: t("export.exported", { count: (res.manifest.packages || []).length }) });
+          } catch (_) {
+            setNotice({ kind: "error", text: t("export.exportFailed") });
+          }
         }).catch(function (err) {
+          if (!mountedRef.current) return;
           setExportBusy(false);
-          if (mountedRef.current) setNotice({ kind: "error", error: err });
-        });
-      };
-      var runCompareManifest = function () {
-        var raw = (compareText || "").trim();
-        if (!raw || compareState.busy) return;
-        if (raw.length > 60000) {
-          setNotice({ kind: "warn", text: t("export.tooLargeHint") });
-          return;
-        }
-        var textPayload = raw;
-        setCompareState(function (prev) { return { busy: true, result: prev.result }; });
-        api.compareManifest(textPayload).then(function (res) {
-          setCompareState({ busy: false, result: (res && res.comparison) || null });
-        }).catch(function (err) {
-          setCompareState({ busy: false, result: null });
-          if (mountedRef.current) setNotice({ kind: "error", error: err });
-        });
-      };
-      var healthStateTuple = React.useState({ data: null, busy: false });
-      var healthState = healthStateTuple[0];
-      var setHealthState = healthStateTuple[1];
-      var runHealth = function () {
-        if (healthState.busy) return;
-        setHealthState({ data: healthState.data, busy: true });
-        api.health().then(function (res) {
-          if (!mountedRef.current) return;
-          setHealthState({ data: (res && res.health) || null, busy: false });
-        }).catch(function (err) {
-          if (!mountedRef.current) return;
-          setHealthState({ data: healthState.data, busy: false });
           setNotice({ kind: "error", error: err });
         });
       };
+
+      var runCompareManifest = function () {
+        var raw = (compareText || "").trim();
+        if (!raw || compareState.busy) return;
+        if (compareRequestBytes(raw) > COMPARE_MAX_BODY_BYTES) {
+          setNotice({ kind: "warn", text: t("export.tooLargeHint") });
+          return;
+        }
+        var bag = startRequest("compareManifest");
+        setCompareState({ busy: true, result: null, error: null, duplicates: 0 });
+        api.compareManifest(raw, bag.signal).then(function (res) {
+          if (!isCurrent("compareManifest", bag.token)) return;
+          setCompareState({ busy: false, result: (res && res.comparison) || null, error: null, duplicates: res && res.duplicatesIgnored ? res.duplicatesIgnored.length : 0 });
+        }).catch(function (err) {
+          if (!isCurrent("compareManifest", bag.token)) return;
+          setCompareState({ busy: false, result: null, error: err, duplicates: 0 });
+        });
+      };
+
+      var healthStateTuple = React.useState({ data: null, recentOps: [], busy: false, error: null, stale: false });
+      var healthState = healthStateTuple[0];
+      var setHealthState = healthStateTuple[1];
+      var healthExpandedState = React.useState({ error: true });
+      var healthExpanded = healthExpandedState[0];
+      var setHealthExpanded = healthExpandedState[1];
+      var runHealth = function () {
+        if (healthState.busy) return;
+        var bag = startRequest("healthCheck");
+        setHealthState(function (prev) { return { data: prev.data, recentOps: prev.recentOps, busy: true, error: null, stale: false }; });
+        api.health(bag.signal).then(function (res) {
+          if (!isCurrent("healthCheck", bag.token)) return;
+          setHealthState({ data: (res && res.health) || null, recentOps: (res && res.recentOps) || [], busy: false, error: null, stale: false });
+          setHealthExpanded({ error: true });
+        }).catch(function (err) {
+          if (!isCurrent("healthCheck", bag.token)) return;
+          setHealthState(function (prev) { return { data: prev.data, recentOps: prev.recentOps, busy: false, error: err, stale: prev.data !== null }; });
+        });
+      };
+
       var staleSnoozeState = React.useState({ count: 0, preview: false });
       var staleSnooze = staleSnoozeState[0];
       var setStaleSnooze = staleSnoozeState[1];
@@ -5933,7 +6354,8 @@ function errorCopy(error) {
       // 已安装插件的启停/卸载交给官方「插件 → 我的」页管理，这里不再内置「已安装」页。
       var MARKET_TABS = [
         { id: 'discover', label: t("tab.discover"), badge: null, onClick: function () { setTab('discover'); } },
-        { id: 'updates', label: t("tab.updates"), badge: function () { return updateCount; }, onClick: goUpdates }
+        { id: 'updates', label: t("tab.updates"), badge: function () { return updateCount; }, onClick: goUpdates },
+        { id: 'tools', label: t("tab.tools"), badge: null, onClick: function () { setTab('tools'); } }
       ];
       var MARKET_PANES = {
         discover: function () {
@@ -5993,20 +6415,36 @@ function errorCopy(error) {
             onPruneSnooze: pruneSnooze,
             staleSnoozeCount: staleSnooze.count,
             snoozePrunePreview: staleSnooze.preview,
+            onReload: function () { loadInstalled({ announce: true }); },
+            onRefreshCatalog: refreshCatalog
+          });
+        },
+        tools: function () {
+          return el(ToolsPane, {
             healthData: healthState.data,
+            recentOps: healthState.recentOps,
             healthBusy: healthState.busy,
+            healthError: healthState.error,
+            healthStale: healthState.stale,
+            errorMessageOf: function (err) { var c = errorCopy(err); return c.message || c.title; },
             onRunHealth: runHealth,
+            expandedGroups: healthExpanded,
+            onToggleGroup: function (key) { var next = Object.assign({}, healthExpanded); next[key] = !next[key]; setHealthExpanded(next); },
+            onCopyJobDiagnostics: function () { copyJobDiagnostics(undefined); },
             exportBusy: exportBusy,
             onExportManifest: runExportManifest,
             compareOpen: compareOpen,
             onToggleCompare: function () { setCompareOpen(!compareOpen); },
             compareText: compareText,
-            onCompareTextChange: setCompareText,
+            onCompareTextChange: handleCompareTextChange,
+            onCompareFile: handleCompareFileSelect,
+            onClearCompare: function () { resetCompareState(true); },
+            compareFileInfo: compareFileInfo,
             compareBusy: compareState.busy,
             compareResult: compareState.result,
-            onRunCompare: runCompareManifest,
-            onReload: function () { loadInstalled({ announce: true }); },
-            onRefreshCatalog: refreshCatalog
+            compareError: compareState.error,
+            duplicatesCount: compareState.duplicates,
+            onRunCompare: runCompareManifest
           });
         }
       };

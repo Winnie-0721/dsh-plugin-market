@@ -191,10 +191,15 @@ check('宿主 install() 的显式 spec 匹配仍只认 spec/npm/url（不把 nam
   const at = indexSource.indexOf('const body = await readJsonObject(req, res)', installAt)
   assert.ok(at > 0)
   const body = indexSource.slice(at, at + 3000)
-  assert.match(body, /sameKey\(item\.spec, spec\) \|\| sameKey\(item\.npm, spec\) \|\| sameKey\(item\.url, spec\)/,
-    '显式 spec 分支的匹配键必须仍是 spec/npm/url 三个')
+  // 可信目标统一收敛到纯函数 resolveCatalogTarget（与预览共用）；断言安装 spec 取自目录 hit.spec。
+  assert.match(body, /resolveCatalogTarget\(items,/, '安装目标必须由 resolveCatalogTarget 纯函数解析')
   assert.doesNotMatch(body, /sameKey\(item\.name, spec\)/,
     '**不许**把 name 加进 spec 匹配：那会让「装什么」不再是目录里的确定条目（重名会装错）')
+  const catSource = readFileSync(join(here, '..', 'plugin-market', 'lib', 'catalog.js'), 'utf8')
+  assert.ok(catSource.includes('export function resolveCatalogTarget'), 'catalog.js 必须导出 resolveCatalogTarget')
+  assert.doesNotMatch(catSource.slice(catSource.indexOf('export function resolveCatalogTarget')), /norm\(item\.spec\)[\s\S]{0,200}norm\(item\.name\)/,
+    '可信匹配层不得把显示名放进目录 spec 匹配')
+  assert.ok(indexSource.includes('spec = hit.spec ?? spec') || indexSource.includes('let spec = hit.spec'), '安装 spec 必须取自目录条目而非客户端原始输入')
 })
 
 console.log('')

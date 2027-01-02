@@ -28,6 +28,18 @@ jobs:
         with:
           node-version: '24.22.3'
 
+      # 离线门禁里的 verify/release-pack-contents.test.mjs 要跑 `pnpm pack`；
+      # 干净 runner 默认没有 pnpm，缺了它这一个测试就红（53188778771 的 gate 失败根因）。
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.14.0'
+
+      # 明确把版本打进日志，日后红绿都能回溯到具体工具链版本。
+      - name: 打印工具链版本（Node 与 pnpm）
+        run: |
+          node --version
+          pnpm --version
+
       - name: 包一致性 preflight（包名/模块 id/icon 契约）
         run: node scripts/preflight.mjs
 
@@ -52,7 +64,12 @@ jobs:
       # dsh plugin add 底层调用 PATH 上的 pnpm，干净 runner 必须显式安装
       - uses: pnpm/action-setup@v4
         with:
-          version: 'latest'
+          version: '12.14.0'
+
+      - name: 打印工具链版本（Node 与 pnpm）
+        run: |
+          node --version
+          pnpm --version
 
       - name: 安装指定版本 DSH CLI
         run: npm install -g --no-audit --no-fund @deepseek-ai/dsh@${{ matrix.dsh-version }}

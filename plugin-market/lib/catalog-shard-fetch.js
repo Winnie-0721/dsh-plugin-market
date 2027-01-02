@@ -29,8 +29,6 @@
  *     把新取到的片写回去，**不**假设它一定存在。
  */
 
-import { Buffer } from 'node:buffer'
-
 import {
   SHARD_DIR,
   SHARD_FORMAT,

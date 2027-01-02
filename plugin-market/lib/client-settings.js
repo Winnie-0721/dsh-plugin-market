@@ -70,7 +70,6 @@ window.__ModuleLoader__.load({
     };
 
     var activeLang = 'zh';
-    var localeListeners = [];
     function detectLang() {
       try { return (typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().indexOf('zh') === 0) ? 'zh' : 'en'; }
       catch (_) { return 'zh'; }

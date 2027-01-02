@@ -5,7 +5,7 @@
  * 只有真实引擎能回答。假 DOM 桩能证明代码不抛异常，证明不了这几件事。
  * Node 22+ 自带全局 WebSocket，所以 CDP 只靠内置能力就能用。
  */
-import { spawn } from 'node:child_process'
+import { spawn, execSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -103,6 +103,9 @@ export async function launchBrowser(options = {}) {
     '--disable-gpu',
     '--disable-extensions',
     '--disable-background-networking',
+    '--disable-sync',
+    '--disable-features=Sync,SigninPromo',
+    '--no-default-browser-check',
     '--hide-scrollbars',
     `--window-size=${options.width ?? 1560},${options.height ?? 980}`,
     'about:blank',
@@ -111,7 +114,10 @@ export async function launchBrowser(options = {}) {
   const child = spawn(executable, args, { stdio: 'ignore', windowsHide: true })
   await waitForHttp(`http://127.0.0.1:${port}/json/version`, 30000, 'Edge 调试端口')
   const targets = await waitForHttp(`http://127.0.0.1:${port}/json/list`, 10000, 'Edge target 列表')
-  const page = targets.find((target) => target.type === 'page')
+  // Edge 首次启动可能弹出 edge://sync-confirmation-dialog/，它也是 type:'page'——绝不能选它。
+  // 优先 http(s) 页面；仍没有（尚在 about:blank 未导航）时退第一个非浏览器内置协议的页面。
+  const pages = targets.filter((t) => t.type === 'page' && !/^(edge|chrome|devtools|chrome-extension):/i.test(t.url || ''))
+  const page = pages.find((t) => /^https?:/i.test(t.url || '')) ?? pages[0]
   if (!page) throw new Error('没有找到 page target')
   const client = await connect(page.webSocketDebuggerUrl)
 
@@ -121,9 +127,12 @@ export async function launchBrowser(options = {}) {
     async close() {
       client.close()
       try {
-        child.kill()
+        // Windows 上 child.kill() 只杀壳进程，renderer/GPU 子进程残留会占着调试端口与用户目录。
+        // 只清理本函数自己 spawn 的进程树（不影响用户自己的浏览器）。
+        if (process.platform === 'win32' && child.pid) execSync('taskkill /PID ' + child.pid + ' /T /F', { stdio: 'ignore' })
+        else child.kill('SIGKILL')
       } catch {
-        // 已经退出
+        try { child.kill() } catch {}
       }
       await new Promise((resolve) => setTimeout(resolve, 300))
       try {

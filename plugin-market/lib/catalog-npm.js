@@ -55,7 +55,6 @@ export const MAX_NPM_TARBALL_BYTES = 16 * 1024 * 1024
  */
 export const MAX_CATALOG_PAYLOAD_BYTES = 64 * 1024 * 1024
 
-
 /** 元数据只是几 KB 的 JSON；tarball 有 1MB+，给它更宽的下载窗口。 */
 export const NPM_METADATA_TIMEOUT_MS = 15_000
 export const NPM_TARBALL_TIMEOUT_MS = 30_000

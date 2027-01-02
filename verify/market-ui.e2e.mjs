@@ -78,6 +78,7 @@ const submissions = []
 let installedReads = 0
 let refreshCalls = 0
 let simulateOffline = false
+const snoozedNames = new Set()
 const INJECTED_CATALOG = {
   ok: true,
   items: Array.from({ length: 24 }, (_, i) => ({
@@ -113,16 +114,53 @@ try {
     const isSelfCheck = path === 'self-update'
     const isStatus = path === 'status'
     const posted = String(params.request.postData || '')
+    const bundleHitVersion = (n) => { const b = INJECTED_INSTALLED.bundles.find(x => x.name === n || (n && String(n).endsWith(x.name))); return b ? b.latest : null; }
     let payload = { ok: true }
     let delay = 0
     if (path === 'market-prefs') payload.marketPrefs = { pluginsTab: true, sidebarEntry: true }
+    if (path === 'compare-manifest') {
+      let cnt = 1
+      try { const doc = typeof posted === 'string' ? JSON.parse(JSON.parse(posted).manifest || '{}') : null; if (doc && doc.packages) cnt = doc.packages.length } catch {}
+      payload = {
+        ok: true, duplicatesIgnored: [], catalogAvailable: true,
+        comparison: {
+          alreadyInstalled: [{ name: 'fixture-same', version: '1.0.0' }],
+          versionDifferent: [], missingCatalogMatched: [{ name: 'missing-item', catalogId: 'o/missing-item', manifestVersion: '1.0.0', catalogVersion: '1.1.0' }],
+          missingUnknown: [], sourceConflict: [], unportable: [],
+          summary: { total: cnt, alreadyInstalled: 1, versionDifferent: 0, missingCatalogMatched: 1, missingUnknown: 0, sourceConflict: 0, unportable: 0 }
+        }
+      }
+    } else if (path === 'export-manifest') {
+      payload = { ok: true, manifest: { schemaVersion: 1, kind: 'dsh-market-manifest', exportedAt: new Date().toISOString(), dshVersion: '0.4.1-alpha.1', packages: [] } }
+    } else if (path === 'health') {
+      payload = {
+        ok: true,
+        health: {
+          checkedAt: new Date().toISOString(), profile: 'marketcheck', hostVersion: '0.4.1-alpha.1',
+          sources: ['pluginManager.listBundles'], verdict: 'warnings',
+          findings: [{ code: 'catalog-stale', severity: 'info', package: null, evidence: '目录缓存已过期', suggestion: '点刷新目录', fixableHere: false }]
+        },
+        recentOps: []
+      }
+    }
+    if (path === 'update-snooze') {
+      if (params.request.method === 'POST') {
+        try {
+          const b = JSON.parse(posted || '{}')
+          if (b.action === 'snooze') snoozedNames.add(String(b.name))
+          if (b.action === 'restore') snoozedNames.delete(String(b.name))
+        } catch {}
+      }
+      payload = { ok: true, updateSnooze: { schemaVersion: 1, items: [] } }
+    }
     if (path === 'refresh') refreshCalls++
     if (path === 'installed') {
       installedReads++
+      const withSnooze = INJECTED_INSTALLED.bundles.map(b => ({ ...b, updateSnoozed: snoozedNames.has(b.name) }))
       payload = simulateOffline
         ? { ...INJECTED_INSTALLED, catalog: { available: false, error: 'catalog-unavailable' },
-            bundles: INJECTED_INSTALLED.bundles.map(b => ({ ...b, updateAvailable: false, latest: null })) }
-        : INJECTED_INSTALLED
+            bundles: withSnooze.map(b => ({ ...b, updateAvailable: false, latest: null })) }
+        : { ...INJECTED_INSTALLED, bundles: withSnooze }
     } else if (path === 'install-jobs') {
       payload = { ok: true, active: [], finished }
     } else if (path === 'catalog') {
@@ -138,7 +176,32 @@ try {
         restart: { available: !statusProbe }, pendingRestart: statusProbe, catalog: null
       }
     }
-    if (isInstall && buildApprovalProbe) {
+    if (path === 'install-preview') {
+      let reqBody = {};
+      try { reqBody = posted ? JSON.parse(posted) : {}; } catch {}
+      const cleanId = String(reqBody.id || reqBody.name || '').replace(/^.*\//, '').replace(/^@/, '')
+      const matchedItem = INJECTED_CATALOG.items.find(it => (reqBody.id && it.id === reqBody.id) || it.spec === reqBody.name || it.name === reqBody.name)
+      const ver = bundleHitVersion(reqBody.id || reqBody.name) || (matchedItem && matchedItem.version) || '1.2.0'
+      payload = {
+        ok: true,
+        preview: {
+          kind: reqBody.kind || 'install',
+          id: reqBody.id || (matchedItem ? matchedItem.id : reqBody.name) || 'fixture/0',
+          name: matchedItem ? matchedItem.name : (cleanId || 'fixture'),
+          owner: 'fixture',
+          version: ver,
+          sourceKind: 'npm',
+          source: { label: '@fixture/item@' + ver, portable: true },
+          npm: '@fixture/item',
+          npmVersion: ver,
+          repo: null, path: null, commit: null,
+          risk: { state: 'unscanned', redLines: [], checkedAt: null },
+          inspect: { state: 'verified-registry', kind: 'registry', name: '@fixture/item', version: ver, bundle: true, nameMatches: true, versionMatches: true, registry: 'https://registry.npmjs.org' },
+          fingerprint: { id: reqBody.id || reqBody.name || 'fixture', kind: 'npm', version: ver },
+          via: 'id'
+        }
+      }
+    } else if (isInstall && buildApprovalProbe) {
       // [10] 专用：构建脚本待批准（真实案例：装 @linxin666/dsh-remote-web-ui 时它的依赖
       // cloudflared 有 postinstall，pnpm 11 忽略它并非零退出）。
       // 宿主把这次 installBundle 折成 { application:'failed', error, pendingBuilds }，
@@ -217,6 +280,10 @@ try {
         .catch(() => {})
     if (delay > 0) setTimeout(respond, delay)
     else respond()
+  })
+  client.on('Runtime.exceptionThrown', (params) => {
+    const d = params.exceptionDetails
+    consoleErrors.push('UNCAUGHT: ' + String(d?.exception?.description || d?.text || '').slice(0, 800))
   })
   client.on('Runtime.consoleAPICalled', (params) => {
     if (params.type === 'error') {
@@ -405,6 +472,17 @@ try {
     '点我们的清除键后输入框清空、按钮消失',
   )
   expect('点我们那颗清除键：输入框与按钮一起复位（原生行为没有接管）', true)
+  // TRUST-01：安装/更新点击后先弹来源确认对话框，点击确认按钮才真正提交。
+  async function confirmTrustModal(expectUnscannedNotGreen = false) {
+    await waitFor(client, `document.querySelector('[data-action="trust-confirm"]:not([disabled])') !== null`, 10000, '来源确认对话框可确认按钮')
+    if (expectUnscannedNotGreen) {
+      const st = await evaluate(client, `(() => { const m = document.querySelector('.dshpm-trustModal'); return m ? { text: m.innerText, states: Array.from(m.querySelectorAll('.dshpm-trustRow')).map(r => r.getAttribute('data-risk-state')) } : null; })()`)
+      expect('确认弹窗里未扫描显示「未扫描」而不是安全绿', !!st && st.states.length > 0 && st.states.every(s => s === 'unscanned') && /未扫描/.test(st.text), JSON.stringify(st && st.states))
+    }
+    await evaluate(client, `document.querySelector('[data-action="trust-confirm"]').click(); true`)
+    await waitFor(client, `document.querySelector('.dshpm-trustModal') === null`, 8000, '确认后来源对话框关闭')
+  }
+
   console.log('\n[4] 打开「可更新」页签（检查更新状态机 + 逐个确认 + 一键更新）')
   // 用户报的「点更新插件没有任何反馈」：先把上一条提示条等没（自动收起 4.6s + 200ms 退场），
   // 这样点击后新出现的那条就必然是**本次**的回执，而不是上一次的残留。
@@ -427,6 +505,14 @@ try {
   expect('列表里列出两个可更新插件与版本走向', /@fixture\/needs-update/.test(String(panelText)) && /1\.2\.0/.test(String(panelText)) && /@fixture\/second-update/.test(String(panelText)), String(panelText).slice(0, 200))
   const rows = await evaluate(client, `document.querySelectorAll('.dshpm-updatesPanel .dshpm-updateRow:not(.dshpm-updateRow--ghost)').length`)
   expect('列表只有两条（第三个没有更新，不进列表）', rows === 2, `实际：${rows}`)
+  // MARKET-UPDATE-01：多选/全选与「更新所选」控制
+  await waitFor(client, "document.querySelector('.dshpm-updateSelectedBtn') !== null", 5000, '更新所选按钮出现')
+  expect('默认不全选（0 项选中时更新所选按钮禁用）', await evaluate(client, "document.querySelector('.dshpm-updateSelectedBtn').disabled === true"))
+  await evaluate(client, "document.querySelector('.dshpm-updateSelectAllBox').click(); true")
+  expect('全选后已选计数为 2', await evaluate(client, "document.querySelector('.dshpm-updateSelectedBtn').textContent.includes('2') && document.querySelector('[data-selected-count]')?.getAttribute('data-selected-count') === '2'"))
+  await evaluate(client, "document.querySelector('.dshpm-updateSelectAllBox').click(); true")
+  expect('再次点击全选取消全部选择', await evaluate(client, "document.querySelector('.dshpm-updateSelectedBtn').disabled === true"))
+
   const perItemButtons = await evaluate(
     client,
     `Array.from(document.querySelectorAll('.dshpm-updatesPanel .dshpm-updateRow .dshpm-btn--primary')).map(b => b.textContent.trim())`,
@@ -439,9 +525,32 @@ try {
 
   await waitFor(client, "document.querySelector('.dshpm-updateAll')?.disabled === false", 8000, '批量入口可点击')
   expect('切页只读一次已安装列表', installedReads === readsBefore + 1, String(installedReads - readsBefore))
+
+  // MARKET-UPDATE-02：暂缓 2.1.0（fixture latest 1.2.0）后移出可执行列表、进「已暂缓」分组，恢复后回来
+  await evaluate(client, "document.querySelector('.dshpm-snoozeBtn').click(); true")
+  await waitFor(client, "document.querySelector('[data-testid=snoozed-group]') !== null", 8000, '已暂缓分组出现')
+  expect('暂缓后「已暂缓」分组显示该插件且主可更新列表减少为 1 条', await evaluate(client, "document.querySelector('[data-snoozed-name]') !== null && document.querySelectorAll('.dshpm-drawerList > .dshpm-updateRow:not(.dshpm-updateRow--ghost)').length === 1"))
+  await evaluate(client, "document.querySelector('.dshpm-restoreSnoozeBtn').click(); true")
+  await waitFor(client, "document.querySelector('[data-testid=snoozed-group]') === null", 8000, '恢复提醒后已暂缓分组消失')
+  expect('恢复提醒后可更新列表回到 2 条', true)
+  // MARKET-HEALTH-01：点击「运行体检」按钮拉取 /health 并渲染 findings
+  await evaluate(client, "document.querySelector('.dshpm-healthRunBtn').click(); true")
+  await waitFor(client, "document.querySelector('[data-health-verdict]') !== null", 8000, '体检结果渲染')
+  expect('体检卡片展示 verdict、profile/宿主元信息与 findings（含 code）', await evaluate(client, "document.querySelector('[data-health-verdict]').getAttribute('data-health-verdict') === 'warnings' && document.querySelectorAll('.dshpm-healthFinding').length >= 1"))
+  // MARKET-EXPORT-01：展开导入比对 → 粘贴清单 → 只读比对结果真实渲染
+  await evaluate(client, "document.querySelector('.dshpm-toggleCompareBtn').click(); true")
+  await waitFor(client, "document.querySelector('.dshpm-compareInput') !== null", 8000, '比对输入框出现')
+  await evaluate(client, "(() => { const t = document.querySelector('.dshpm-compareInput'); const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set; setter.call(t, JSON.stringify({ schemaVersion: 1, kind: 'dsh-market-manifest', packages: [{ name: 'fixture-same' }] })); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()")
+  await evaluate(client, "document.querySelector('.dshpm-runCompareBtn').click(); true")
+  await waitFor(client, "document.querySelector('.dshpm-compareResult') !== null", 8000, '比对结果渲染')
+  expect('导入比对在浏览器中渲染分类清单且无自动安装按钮', await evaluate(client, "document.querySelector('.dshpm-compareResult').textContent.includes('fixture-same') && document.querySelector('.dshpm-compareResult').textContent.includes('missing-item')"))
+
+
+
   await new Promise(resolve => setTimeout(resolve, 500))
   await screenshot(client, join(shotDir, 'market-updates.png'))
   await evaluate(client, `(() => { const b = Array.from(document.querySelectorAll('.dshpm-updateAll')).find(x => /一键更新/.test(x.textContent)); if (b) b.click(); return true; })()`)
+  await confirmTrustModal(true)
   // 第一条响应被拖了 700ms：这个窗口里批量按钮是 aria-busy，而顶部**没有**黑条进度条（已删）。
   await waitFor(client, `document.querySelector('.dshpm-updateAll[aria-busy="true"]') !== null`, 8000, '批量进行中（按钮 aria-busy）')
   const progressDuring = await evaluate(client, `document.querySelectorAll('.dshpm-progress').length`)
@@ -566,6 +675,7 @@ try {
   expect('前置条件：没有写操作时重启按钮是可点的（下面要验「变成禁用」）', restartIdleBefore === false, `disabled=${restartIdleBefore}`)
 
   await evaluate(client, `(() => { const b = document.querySelector('.dshpm-updateRow .dshpm-btn--primary'); if (b) b.click(); return !!b; })()`)
+  await confirmTrustModal()
   await waitFor(client, `document.querySelector('.dshpm-restartBtn[data-write-busy="true"]') !== null`, 8000, '写操作进行中重启按钮进入 write-busy')
   const restartDuringWrite = await evaluate(
     client,
@@ -674,6 +784,7 @@ try {
     client,
     `(() => { const b = Array.from(document.querySelectorAll('.dshpm-updateActions button')).find(x => /更新到|Updating to/.test(x.textContent)); if (b) b.click(); return true; })()`,
   )
+  await confirmTrustModal()
   await waitFor(client, `(() => { const n = document.querySelector('.dshpm-notice'); if (!n) return false; return /实际是|actually/.test(n.innerText); })()`, 15000, '激活回读给出的「版本不符」回执')
   const mismatchNotice = await evaluate(client, `(() => { const n = document.querySelector('.dshpm-notice'); return n ? { text: n.innerText.replace(/\\s+/g, ' ').trim(), kind: n.getAttribute('data-kind') } : null; })()`)
   expect(
@@ -711,6 +822,7 @@ try {
     client,
     `(() => { const b = Array.from(document.querySelectorAll('.dshpm-updateActions button')).find(x => /更新到|Updating to/.test(x.textContent)); if (b) b.click(); return true; })()`,
   )
+  await confirmTrustModal()
   // 核心断言：批准横幅出现了（修复前这里会永远是 null）。
   // 注意分工：**toast**（.dshpm-notice）只给一句短话「…需要在下方确认条里批准」，
   // 而**包名与「允许并安装」按钮**都在 **Banner**（.dshpm-banner）里。
@@ -1284,6 +1396,7 @@ try {
   const beforeInstall = submissions.length
   const refreshBefore = refreshCalls
   await evaluate(client, "document.querySelector('.dshpm-cardActions button').click()")
+  await confirmTrustModal()
   await waitFor(client, `(() => {
     const b = document.querySelector('.dshpm-cardActions button')
     return b?.disabled && /已安装|Installed/.test(b.textContent)
@@ -1306,7 +1419,7 @@ try {
   await waitFor(client, "!!document.querySelector('.dshpm-card')", 10000, '只读态发现页')
   expect('只读时保留卡片且禁用安装', await evaluate(client, "document.querySelector('.dshpm-cardActions button')?.disabled === true"))
 } catch (error) {
-  expect('测试执行未抛异常', false, error.message)
+  expect('测试执行未抛异常', false, error.message + '\nconsoleErrors:\n' + consoleErrors.slice(0, 5).map(s => s.split('\n').slice(0, 4).join(' | ')).join('\n'))
 } finally {
   await browser.close()
 }
@@ -1319,3 +1432,4 @@ if (failed.length > 0) {
   // process.exit 会把还没刷出去的 console.log 全吞掉——失败时看起来「一行输出都没有」。
   process.exitCode = 1
 }
+

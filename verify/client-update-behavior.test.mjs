@@ -6,7 +6,8 @@ const source = readFileSync(new URL('../plugin-market/ui-market/lib/client.js', 
 const funcs = [
   'installedCountOf', 'updateCheck', 'UpdatesPane', 'updateAll', 'updateBundle', 'updateSpecFor',
   'submitInstall', 'awaitJob', 'confirmAfterJobGone', 'fetchInstallJobsShared',
-  'handleInstallResult', 'installItem', 'PluginCard', 'goUpdates', 'bumpTick'
+  'handleInstallResult', 'installItem', 'PluginCard', 'goUpdates', 'bumpTick',
+  'openTrustPreview', 'confirmTrustPreview', 'runBatchUpdate'
 ]
 const body = funcs.map(name => {
   const start = source.indexOf('function ' + name + '(')
@@ -31,8 +32,10 @@ function client(extra = {}) {
     setPending: noop, noteRestartFrom: noop, maybeAskRestart: noop, batch: null,
     jobRunning: () => false, clearJob: noop, startJob: noop, trackJobs: noop,
     newRequestId: () => 'request', noticeFromResult: p => ({ applied: p.application === 'restart-required', text: p.application }),
-    shortFailureText: e => e.message, ...extra
+    shortFailureText: e => e.message, setTrustPreview: () => {}, status: null,
+    marketViewState: { updateSelection: {} }, persistViewField: noop, setUpdateSelection: noop, ...extra
   }
+  Object.defineProperty(context, 'trustPreview', { get: () => context.__tpGet ? context.__tpGet() : null })
   return runInNewContext(body + '\n;({' + funcs.join(',') + '})', context)
 }
 
@@ -73,6 +76,7 @@ for (const [version, name, success] of [
 // 从渲染出的按钮触发整条批量链，重复作业必须继续轮询。
 const updates = ['cancel', 'lost', 'restored', 'restart'].map(name => ({ name, version: '1.0.0', latest: '2.0.0' }))
 const order = []
+const notices = []
 let summary
 const api = {
   async installAsync({ name }) {
@@ -90,13 +94,35 @@ const api = {
     return { active: [], finished: job ? [{ ...job, id }] : [] }
   }
 }
-const flow = client({ api, updateBundles: updates, setNotice: n => { summary = n } })
+let tpState = null
+const tpApi = {
+  ...api,
+  async targetPreview(body) {
+    const u = updates.find(x => x.name === body.name)
+    return { preview: { id: u.name, name: u.name, version: u.latest, fingerprint: { id: u.name, version: u.latest } } }
+  }
+}
+const flow = client({
+  api: tpApi, updateBundles: updates, status: null,
+  __tpGet: () => tpState,
+  setTrustPreview: updater => { tpState = typeof updater === 'function' ? updater(tpState) : updater },
+  setNotice: n => { notices.push(n); summary = n }
+})
 const pane = list => flow.UpdatesPane({ state: { phase: 'ready', data: { bundles: list } }, bundles: list, onUpdateAll: flow.updateAll })
 const batchButton = list => buttons(pane(list)).find(b => b.props.className.includes('dshpm-updateAll'))
 assert.equal(batchButton(updates.slice(0, 1)), undefined)
 batchButton(updates).props.onClick()
 await new Promise(resolve => setImmediate(resolve))
+// 批量更新必须先弹出确认清单，确认后才执行（此时 order 为空）
+assert.deepEqual(order, [])
+assert.ok(tpState && tpState.loading === false && tpState.items.length === updates.length)
+flow.confirmTrustPreview()
+for (let tick = 0; tick < 100 && !notices.some(n => /notice\.updateAllDone/.test(n.text)); tick += 1) {
+  await new Promise(resolve => setImmediate(resolve))
+}
+assert.ok(notices.some(n => /notice\.updateAllDone/.test(n.text)), '必须收到批量汇总回执；notices=' + JSON.stringify(notices))
 assert.deepEqual(order, updates.flatMap(({ name }) => ['submit ' + name, 'poll ' + name]))
+summary = notices.filter(n => /notice\.updateAllDone/.test(n.text)).pop() || summary
 assert.match(summary.text, /"ok":1,"fail":1/)
 assert.match(summary.text, /"cancelled":1,"skipped":0,"unknown":1/)
 console.log('更新入口、取消、回装、版本核对及批量结果验证通过')

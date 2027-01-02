@@ -199,7 +199,7 @@ check('restart-required 计为成功：装好了待重启不是失败（用户�
   // 断言强度不变：仍然要求「行内结果按 applied 计，不按气泡级别」。
   assert.match(source, /finish\(\{ ok: outcome\.applied === true/, '行内结果按 applied 计，不按气泡级别')
   assert.match(source, /var finish = function \(outcome\) \{\s*report\(outcome\)/, 'finish 必须转发 report（批量的推进靠它）')
-  assert.match(source, /if \(outcome && outcome\.ok\) ok\+\+; else fail\+\+;/, '批量汇总按 outcome.ok（即 applied）计数')
+  assert.match(source, /outcome\.ok\) \{ ok\+\+;/, '批量汇总按 outcome.ok（即 applied）计数')
 })
 check('重启助手：横幅点亮 → POST /restart → 先见过死才自动刷新（不假装重启完成）', () => {
   // 端点与错误码

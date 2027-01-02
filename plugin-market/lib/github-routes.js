@@ -254,7 +254,6 @@ export function preferredGithubRoutes() {
   return Object.fromEntries(preferred)
 }
 
-
 /**
  * 用户自己的前缀**插到最前**，而不是替换整张表（参考实现 #850 的结论）。
  *

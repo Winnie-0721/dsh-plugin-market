@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **修复「未收录进目录的包被误报为暂时无法确认版本」**：当第三方 registry 插件（如 `dsh-prime-memory`）未被收录进社区目录时，服务端通过宿主 `pluginManager.listVersions`（有界 5 分钟缓存、并发上限 2、2.5s 超时与取消）核实 npm registry 最新版本——已是最新版或存在新版时返回真实 `latest` 并标 `latestSource: 'registry'`，不再计入 `catalog.unknown`；确因断网/源不可达查不到的才保留 unknown 提示，并在界面明确点名具体包名与处理方式（目录整体离线时不误算 unknown）。
+
+- **MARKET-GATE-01**：CI gate 与 host-smoke 均显式固定 pnpm 12.14.0 与 Node 24.22.3 并把版本写入日志（修复 gate job 缺 pnpm 导致 `pnpm pack` 测试失败）；新增 `verify/ci-pnpm.test.mjs` 回归。
+- **MARKET-INDEX-01**：官方索引互通与安全边界——新增官方 format:1 索引转换器（`lib/index-format1.js`）与生成脚本（`scripts/build-format1-index.mjs`），只收录可核验精确版本与真实发布时间戳/完整 commit，不补造缺失字段（100 个样本全部通过官方 `parseMarketIndex`）；实测官方 Custom plugin indexes 与本市场并存、关闭任一方组件互不影响，经官方 `pluginMarket` 读取该索引并用官方 `pluginManager` 完成精确安装试验（详见 `docs/INDEX-INTEROP.md`）；预构建 tarball 直接安装因缺乏完整性/来源证明被显式关闭，阻断证据与替代方案见该文档。
+- **MARKET-EXPORT-01**：可迁移插件清单——支持导出 schemaVersion=1 清单 JSON（私有源、`file:`/`link:`、含凭据/查询参数/绝对路径的来源仅标 `portable:false`，绝不泄漏路径、凭据或私有主机；不导出配置、环境变量或日志）与只读导入比对（已装一致 / 版本不同 / 未装且匹配可信目录 / 未装且无法识别 / 来源冲突 / 不可移植）；恶意、超限（64 KiB POST / 1000 条上限）、重复、不支持 schema 的输入被明确拒绝或归类；导入绝不自动安装、改配置或拉取任意 URL。
+- **MARKET-HEALTH-01**：只读插件体检（可更新页按需点「运行体检」，不做后台循环扫描、不自动修复）：分类展示宿主读取失败/坏包缺失/加载失败/启用与运行不一致/待重启/目录过期/更新未验证/回装失败；事实来源、profile 与宿主版本、错误码与脱敏建议齐全，读取失败显示 unknown 而非全绿；本地只存最多 50 条、30 天的脱敏结构化操作摘要（不含路径、日志、凭据、URL 查询参数）。
+- **MARKET-UPDATE-02**：暂缓某个版本——新增独立按 profile 持久化的忽略规则（`market-update-snooze.json`，`packageIdentity + targetVersion` 绑定来源身份，最多 200 条，无原型映射，串行原子写入，损坏安全退化）；可更新页新增「已暂缓」分组与恢复提醒、单项手动更新，角标与批量更新只统计未暂缓项，目录不可用时角标不报「0 个更新」，目标版本变化自动重新提醒；失效规则清理先预览后确认。
+- **MARKET-UPDATE-01**：可更新页新增多选/全选（默认不全选）、更新所选、来源与风险/待重启提示、查看项目发布页（不伪造 tag 链接）、失败项手动重选（不自动重跑成功项）；批量计划经一次确认冻结目标指纹，服务端执行前重读目录与已装版本，变化即跳过（skipped）不自动换版本；宿主不支持官方 `updateBundle` 时拒绝更新，不降级 `installBundle`、不卸载重装绕过。
+- **MARKET-TRUST-01**：安装/更新来源确认与身份绑定——纯函数 `resolveCatalogTarget` 供预览与提交共享（目录 ID / 规范化 npm 名 / Git 仓库+子目录+完整 commit 为可信匹配键，显示名仅作唯一建议）；新增 `POST /plugin-market/install-preview` 点击时按需调用宿主 `inspect` 并返回风险三态（未扫描 / 未发现风险模式 / 已发现风险模式，含扫描日期）；npm 精确目标传给宿主 `installBundle` 的 `expected` 参数在加载前拒绝不符产物；确认指纹（`confirmTarget`）在目录变更时返回 409 `target-changed` 要求重新确认；更新要求与宿主回读 `source` 相符，来源缓存纳入匹配等价性。
+
 ## 1.5.0
 
 - **本次版本汇总：升级链路全面对齐官方 `updateBundle`、自更新改走 npm 同源轨道、异步轮询与回滚语义修复，并带来分片增量缓存与样式托管优化。**

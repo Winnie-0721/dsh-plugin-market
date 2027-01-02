@@ -954,6 +954,249 @@ function repoSegments(url) {
   return segments.length >= 2 ? [segments[0], segments[1]] : [segments[0]]
 }
 
+/** 仓库身份解析：把 Git URL / git shorthand / 宿主 dependencySpec 字符串归一到同一个键。 */
+const repoIdentityMemo = new Map()
+export function parseRepoIdentity(value) {
+  const raw = optionalText(value)
+  if (raw === null) return null
+  const text = raw.trim()
+  if (text === '') return null
+  if (repoIdentityMemo.has(text)) return repoIdentityMemo.get(text)
+  if (/\.(tgz|tar\.gz)(?:#.*)?$/i.test(text)) return null
+  if (/^(file|link|npm|workspace|catalog|jsr):/i.test(text)) return null
+  const HOSTS = { github: 'github.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org', gist: 'gist.github.com' }
+  let withHost = text
+  const shorthand = /^(github|gitlab|bitbucket|gist):/i.exec(withHost)
+  if (shorthand !== null) withHost = HOSTS[shorthand[1].toLowerCase()] + '/' + withHost.slice(shorthand[0].length).replace(/^\/+/, '')
+  // 宿主对非自身包名的 git 依赖会写成 <name>@<spec>：剥掉一层包名@前缀再解析。
+  const nameAt = /^(@?[a-z0-9][a-z0-9._~\/-]*)@(?=(?:git\+|https?:|ssh:|git:|github:|gitlab:|bitbucket:|gist:))/i.exec(withHost)
+  if (nameAt !== null) withHost = withHost.slice(nameAt[0].length)
+  // 去掉出现在 # 之前的 userinfo（http(s) URL 里的凭据段），不是仓库身份的一部分。
+  withHost = withHost.replace(/^(git\+)?(https?:\/\/)[^/?#]*@/i, '$1$2')
+  let base = withHost
+  let commit = null
+  let path = null
+  const hash = withHost.indexOf('#')
+  if (hash !== -1) {
+    base = withHost.slice(0, hash)
+    for (const part of withHost.slice(hash + 1).split('&').filter(Boolean)) {
+      if (/^path:/i.test(part)) {
+        const p = part.slice(5).replace(/^\/+|\/+$/g, '')
+        if (p !== '') path = p
+      } else if (commit === null && /^[0-9a-f]{40}$/i.test(part)) {
+        commit = part.toLowerCase()
+      }
+    }
+  }
+  let normalized = base
+  const scp = /^git@([^/:]+):(.+)$/i.exec(base)
+  if (scp !== null) normalized = scp[1] + '/' + scp[2]
+  else {
+    normalized = normalized.replace(/^git\+/i, '').replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    normalized = normalized.replace(/^[^@/]+@/, '')
+  }
+  const slash = normalized.indexOf('/')
+  if (slash <= 0) return null
+  const host = normalized.slice(0, slash).toLowerCase()
+  if (!host.includes('.') && host !== 'localhost') return null
+  let rest = normalized.slice(slash + 1)
+  // 网页路径里的 /tree/<ref>/<subdir>、/-/tree/<ref>/<subdir>、/blob/<ref>/<file> 只用来补子目录。
+  const tree = /(?:^|\/)(?:-\/)?(?:tree|blob)\/([^/]+)\/(.+)$/i.exec(rest)
+  if (tree !== null) {
+    if (path === null) path = tree[2].replace(/^\/+|\/+$/g, '')
+    rest = rest.slice(0, tree.index)
+  }
+  rest = rest.replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '')
+  const segs = rest.split('/').filter(Boolean)
+  if (segs.length < 2) return null
+  const result = {
+    host,
+    owner: segs[0],
+    repo: segs[1],
+    repoKey: (host + '/' + segs[0] + '/' + segs[1]).toLowerCase(),
+    path: path === null || path === '' ? null : path,
+    commit,
+    raw: text
+  }
+  if (repoIdentityMemo.size >= 4096) repoIdentityMemo.clear()
+  repoIdentityMemo.set(text, result)
+  return result
+}
+
+const itemRepoMemo = new WeakMap()
+/** 目录条目能证明的仓库身份：只认 url 字段，不认显示名（按对象缓存，url 不变结果不变）。 */
+function itemRepoIdentity(item) {
+  if (item === null || typeof item !== 'object') return null
+  if (itemRepoMemo.has(item)) return itemRepoMemo.get(item)
+  const url = optionalText(item?.url)
+  const r = url === null ? null : parseRepoIdentity(url)
+  itemRepoMemo.set(item, r)
+  return r
+}
+
+/** 已装来源能证明的仓库身份：只认宿主回读的 source / gitSpec，绝不拿目录条目去担保。 */
+function installedRepoIdentity(bundle) {
+  const gitSpec = pinnedGitSpec(bundle?.gitSpec)
+  if (gitSpec !== null) return parseRepoIdentity(gitSpec)
+  const source = optionalText(bundle?.source)
+  if (source === null) return null
+  const parsed = parseRepoIdentity(source)
+  return parsed === null ? null : parsed
+}
+
+/** 仓库身份是否同一：主机 + owner/repo 必须一致；子目录也必须在两侧都给出且相等。 */
+export function sameRepoIdentity(a, b) {
+  if (a === null || b === null) return false
+  if (a.repoKey !== b.repoKey) return false
+  const pa = a.path === null ? null : a.path.toLowerCase()
+  const pb = b.path === null ? null : b.path.toLowerCase()
+  return pa === pb
+}
+
+/** registry 来源字符串（宿主 dependencySpec 对 registry 依赖的写法：<name>@<范围>）里的包名。 */
+export function registrySourceName(source) {
+  const text = optionalText(source)
+  if (text === null) return null
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return null // https:、file:、link:、github:、git+https: 等
+  if (text.startsWith('@')) {
+    const slash = text.indexOf('/')
+    if (slash === -1) return null
+    const at = text.indexOf('@', slash)
+    return (at === -1 ? text : text.slice(0, at)).toLowerCase()
+  }
+  const at = text.indexOf('@')
+  return (at === -1 ? text : text.slice(0, at)).toLowerCase()
+}
+
+/** 安装目标身份（可信匹配键）。名称只是建议，不进入可信键： */
+export function catalogTargetOf(item) {
+  if (item === null || typeof item !== 'object') return null
+  const id = optionalText(item.id) ?? optionalText(item.name)
+  if (id === null) return null
+  const npm = optionalText(item.npm)
+  const versionRaw = optionalText(item.version)
+  const npmVersion = versionRaw === null ? null : versionRaw.replace(/^v/, '')
+  const npmExact = npm !== null && npmVersion !== null && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(npmVersion)
+  const repo = itemRepoIdentity(item)
+  const spec = optionalText(item.spec)
+  const tarball = optionalText(item.tarball)
+  let kind = 'unknown'
+  if (npm !== null) kind = 'npm'
+  else if (repo !== null) kind = 'git'
+  else if (tarball !== null || (spec !== null && /\.(tgz|tar\.gz)$/i.test(spec))) kind = 'tarball'
+  else if (spec !== null) kind = 'unknown'
+  return {
+    id,
+    name: optionalText(item.name),
+    kind,
+    npm: npm === null ? null : npm.toLowerCase(),
+    npmVersion: npmExact ? npmVersion : null,
+    version: versionRaw,
+    repo,
+    commit: repo?.commit ?? null,
+    path: repo?.path ?? null,
+    spec,
+    tarball,
+    source: tarball ?? spec
+  }
+}
+
+/** 预览与提交共用的唯一目标解析（纯函数，导出供回归真调）： */
+export function resolveCatalogTarget(items, request) {
+  const list = Array.isArray(items) ? items : []
+  const req = request !== null && typeof request === 'object' ? request : {}
+  const idKey = optionalText(req.id)
+  const nameKey = optionalText(req.name)
+  const specKey = optionalText(req.spec)
+  if (idKey === null && nameKey === null && specKey === null) {
+    return { ok: false, code: 'bad-request', message: '缺少目录 id、name 或 spec。' }
+  }
+  const pick = (pred, via) => {
+    const hits = list.filter(pred)
+    if (hits.length === 1) return { ok: true, item: hits[0], target: catalogTargetOf(hits[0]), via, ambiguous: false }
+    if (hits.length > 1) return { ok: false, code: 'ambiguous', message: '目录里有多个条目匹配这个身份，无法确定目标。', ambiguous: true }
+    return null
+  }
+  const norm = (v) => (optionalText(v) === null ? null : optionalText(v).toLowerCase())
+  // 1) 目录 ID（大小写精确优先，再大小写不敏感）。显式给了 id 就必须命中这个 id：不回退显示名/其它条目。
+  if (idKey !== null) {
+    const exact = list.find((item) => optionalText(item.id) === idKey)
+    if (exact !== undefined) return { ok: true, item: exact, target: catalogTargetOf(exact), via: 'id', ambiguous: false }
+    const ci = pick((item) => norm(item.id) === norm(idKey), 'id')
+    if (ci !== null) return ci
+    return { ok: false, code: 'not-in-catalog', message: '目录里没有这个 id 对应的条目。' }
+  }
+  // 1b) name 入参若就是目录 id（owner/name 形态）→ 按目录 ID 解析（兼容旧 {name: 'owner/repo'} 调用）
+  if (nameKey !== null && idKey === null) {
+    const idHit = pick((item) => norm(item.id) === norm(nameKey), 'id')
+    if (idHit !== null) return idHit
+  }
+  // 2) 规范化 npm 包名（含 scope 保留；只按 name 比对包名，不看显示名）。
+  if (nameKey !== null && specKey === null) {
+    const npmHit = pick((item) => optionalText(item.npm) !== null && norm(item.npm) === norm(nameKey), 'npm')
+    if (npmHit !== null) return npmHit
+  } else if (specKey !== null && parseRepoIdentity(specKey) === null) {
+    const specNpm = pick((item) => optionalText(item.npm) !== null && norm(item.npm) === norm(specKey), 'npm')
+    if (specNpm !== null) return specNpm
+  }
+  // 3) Git 仓库身份（url 或 spec 里解析；要求同仓库；目录里给出完整 commit 才算可信键）
+  const probeRepo = specKey !== null ? parseRepoIdentity(specKey) : parseRepoIdentity(nameKey)
+  if (probeRepo !== null) {
+    const repoHit = pick((item) => {
+      const r = itemRepoIdentity(item) ?? parseRepoIdentity(item.spec)
+      if (r === null) return false
+      if (r.repoKey !== probeRepo.repoKey) return false
+      // 子目录：探针给了子目录就必须相等（同仓库不同子目录是不同插件）；探针没给则要求目录侧也没给或接受目录侧子目录？
+      if (probeRepo.path !== null) return (r.path ?? '').toLowerCase() === probeRepo.path.toLowerCase()
+      return true
+    }, 'repo')
+    if (repoHit !== null) return repoHit
+  }
+  // 4) 目录 spec 精确匹配（旧接口的 spec 查询键；只用来定位条目，不把客户端 spec 当安装目标）。
+  if (specKey !== null) {
+    const specHit = pick((item) => norm(item.spec) === norm(specKey) || norm(item.npm) === norm(specKey) || norm(item.url) === norm(specKey) || norm(item.tarball) === norm(specKey), 'spec')
+    if (specHit !== null) return specHit
+    return { ok: false, code: 'not-in-catalog', message: '目录里没有这个 spec 对应的条目。' }
+  }
+  // 5) 显示名：仅唯一时建议（记录 via:'name-suggestion'，不是可信键；提交时必须落到目录 id）
+  if (nameKey !== null) {
+    const byName = list.filter((item) => norm(item.name) === norm(nameKey))
+    if (byName.length === 1) return { ok: true, item: byName[0], target: catalogTargetOf(byName[0]), via: 'name-suggestion', ambiguous: false }
+    if (byName.length > 1) return { ok: false, code: 'ambiguous', message: '目录里有多个插件叫这个名字，无法确定要操作哪一个。', ambiguous: true }
+  }
+  return { ok: false, code: 'not-in-catalog', message: '目录里没有这个插件。' }
+}
+
+/** 目标身份指纹：目录一旦改动目标（版本/来源/能力扫描结果），指纹变化 → 已发出的确认作废。 */
+export function targetFingerprint(item) {
+  const t = catalogTargetOf(item)
+  if (t === null) return null
+  const repo = t.repo
+  return {
+    id: t.id,
+    kind: t.kind,
+    npm: t.npm,
+    version: t.npmVersion ?? t.version,
+    repo: repo === null ? null : repo.repoKey + (repo.path === null ? '' : '#' + repo.path.toLowerCase()),
+    commit: t.commit,
+    spec: t.spec,
+    tarball: t.tarball,
+    capabilities: Array.isArray(item.capabilities) ? item.capabilities : null,
+    capabilityRedLines: Array.isArray(item.capabilityRedLines) ? item.capabilityRedLines : null,
+    capabilityCheckedAt: optionalText(item.capabilityCheckedAt)
+  }
+}
+
+/** 风险三态（目录能力扫描，不代表安全认证）： */
+export function riskStatusOf(item) {
+  const capabilities = Array.isArray(item?.capabilities) ? item.capabilities : null
+  const redLines = Array.isArray(item?.capabilityRedLines) ? item.capabilityRedLines : null
+  const checkedAt = optionalText(item?.capabilityCheckedAt) ?? null
+  if (capabilities === null && redLines === null) return { state: 'unscanned', redLines: [], checkedAt }
+  if (redLines !== null && redLines.length > 0) return { state: 'found', redLines: redLines.slice(0, 20), checkedAt }
+  return { state: 'none-found', redLines: [], checkedAt }
+}
+
 function normalizedKey(value) {
   const text = optionalText(value)
   return text === null ? null : text.toLowerCase()
@@ -1040,7 +1283,17 @@ function buildMatchIndex(plugins) {
     put(sharedKeys, `@${segments[0]}/${repo}`, item, { exclusive: false })
     putBareName(repo, repoKey, item)
   }
-  return { npmKeys, sharedKeys, nameKeys }
+  // 预建 git 仓库+子目录 → 条目列表索引，matchBundle 查询时 O(1) 命中，绝不每次全表 filter + URL 解析。
+  const repoPathKeys = new Map()
+  for (const item of Array.isArray(plugins) ? plugins : []) {
+    const r = itemRepoIdentity(item)
+    if (r === null) continue
+    const key = r.repoKey + '#' + (r.path === null ? '' : r.path.toLowerCase())
+    const list = repoPathKeys.get(key)
+    if (list === undefined) repoPathKeys.set(key, [item])
+    else list.push(item)
+  }
+  return { npmKeys, sharedKeys, nameKeys, repoPathKeys }
 }
 
 /** 索引里被标记为歧义的键：存在但不是唯一候选。 */
@@ -1065,6 +1318,13 @@ function lookupKey(index, key) {
  */
 function matchBundle(index, bundle) {
   if (bundle === null || typeof bundle !== 'object') return []
+  // 0) 宿主回读的仓库身份（source 是 git 地址时）：同仓库且子目录一致 → 精确命中（优先于包名，因为子目录包名常与仓库名不同）。
+  const installedRepo = installedRepoIdentity(bundle)
+  if (installedRepo !== null && index.repoPathKeys) {
+    const pathSuffix = '#' + (installedRepo.path === null ? '' : installedRepo.path.toLowerCase())
+    const candidates = index.repoPathKeys.get(installedRepo.repoKey + pathSuffix)
+    if (candidates !== undefined) return candidates
+  }
   const name = optionalText(bundle.name)
   if (name === null) return []
   const npm = lookupKey(index.npmKeys, name)
@@ -1098,12 +1358,15 @@ function bundleState(bundle) {
     name: optionalText(bundle?.name),
     version: optionalText(bundle?.version),
     enabled: bundle?.enabled === true,
-    update: optionalText(bundle?.update)
+    update: optionalText(bundle?.update),
+    source: optionalText(bundle?.source),
+    gitSpec: optionalText(bundle?.gitSpec)
   }
 }
 
 function sameBundleState(a, b) {
-  return a.name === b.name && a.version === b.version && a.enabled === b.enabled && a.update === b.update
+  return a.name === b.name && a.version === b.version && a.enabled === b.enabled &&
+    a.update === b.update && a.source === b.source && a.gitSpec === b.gitSpec
 }
 
 export function pinnedGitSpec(value) {
@@ -1114,13 +1377,35 @@ export function pinnedGitSpec(value) {
 
 // DSH 只在允许更新时提供 update。不能从目录里的版本或 npm 字段推断宿主能力。
 function updateInfo(bundle, item) {
-  const git = bundle?.update === 'git'
-  const gitSpec = git ? pinnedGitSpec(item?.url) : null
   const newer = isUpdateAvailable(bundle?.version, item?.version)
-  const registry = bundle?.update === 'registry' && !!item?.npm && normalizedKey(item.npm) === normalizedKey(bundle.name)
-  const updateBlocked = newer && git && !gitSpec ? 'git-commit'
-    : newer && (!(registry || git) || !item?.spec) ? 'unsupported' : null
-  return { updateAvailable: newer && !updateBlocked, updateBlocked, gitSpec }
+  const update = bundle?.update
+  if (!newer) {
+    return { updateAvailable: false, updateBlocked: null, gitSpec: update === 'git' ? pinnedGitSpec(item?.url) : null }
+  }
+  if (!item?.spec) return { updateAvailable: false, updateBlocked: 'unsupported', gitSpec: null }
+  if (update === 'git') {
+    const gitSpec = pinnedGitSpec(item?.url)
+    if (gitSpec === null) return { updateAvailable: false, updateBlocked: 'git-commit', gitSpec: null }
+    const installed = installedRepoIdentity(bundle)
+    if (installed === null) return { updateAvailable: false, updateBlocked: 'source-unknown', gitSpec }
+    const target = itemRepoIdentity(item)
+    if (!sameRepoIdentity(installed, target)) return { updateAvailable: false, updateBlocked: 'source-mismatch', gitSpec }
+    return { updateAvailable: true, updateBlocked: null, gitSpec }
+  }
+  if (update === 'registry') {
+    if (!item?.npm || normalizedKey(item.npm) !== normalizedKey(bundle?.name)) {
+      return { updateAvailable: false, updateBlocked: 'source-mismatch', gitSpec: null }
+    }
+    const source = optionalText(bundle?.source)
+    if (source !== null) {
+      const sourceName = registrySourceName(source)
+      if (sourceName !== normalizedKey(item.npm)) {
+        return { updateAvailable: false, updateBlocked: 'source-mismatch', gitSpec: null }
+      }
+    }
+    return { updateAvailable: true, updateBlocked: null, gitSpec: null }
+  }
+  return { updateAvailable: false, updateBlocked: 'unsupported', gitSpec: null }
 }
 
 let joinedMemoKey = null
@@ -1206,11 +1491,29 @@ export function joinBundles(bundles, plugins) {
         target = item
       }
     }
+    // UPDATE-01：可更新行需要的展示信息（风险三态与来源链接只取自匹配到的目录条目，不伪造）。
+    const risk = target ? riskStatusOf(target) : { state: 'unscanned' }
+    let changesLink = null
+    let changesKind = null
+    if (target) {
+      const repo = itemRepoIdentity(target)
+      if (repo !== null && repo.host === 'github.com') {
+        changesLink = 'https://github.com/' + encodeURIComponent(repo.owner) + '/' + encodeURIComponent(repo.repo) + '/releases'
+        changesKind = 'project' // 不能确定 tag 前缀，只给项目发布页，不拼 /tag/vX.Y.Z
+      } else if (target.npm !== null) {
+        changesLink = 'https://www.npmjs.com/package/' + target.npm
+        changesKind = 'project'
+      }
+    }
     return {
       ...bundle,
       latest,
       ...updateInfo(bundle, target),
-      updateSpec: optionalText(target?.spec)
+      updateSpec: optionalText(target?.spec),
+      catalogId: optionalText(target?.id),
+      riskState: target ? risk.state : null,
+      changesLink,
+      changesKind
     }
   })
 }

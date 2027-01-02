@@ -96,7 +96,7 @@ await check('合法同源 gitSpec ⇒ updateBundle(name, version, { spec })，�
   const sha = 'a'.repeat(40)
   const calls = { update: [], install: [] }
   const manager = {
-    async listBundles() { return [{ ...BUNDLE, update: 'git' }] },
+    async listBundles() { return [{ ...BUNDLE, update: 'git', source: 'https://github.com/o/demo#' + sha }] },
     async updateBundle(name, version, options) {
       calls.update.push({ name, version, options })
       return { from: '1.0.0', to: version, step: 'install', result: { application: 'applied', changed: true } }

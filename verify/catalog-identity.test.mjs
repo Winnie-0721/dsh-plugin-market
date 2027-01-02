@@ -148,10 +148,16 @@ check('**一方有 npm 时不判歧义是正确行为**（判成歧义会制造�
     normalizeItem({ name: 'dup-repo', owner: 'aaa', npm: '@aaa/dup-repo', version: '0.1.0', url: 'https://github.com/aaa/dup-repo', category: 'other' }),
     normalizeItem({ name: 'dup-repo', owner: 'bbb', version: '0.2.0', url: 'https://github.com/bbb/dup-repo#' + 'b'.repeat(40), category: 'other' })
   ]
-  // 裸名 → 只可能来自 bbb（0.2.0），且 updateAvailable 必须为 true。
-  const bare = joinBundles([{ name: 'dup-repo', version: '0.1.0', update: 'git', enabled: true }], mixed)
+  // 裸名 → 只可能来自 bbb（0.2.0）；更新还必须由宿主回读的 source 证明是同一仓库（MARKET-TRUST-01）。
+  const bare = joinBundles([{ name: 'dup-repo', version: '0.1.0', update: 'git', enabled: true,
+    source: 'https://github.com/bbb/dup-repo#' + 'b'.repeat(40) }], mixed)
   assert.equal(bare[0].latest, '0.2.0', '裸名应命中 bbb（唯一可能是它的条目的那个）')
   assert.equal(bare[0].updateAvailable, true)
+  // 没有 source 证明已装来源时，只能给出更新目标，不能提供更新按钮。
+  const unproven = joinBundles([{ name: 'dup-repo', version: '0.1.0', update: 'git', enabled: true }], mixed)
+  assert.equal(unproven[0].latest, '0.2.0')
+  assert.equal(unproven[0].updateAvailable, false)
+  assert.equal(unproven[0].updateBlocked, 'source-unknown')
   // 带 scope 的 npm 名 → 精确命中 aaa，绝不被裸名规则抢走。
   const scoped = joinBundles([{ name: '@aaa/dup-repo', version: '0.0.1', enabled: true }], mixed)
   assert.equal(scoped[0].latest, '0.1.0', '@aaa/dup-repo 必须命中 aaa')

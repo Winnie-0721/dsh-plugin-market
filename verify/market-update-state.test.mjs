@@ -10,7 +10,7 @@ const plugins = [
   { owner: 'o', name: 'two', npm: 'two', version: '2.0.0' }
 ]
 const bundles = [
-  { name: 'demo', version: '1.0.0', installed: true, update: 'git' },
+  { name: 'demo', version: '1.0.0', installed: true, update: 'git', source: git + '#' + 'a'.repeat(40) },
   { name: 'two', version: '1.0.0', installed: true, update: 'registry' }
 ]
 const catalog = plugins.map(normalizeItem)

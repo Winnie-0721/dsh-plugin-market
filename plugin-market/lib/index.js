@@ -35,7 +35,13 @@ import {
   joinBundles,
   joinInstalled,
   paginate,
-  sortPlugins
+  sortPlugins,
+  resolveCatalogTarget,
+  targetFingerprint,
+  riskStatusOf,
+  parseRepoIdentity,
+  sameRepoIdentity,
+  registrySourceName
 } from './catalog.js'
 import { createSelfUpdater, inferSelfUpdateChannel } from './self-update.js'
 import { RESTART_EXIT_DELAY_MS, spawnRestartHelper } from './restart.js'
@@ -43,9 +49,12 @@ import { restartDecision, restartReachableFrom, trustedRestartRequest } from './
 import { cleanHotDir, disposeAllHotMounts, hotMount, hotUnmount, isHotMounted, listHotMounts } from './hot-mount.js'
 import { createInstallJobQueue } from './install-jobs.js'
 import { readFileSync } from 'node:fs'
-import { createMarketPrefs, validateMarketPrefs } from './market-prefs.js'
+import { createMarketPrefs } from './market-prefs.js'
 import { auditBundleManifest } from './manifest-audit.js'
-import { redact, createRedactedRing } from './redact.js'
+import { redact } from './redact.js'
+import { createSnoozeStore, isSnoozed, packageIdentityOf, findStaleRules } from './update-snooze.js'
+import { createOpSummaryStore, evaluateHealth } from './health.js'
+import { buildManifest, parseManifestInput, compareManifest } from './inventory-manifest.js'
 
 const PLUGIN_NAME = 'deepseek-harness-market'
 /**
@@ -311,6 +320,46 @@ function projectBundle(raw, manager) {
   }
 }
 
+/** 宿主 inspect 结果 → 预览里的可读摘要（MARKET-TRUST-01）。 */
+function projectInspect(raw, target) {
+  if (raw === null || typeof raw !== 'object') return { state: 'unknown' }
+  if (raw.status === 'refused') return { state: 'refused', problem: optionalText(raw.problem) ?? 'unknown' }
+  const kind = optionalText(raw.kind) ?? 'unknown'
+  if (kind === 'registry') {
+    const name = optionalText(raw.name)
+    const version = optionalText(raw.version)
+    const nameMatches = name !== null && target.npm !== null && name.toLowerCase() === target.npm.toLowerCase()
+    const versionMatches = version !== null && target.npmVersion !== null && version === target.npmVersion
+    return {
+      state: 'verified-registry',
+      kind,
+      name,
+      version,
+      bundle: raw.bundle === true ? true : raw.bundle === false ? false : null,
+      nameMatches,
+      versionMatches,
+      registry: optionalText(raw.registry) ?? null
+    }
+  }
+  return {
+    state: 'form-only',
+    kind,
+    host: optionalText(raw.host) ?? null,
+    note: kind === 'git' || kind === 'tarball' ? '仅确认来源形式/主机；未经兼容或源码审核' : undefined
+  }
+}
+
+/** 预览中展示的公开来源：不泄漏凭据段、查询参数；file:/本地路径只显示为「本地/不可移植」。 */
+function publicSourceOf(target) {
+  if (target.kind === 'npm') return { label: target.npm + (target.npmVersion ? '@' + target.npmVersion : ''), portable: true }
+  if (target.kind === 'git' && target.repo !== null) {
+    const r = target.repo
+    return { label: r.repoKey + (r.path === null ? '' : '#' + r.path), portable: true }
+  }
+  if (target.kind === 'tarball') return { label: 'tarball', portable: false }
+  return { label: 'unknown', portable: false }
+}
+
 function pluginTitle(meta) {
   if (meta === null || typeof meta !== 'object') return null
   const title = meta.title
@@ -437,6 +486,8 @@ function bundleSnapshot(bundles, manager) {
       version: optionalText(raw?.version),
       enabled: raw?.enabled === true,
       update: updateCapability(raw, manager),
+      source: optionalText(raw?.source),
+      rawUpdate: optionalText(raw?.update),
       failed: raw?.error !== null && raw?.error !== undefined
     })
   }
@@ -922,7 +973,6 @@ function updateResultShape(value) {
   return shape
 }
 
-
 function invalidQuery(res, picked) {
   sendError(res, 400, 'bad-request', { message: picked.message, hint: picked.hint })
 }
@@ -980,6 +1030,9 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
    */
   const marketPrefsDir = profileDirOf(ctx)
   const marketPrefsStore = createMarketPrefs(marketPrefsDir !== null ? { profileDir: marketPrefsDir } : {})
+  // MARKET-UPDATE-02：暂缓规则按 profile 持久化（无 profileDir 时不落盘到全局 ~/.dsh 以免跨 profile 串
+  const snoozeStore = marketPrefsDir !== null ? createSnoozeStore({ profileDir: marketPrefsDir }) : null
+  const opSummaryStore = marketPrefsDir !== null ? createOpSummaryStore({ profileDir: marketPrefsDir }) : null
   // 当拿不到 profileDir 时，createMarketPrefs 默认用 ~/.dsh/plugin-market/market-prefs.json。
 
   function bundleManifestWarnings(bundleName) {
@@ -1082,7 +1135,7 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
   async function runInstallJob(job) {
     const { spec, requestId, approvedBuilds, kind } = job
     const manager = managerOf(ctx)
-    if (!hasMethod(manager, 'installBundle')) {
+    if (kind === 'update' ? (!hasMethod(manager, 'updateBundle') && !hasMethod(manager, 'installBundle')) : !hasMethod(manager, 'installBundle')) {
       return { ok: false, payload: { application: 'failed', error: { code: 'manager-unavailable' } } }
     }
 
@@ -1090,6 +1143,10 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
     if (typeof requestId === 'string' && requestId !== '') options.requestId = requestId
     // 契约 §2.4：空数组不传，避免让宿主以为用户批准过什么。
     if (Array.isArray(approvedBuilds) && approvedBuilds.length > 0) options.approvedBuilds = approvedBuilds
+    // MARKET-TRUST-01：身份与精确版本都确认（目录给了可核验的 npm 包名@版本）且宿主支持 expected 时，
+    if (job.expectedNpm !== null && job.expectedNpm !== undefined && job.expectedNpmVersion !== null && job.expectedNpmVersion !== undefined) {
+      options.expected = { name: job.expectedNpm, version: job.expectedNpmVersion }
+    }
 
     // 装之前先记一份 bundle 名字表：装完之后靠**前后差集**认出这次装上的到底是哪个 bundle，
     // 而不是假设「包名 == bundle 名」（两者并不总相等）。读不到就退化成 unknown，不猜。
@@ -1113,6 +1170,40 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
             : { code: 'invalid-spec', message: '目录缺少有效的目标版本。' }
           return { ok: false, payload: { changed: false, application: 'failed', error }, error }
         }
+        // MARKET-UPDATE-01：冻结的已确认 ID+版本计划在真正执行前重读目录与当前安装版本。
+        const currentPeek = catalog.peek()
+        if (currentPeek && Array.isArray(currentPeek.plugins)) {
+          const stillThere = currentPeek.plugins.find((it) => (job.catalogId && it.id === job.catalogId) || (it.npm && job.npm && it.npm.toLowerCase() === String(job.npm).toLowerCase()))
+          if (!stillThere || (job.expectedVersion && stillThere.version !== job.expectedVersion)) {
+            const error = { code: 'target-changed', message: '执行前重读目录发现目标版本或来源已变化，该项已跳过（未自动换成新版本）。', hint: '刷新可更新列表后重新确认计划。' }
+            return { ok: false, skipped: true, payload: { changed: false, application: 'failed', error }, error }
+          }
+        }
+        if (job.expectedInstalledVersion && installed?.version && normalizeVersion(installed.version) !== normalizeVersion(job.expectedInstalledVersion)) {
+          const error = { code: 'target-changed', message: '执行前发现已装版本已变为 v' + installed.version + '（计划基线 v' + job.expectedInstalledVersion + '），该项已跳过。', hint: '刷新列表查看最新状态。' }
+          return { ok: false, skipped: true, payload: { changed: false, application: 'failed', error }, error }
+        }
+        // 身份绑定（MARKET-TRUST-01）：更新目标必须与宿主回读的已装来源一致。
+        if (git) {
+          const installedRepo = installed?.source === null || installed?.source === undefined
+            ? null
+            : parseRepoIdentity(installed.source)
+          const wantedRepo = job.repoIdentity === null || job.repoIdentity === undefined ? null : job.repoIdentity
+          if (installedRepo === null || wantedRepo === null || !sameRepoIdentity(installedRepo, wantedRepo)) {
+            const error = { code: 'invalid-spec', message: '已装来源与目录目标不是同一个仓库，已拒绝自动更新。', hint: '确认这个插件确实是从该目录条目安装的；重装请用目录页的安装命令。' }
+            return { ok: false, payload: { changed: false, application: 'failed', error }, error }
+          }
+        } else {
+          const installedSource = installed?.source === null || installed?.source === undefined ? null : installed.source
+          if (installedSource !== null) {
+            const installedName = registrySourceName(installedSource)
+            const wantedName = optionalText(job.npm) === null ? null : optionalText(job.npm).toLowerCase()
+            if (installedName === null || wantedName === null || installedName !== wantedName) {
+              const error = { code: 'invalid-spec', message: '已装来源与目录目标不是同一个包，已拒绝自动更新。', hint: '确认这个插件确实是从该目录条目安装的；重装请用目录页的安装命令。' }
+              return { ok: false, payload: { changed: false, application: 'failed', error }, error }
+            }
+          }
+        }
       }
       if (update !== null && hasMethod(manager, 'updateBundle')) {
         const updateOptions = {}
@@ -1125,6 +1216,10 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
           Object.keys(updateOptions).length > 0 ? updateOptions : undefined
         ))
         if (result && result.error) result = { ...result, error: projectUpdateError(result.error) }
+      } else if (kind === 'update') {
+        // MARKET-UPDATE-01：宿主不支持官方 updateBundle 时拒绝更新，绝不降级 installBundle 绕过兼容预检、也不卸载再装。
+        const error = { code: 'invalid-spec', message: '当前宿主不支持官方更新接口（updateBundle），市场不会降级绕过预检。', hint: '请升级 DSH，或在官方「插件」管理页更新该包。' }
+        return { ok: false, payload: { changed: false, application: 'failed', error }, error }
       } else {
         result = await manager.installBundle(spec, Object.keys(options).length > 0 ? options : undefined)
       }
@@ -1231,6 +1326,18 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
     // 都不是。**`pendingBuilds` 非空不算失败**——那是在等用户批准，不是装不上。
     const pendingBuilds = Array.isArray(shape.pendingBuilds) && shape.pendingBuilds.length > 0
     const application = optionalText(shape.application) ?? 'failed'
+    if (opSummaryStore !== null && !pendingBuilds && application !== 'cancelled') {
+      const summaryCode = shape.restoreFailed === true ? 'restore-failed'
+        : shape.restored === true ? 'update-failed'
+        : activation?.versionMatches === false ? 'version-mismatch'
+        : (application === 'applied' || application === 'restart-required') ? 'ok' : 'failed'
+      void opSummaryStore.record({
+        kind: kind === 'update' ? 'update' : 'install',
+        packageName: optionalText(shape.bundle) ?? optionalText(job.npm) ?? optionalText(result?.target) ?? optionalText(job.name) ?? 'unknown',
+        version: shape.version ?? job.expectedVersion,
+        code: summaryCode
+      })
+    }
     const hotOk = hot?.ok === true
     // N3：官方更新失败但回装旧版成功时，updateResultShape 给的 application 是 'failed'、
     // restored=true。绝不能把它记成成功（否则队列标记 succeeded、alreadyDone 吞掉重试）。
@@ -1254,7 +1361,253 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
     return { ok: true, payload: result, activation, hot }
   }
 
+  // 目录未收录的 registry 包版本探测缓存（5 分钟 TTL，最多 256 条；同包在飞去重）。
+  const UNLISTED_TTL_MS = 5 * 60 * 1000
+  const unlistedProbeCache = new Map()
+
+  function parseListedLatest(result, installedVersion) {
+    if (result === null || typeof result !== 'object' || result.status !== 'listed') return null
+    const versions = Array.isArray(result.versions) ? result.versions : []
+    const usable = versions.filter((v) => v && typeof v.version === 'string' && !v.incompatible)
+    const chosen = (usable.length > 0 ? usable : versions).find((v) => v && typeof v.version === 'string')
+    return chosen ? chosen.version : (optionalText(result.installed) ?? installedVersion ?? null)
+  }
+
+  // 只缓存成功查到的最新版本字符串（TTL 5 分钟，上限 256 条）；查不到不缓存，断网恢复后可立即重试。
+  async function probeOneUnlisted(manager, name, version) {
+    const cached = unlistedProbeCache.get(name)
+    if (cached && Date.now() - cached.checkedAt < UNLISTED_TTL_MS) return cached.value
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    let timer = null
+    try {
+      timer = setTimeout(() => { if (controller) controller.abort() }, 2500)
+      if (timer.unref) timer.unref()
+      const raw = await manager.listVersions(name, undefined, controller ? controller.signal : undefined)
+      const latest = parseListedLatest(raw, version)
+      if (latest === null) return null
+      if (unlistedProbeCache.size >= 256) unlistedProbeCache.delete(unlistedProbeCache.keys().next().value)
+      unlistedProbeCache.set(name, { checkedAt: Date.now(), value: latest })
+      return latest
+    } catch {
+      return null
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
+  async function resolveUnlistedRegistryVersions(manager, rawJoined, catalogAvailable) {
+    const map = new Map()
+    if (!catalogAvailable || !hasMethod(manager, 'listVersions')) return map
+    const list = (Array.isArray(rawJoined) ? rawJoined : []).filter((b) =>
+      b && b.update === 'registry' && b.installed === true && b.latest === null && isProfilePackage(b) && b.name !== PLUGIN_NAME
+    ).slice(0, 8)
+    let cursor = 0
+    const worker = async () => {
+      while (cursor < list.length) {
+        const item = list[cursor++]
+        const latest = await probeOneUnlisted(manager, item.name, item.version)
+        if (latest !== null) map.set(item.name, latest)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(2, list.length) }, () => worker()))
+    return map
+  }
+
   return {
+    /**
+     * MARKET-UPDATE-02：暂缓规则读取与变更。
+     */
+    async updateSnooze(req, res) {
+      const method = String(req.method ?? 'GET').toUpperCase()
+      if (method === 'POST') {
+        if (!requireSameOrigin(req, res)) return
+        if (snoozeStore === null) {
+          sendError(res, 503, 'internal', { message: '当前环境无法定位 profile 目录，暂缓规则不落盘。' })
+          return
+        }
+        const body = await readJsonObject(req, res)
+        if (body.ok !== true) return
+        const payload = body.value
+        const action = optionalText(payload.action)
+        if (action === 'prune') {
+          // 清理已失效规则：默认先预览（dryRun 非 false 时不写盘），确认后才执行，避免清空全部设置。
+          const manager = managerOf(ctx)
+          let rawBundles = []
+          if (hasMethod(manager, 'listBundles')) {
+            try { rawBundles = (await manager.listBundles()).map((b) => projectBundle(b, manager)) } catch {}
+          }
+          const loaded = await catalog.ensure()
+          const joined = joinBundles(rawBundles, loaded.ok ? loaded.cache.plugins : [])
+          const doc = await snoozeStore.read()
+          const stale = findStaleRules(doc, joined)
+          if (payload.confirm !== true) {
+            sendJson(res, 200, { ok: true, preview: true, staleKeys: stale, count: stale.length })
+            return
+          }
+          if (stale.length === 0) {
+            sendJson(res, 200, { ok: true, removed: 0, staleKeys: [], updateSnooze: doc })
+            return
+          }
+          const out = await snoozeStore.update({ remove: stale })
+          sendJson(res, 200, { ok: out.ok === true, removed: stale.length, staleKeys: stale, updateSnooze: out.value, warning: out.code })
+          return
+        }
+        const name = optionalText(payload.name)
+        const version = optionalText(payload.version)
+        if (name === null || version === null) {
+          sendError(res, 400, 'bad-request', { message: '需要 name 与要暂缓/恢复的目标版本 version。' })
+          return
+        }
+        // 从当前 join 出的 bundle 里核实该包身份与目标版本（客户端只给 name+version，packageIdentity 由服务端算）。
+        const manager = managerOf(ctx)
+        let rawBundles = []
+        if (hasMethod(manager, 'listBundles')) {
+          try { rawBundles = await manager.listBundles() } catch {}
+        }
+        const loaded = await catalog.ensure()
+        if (loaded.ok !== true) {
+          sendError(res, 502, 'catalog-unavailable', { message: '目录暂不可用，无法核实插件身份，暂缓操作未写入。' })
+          return
+        }
+        const joined = joinBundles(rawBundles.map((b) => projectBundle(b, manager)), loaded.cache.plugins)
+        const target = joined.find((b) => sameKey(b.name, name) && b.installed === true && !b.official)
+        if (!target || target.latest === null) {
+          sendError(res, 400, 'bad-request', { message: '找不到这个已安装插件的可更新目标版本。' })
+          return
+        }
+        if (String(target.latest) !== String(version).replace(/^v/, '')) {
+          sendError(res, 409, 'target-changed', { message: '目标版本已变为 v' + target.latest + '，请刷新列表后再操作。' })
+          return
+        }
+        const identity = packageIdentityOf(target)
+        if (identity === null) {
+          sendError(res, 400, 'invalid-spec', { message: '无法确认该插件的来源身份，不能写入暂缓规则。' })
+          return
+        }
+        const out = action === 'restore'
+          ? await snoozeStore.update({ remove: [identity + '@' + String(version).replace(/^v/, '').toLowerCase()] })
+          : await snoozeStore.update({ add: [{ packageIdentity: identity, targetVersion: String(version) }] })
+        if (out.ok !== true) {
+          sendError(res, out.code === 'limit-exceeded' ? 409 : 400, out.code === 'limit-exceeded' ? 'limit-exceeded' : 'bad-request', { message: out.message })
+          return
+        }
+        sendJson(res, 200, { ok: true, updateSnooze: out.value })
+        return
+      }
+      sendJson(res, 200, { ok: true, updateSnooze: snoozeStore !== null ? await snoozeStore.read() : { schemaVersion: 1, items: [] }, warning: snoozeStore?.warning() ?? (snoozeStore === null ? 'no-profile-dir' : undefined) })
+    },
+
+    /** MARKET-HEALTH-01：只读体检入口（GET）。整合宿主 /installed 同源信息、目录缓存、待重启与近期结构化摘要。 */
+    async health(req, res) {
+      const manager = managerOf(ctx)
+      const managerAvailable = manager !== null && hasMethod(manager, 'listBundles')
+      let rawBundles = []
+      let rawPlugins = []
+      let bundlesError = false
+      if (managerAvailable) {
+        try {
+          const r = await manager.listBundles()
+          rawBundles = Array.isArray(r) ? r : []
+        } catch (error) {
+          bundlesError = true
+          console.warn(`[${PLUGIN_NAME}] 体检读取 bundles 失败：${describe(error)}`)
+        }
+        if (hasMethod(manager, 'listPlugins')) {
+          try {
+            const p = await manager.listPlugins()
+            rawPlugins = Array.isArray(p) ? p : []
+          } catch { bundlesError = true }
+        }
+      }
+      const loaded = await catalog.ensure().catch(() => ({ ok: false }))
+      const items = loaded.ok ? loaded.cache.plugins : []
+      const projectedBundles = rawBundles.map((raw) => ({
+        ...projectBundle(raw, manager),
+        manifestWarnings: bundleManifestWarnings(optionalText(raw?.name) ?? '')
+      }))
+      const joined = joinBundles(projectedBundles, items)
+      const hi = hostInfo(ctx)
+      const recentOps = opSummaryStore !== null ? (await opSummaryStore.read()).items : []
+      const report = evaluateHealth({
+        managerAvailable,
+        bundlesError,
+        bundles: joined,
+        plugins: rawPlugins.map((p) => ({ entryId: optionalText(p?.entryId), fiberPhase: optionalText(p?.fiberPhase) })),
+        catalog: { available: loaded.ok === true, stale: loaded.ok ? loaded.cache.stale === true : false },
+        pendingRestart: restartPending.names,
+        recentOps,
+        profile: hi.profile,
+        hostVersion: hi.dsh,
+        checkedAt: new Date().toISOString()
+      })
+      // manifestWarnings 只把明确的声明错误归入 warning 级事实提示（非阻断故障）
+      for (const b of joined) {
+        if (Array.isArray(b.manifestWarnings) && b.manifestWarnings.length > 0 && b.enabled === true && b.error) {
+          report.findings.push({ code: 'manifest-warning', severity: 'warn', package: b.name, evidence: String(b.manifestWarnings[0]).slice(0, 160), suggestion: '在官方插件详情查看该包 manifest 警告。', fixableHere: false })
+        }
+      }
+      sendJson(res, 200, {
+        ok: true,
+        health: report,
+        recentOps: recentOps.slice(0, 20).map((op) => ({ ...op })),
+        summaryWarning: opSummaryStore !== null ? opSummaryStore.warning() : null
+      })
+    },
+
+    /**
+     * MARKET-EXPORT-01：导出当前第三方插件清单（只读，不联网、不导出配置/凭据/路径）。
+     */
+    async exportManifest(req, res) {
+      const manager = managerOf(ctx)
+      if (!hasMethod(manager, 'listBundles')) {
+        sendError(res, 502, 'manager-unavailable', { message: '宿主 pluginManager 不可用，无法导出清单。' })
+        return
+      }
+      try {
+        const raw = await manager.listBundles()
+        const projected = (Array.isArray(raw) ? raw : []).map((b) => projectBundle(b, manager))
+        const manifest = buildManifest(projected, hostInfo(ctx).dsh)
+        sendJson(res, 200, { ok: true, manifest })
+      } catch (error) {
+        sendError(res, 500, 'internal', { message: '读取已安装列表失败：' + redact(describe(error), { maxChars: 200 }) })
+      }
+    },
+
+    /** MARKET-EXPORT-01：导入清单只读比对（不安装、不降级、不卸载、不改宿主配置、不 fetch 清单里的任何 URL）。 */
+    async compareManifest(req, res) {
+      if (!requireSameOrigin(req, res)) return
+      const manager = managerOf(ctx)
+      if (!hasMethod(manager, 'listBundles')) {
+        sendError(res, 502, 'manager-unavailable')
+        return
+      }
+      const body = await readJsonObject(req, res)
+      if (body.ok !== true) return
+      const parsed = parseManifestInput(body.value.manifest !== undefined ? body.value.manifest : body.value)
+      if (parsed.ok !== true) {
+        sendError(res, parsed.code === 'too-large' ? 413 : 400, parsed.code, { message: parsed.message })
+        return
+      }
+      let rawBundles = []
+      try {
+        const r = await manager.listBundles()
+        rawBundles = (Array.isArray(r) ? r : []).map((b) => projectBundle(b, manager))
+      } catch (error) {
+        sendError(res, 500, 'internal', { message: '读取当前已安装列表失败：' + redact(describe(error), { maxChars: 200 }) })
+        return
+      }
+      const loaded = await catalog.ensure()
+      const catOk = loaded.ok === true
+      const joined = joinBundles(rawBundles, catOk ? loaded.cache.plugins : [])
+      const comparison = compareManifest(parsed.manifest, joined, catOk ? loaded.cache.plugins : [], catOk)
+      sendJson(res, 200, {
+        ok: true,
+        duplicatesIgnored: parsed.duplicates,
+        catalogAvailable: catOk,
+        comparison
+      })
+    },
+
     /** 入口偏好：GET 读、POST 写（含最后一扇门保护）。 */
     async marketPrefs(req, res) {
       if (String(req.method ?? 'GET').toUpperCase() === 'POST') {
@@ -1411,11 +1764,26 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
 
       const loaded = await catalog.ensure()
       const catalogItems = loaded.ok === true ? loaded.cache.plugins : []
-      const bundles = joinBundles(rawBundles.map((raw) => {
+      const rawJoined = joinBundles(rawBundles.map((raw) => {
         const projected = projectBundle(raw, manager)
         return { ...projected, manifestWarnings: bundleManifestWarnings(projected.name) }
       }), catalogItems)
+      const snoozeDoc = snoozeStore !== null ? await snoozeStore.read() : { schemaVersion: 1, items: [] }
       const snapshot = loaded.ok ? loaded.cache : null
+      // 目录未收录的 registry 插件：不能只凭目录 join 的 latest=null 就报「无法确认版本」，
+      // 用宿主 listVersions 查 registry（有界缓存、并发上限 2、短超时）核实最新版本。
+      const probeMap = await resolveUnlistedRegistryVersions(manager, rawJoined, snapshot !== null)
+      const bundles = rawJoined.map((b) => {
+        const extra = probeMap.get(b.name)
+        const merged = extra
+          ? { ...b, latest: extra, updateAvailable: false, latestSource: 'registry' }
+          : b
+        return {
+          ...merged,
+          packageIdentity: packageIdentityOf(merged),
+          updateSnoozed: isSnoozed(snoozeDoc, merged, merged.latest)
+        }
+      })
       sendJson(res, 200, {
         ok: true,
         catalog: {
@@ -1423,9 +1791,11 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
           stale: snapshot?.stale === true || loaded.revalidating === true,
           fetchedAt: snapshot?.fetchedAt ?? null,
           error: loaded.ok ? snapshot.error ?? null : loaded.code,
-          unknown: bundles.filter((bundle) => bundle.update && compareVersions(bundle.version, bundle.latest) === null).length
+          // 只在目录可用时统计「确实查不到版本」的包；目录整体不可用已由 available:false 表达。
+          unknown: snapshot === null ? 0 : bundles.filter((bundle) => bundle.update && bundle.latestSource !== 'registry' && compareVersions(bundle.version, bundle.latest) === null).length
         },
         installedCount: bundles.filter(isProfilePackage).length,
+        actionableUpdateCount: bundles.filter((b) => b.updateAvailable === true && b.updateSnoozed !== true).length,
         bundles,
         plugins: rawPlugins.map((plugin) => projectPlugin(plugin, rawBundles))
       })
@@ -1446,22 +1816,88 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
      * 带 `async:true` 才是「立刻回 jobId」。默认不开异步，是因为这是**接口形状的变化**，
      * 不该让不知道它的调用方突然收到 202。
      */
-    async install(req, res) {
+    /** 契约 §2.12（MARKET-TRUST-01）—— **点击时的安装/更新预览**（POST /plugin-manager-inspect 式 */
+    async targetPreview(req, res) {
       if (!requireSameOrigin(req, res)) return
-      const manager = managerOf(ctx)
-      if (!hasMethod(manager, 'installBundle')) {
-        sendError(res, 502, 'manager-unavailable')
-        return
-      }
       const body = await readJsonObject(req, res)
       if (body.ok !== true) return
       const payload = body.value
+      const manager = managerOf(ctx)
+      const cache = await requireCatalog(res)
+      if (cache === null) return
+      const resolved = resolveCatalogTarget(cache.plugins, {
+        id: optionalText(payload.id),
+        name: optionalText(payload.name),
+        spec: optionalText(payload.spec)
+      })
+      if (resolved.ok !== true) {
+        sendError(res, resolved.code === 'ambiguous' ? 409 : 400, resolved.code === 'ambiguous' ? 'ambiguous' : 'not-in-catalog', {
+          message: resolved.message
+        })
+        return
+      }
+      const item = resolved.item
+      const target = resolved.target
+      const fingerprintValue = targetFingerprint(item)
+      const kind = payload.kind === 'update' ? 'update' : 'install'
+      const risk = riskStatusOf(item)
+      const canInspect = hasMethod(manager, 'inspect')
+      let inspectResult = { state: canInspect ? 'skipped' : 'unsupported' }
+      if (canInspect && target.spec !== null) {
+        // 只用目录条目的 spec 去问宿主；不把客户端给的任何 URL/registry 透传进去。
+        const probeSpec = target.npm !== null && target.npmVersion !== null ? target.npm + '@' + target.npmVersion : target.spec
+        try {
+          const raw = await manager.inspect(probeSpec)
+          inspectResult = projectInspect(raw, target)
+        } catch (error) {
+          inspectResult = { state: 'failed', reason: redact(describe(error), { maxChars: 300 }) }
+        }
+      }
+      sendJson(res, 200, {
+        ok: true,
+        preview: {
+          kind,
+          id: item.id,
+          name: item.name,
+          owner: item.owner,
+          version: target.version,
+          installedVersion: optionalText(payload.installedVersion) ?? null,
+          sourceKind: target.kind,
+          source: publicSourceOf(target),
+          npm: target.npm,
+          npmVersion: target.npmVersion,
+          repo: target.repo === null ? null : target.repo.repoKey,
+          path: target.repo?.path ?? null,
+          commit: target.commit,
+          risk,
+          inspect: inspectResult,
+          fingerprint: fingerprintValue,
+          via: resolved.via
+        }
+      })
+    },
+
+    async install(req, res) {
+      if (!requireSameOrigin(req, res)) return
+      const manager = managerOf(ctx)
+      const body = await readJsonObject(req, res)
+      if (body.ok !== true) return
+      const payload = body.value
+      // install 需要 installBundle；update 优先走官方 updateBundle（无 updateBundle 时 runInstallJob 会拒绝降级）。
+      const hasCapability = payload.kind === 'update'
+        ? (hasMethod(manager, 'updateBundle') || hasMethod(manager, 'installBundle'))
+        : hasMethod(manager, 'installBundle')
+      if (!hasCapability) {
+        sendError(res, 502, 'manager-unavailable')
+        return
+      }
       const requestedName = optionalText(payload.name)
       const requestedSpec = optionalText(payload.spec)
-      if (requestedName === null && requestedSpec === null) {
+      const requestedId = optionalText(payload.id)
+      if (requestedName === null && requestedSpec === null && requestedId === null) {
         sendError(res, 400, 'bad-request', {
-          message: '缺少 name 或 spec。',
-          hint: '至少给出目录 id，或直接给出安装 spec。'
+          message: '缺少 id、name 或 spec。',
+          hint: '至少给出目录 id，或直接给出目录里的 name/spec。'
         })
         return
       }
@@ -1470,45 +1906,60 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
       if (cache === null) return
       const items = cache.plugins
 
-      let spec = requestedSpec
-      let hit
-      if (spec !== null) {
-        // 安全约束：显式 spec 也必须落在目录里，不能变成任意包安装器。
-        hit = items.find(
-          (item) => sameKey(item.spec, spec) || sameKey(item.npm, spec) || sameKey(item.url, spec)
-        )
-        if (hit === undefined) {
-          sendError(res, 400, 'not-in-catalog')
-          return
-        }
-        spec = hit.spec ?? spec
-      } else {
-        const found = findCatalogItem(items, requestedName)
-        if (found.ambiguous) {
-          // 重名：绝不在多个包里随便挑一个装。让调用方给出 id 或 spec（目录页给出）。
+      // 与其他入口共用同一个纯函数：目录 ID / 规范化 npm 名 / Git 仓库身份（含子目录与完整 commit）/ 目录 spec。
+      const resolved = resolveCatalogTarget(items, { id: requestedId, name: requestedName, spec: requestedSpec })
+      if (resolved.ok !== true) {
+        if (resolved.code === 'ambiguous') {
           sendError(res, 400, 'bad-request', {
-            message: `目录里有多个插件叫「${requestedName}」，无法确定要装哪一个。`,
+            message: `目录里有多个插件匹配这个请求，无法确定要安装哪一个。`,
             hint: '用目录里的 id（owner/name）或 spec 重试；市场不猜。'
           })
           return
         }
-        hit = found.item
-        if (hit === null) {
-          sendError(res, 400, 'not-in-catalog', {
-            message: '目录里没有这个插件，已拒绝安装。',
-            hint: '先点「刷新目录」；市场只安装目录里列出的插件。'
-          })
-          return
-        }
-        if (hit.spec === null) {
-          sendError(res, 400, 'not-in-catalog', {
-            message: '这个条目没有可安装的 npm 包或仓库地址。',
-            hint: '打开它的目录页，按作者给出的方式安装。'
-          })
-          return
-        }
-        spec = hit.spec
+        sendError(res, 400, resolved.code === 'not-in-catalog' ? 'not-in-catalog' : 'bad-request', {
+          message: resolved.message
+        })
+        return
       }
+      const hit = resolved.item
+      if (hit.spec === null) {
+        sendError(res, 400, 'not-in-catalog', {
+          message: '这个条目没有可安装的 npm 包或仓库地址。',
+          hint: '打开它的目录页，按作者给出的方式安装。'
+        })
+        return
+      }
+      const target = resolved.target
+      // 确认快照校验：客户端在预览后提交时带回指纹；目录在两步之间变了（版本/来源/扫描记录）→ 409，必须重新确认。
+      const confirm = payload.confirmTarget
+      if (confirm !== null && typeof confirm === 'object') {
+        const current = targetFingerprint(hit)
+        if (JSON.stringify(current) !== JSON.stringify(confirm)) {
+          sendError(res, 409, 'target-changed', {
+            message: '确认之后目录里这条插件的信息变了，已拒绝按旧确认安装。',
+            hint: '重新点一次安装/更新，核对新的来源与版本后再确认。'
+          })
+          return
+        }
+      }
+      // MARKET-INDEX-01（预构建包安全边界）：目录 tarball 预构建包目前仅有 HTTPS+后缀检查（safeTarball），
+      if (target.kind === 'tarball') {
+        sendError(res, 400, 'not-in-catalog', {
+          message: '预构建压缩包（tarball）来源未经完整性核验，市场不直接安装。',
+          hint: '请打开该项目发布页核对来源与校验和，或使用宿主官方插件管理器安装。'
+        })
+        return
+      }
+      // 可信目标必须带一个目录侧确定的身份；未知形态不自动安装。
+      if (target.kind === 'unknown') {
+        sendError(res, 400, 'not-in-catalog', {
+          message: '无法确认这条目录项的可信安装来源，已拒绝安装。',
+          hint: '打开它的目录页，按作者给出的方式安装。'
+        })
+        return
+      }
+      // 显式 spec 只是查询键：安装 spec 一律取目录条目自己的（hit.spec），不用客户端传来的字符串。
+      let spec = hit.spec
       spec = pinnedNpmSpec(hit, spec)
       // 更新由 runInstallJob 优先交给官方 pluginManager.updateBundle（server 0.2.2+）；
       // 旧宿主没有 updateBundle 时才退回 installBundle。spec 不再被改写成 tarball URL——
@@ -1526,36 +1977,34 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
 
       const jobInput = {
         key: jobKey,
+        catalogId: optionalText(hit?.id) ?? undefined,
+        expectedInstalledVersion: optionalText(payload.previousVersion) ?? optionalText(payload.expectedInstalledVersion) ?? undefined,
+        skipIfChanged: payload.skipIfChanged === true,
         name: requestedName ?? jobKey,
-        bundleName: requestedName ?? undefined,
+        bundleName: hit?.npm ?? requestedName ?? undefined,
         label: hit?.name ?? requestedName ?? jobKey,
         // npm 名与目录版本要随作业带上：verifyActivation 的候选身份与版本回读期望
         // 都取自**目录**（用户点的就是目录那条），而作业在后台跑时已经没有那个请求了。
         npm: optionalText(hit?.npm) ?? undefined,
         expectedVersion: optionalText(hit?.version) ?? undefined,
+        // MARKET-TRUST-01：已确认的 npm 身份与精确版本，宿主支持时传给 installBundle 做加载前拒绝。
+        expectedNpm: target.kind === 'npm' ? target.npm : null,
+        expectedNpmVersion: target.kind === 'npm' ? target.npmVersion : null,
+        repoIdentity: target.kind === 'git' ? target.repo : null,
         spec,
         kind,
         requestId: optionalText(payload.requestId) ?? undefined,
         approvedBuilds
       }
 
-      // N6：git 来源更新（bundle.update === 'git'）走官方 updateBundle(name, version, { spec })。
-      // 官方要求 spec 钉到**同一仓库目录**的完整 40 位 commit，且 version 是比已装版本新的 semver。
-      // 前端传 gitSpec 时这里做两道闸：同源校验 + 版本格式校验，防它变成任意仓库安装器。
+      // N6：git 来源更新（bundle.update === 'git'）走官方 updateBundle(name, version, { spec }
       if (kind === 'update') {
         const requestedGitSpec = optionalText(payload.gitSpec)
         if (requestedGitSpec !== null) {
-          const originOf = (value) => {
-            const str = String(value)
-            const base = str.split('#')[0]
-              .replace(/^(github|gitlab|bitbucket|gist):/i, (m) => ({ github: 'https://github.com', gitlab: 'https://gitlab.com', bitbucket: 'https://bitbucket.org', gist: 'https://gist.github.com' }[m.slice(0, -1).toLowerCase()] + '/'))
-              .replace(/^git\+https:\/\//i, 'https://')
-              .replace(/\.git$/i, '')
-            return base
-          }
-          const expectedOrigin = originOf(hit.url ?? '')
-          const targetOrigin = originOf(requestedGitSpec)
-          if (!expectedOrigin || !pinnedGitSpec(requestedGitSpec) || targetOrigin !== expectedOrigin) {
+          const pinned = pinnedGitSpec(requestedGitSpec)
+          const wantedRepo = target.kind === 'git' ? target.repo : parseRepoIdentity(hit.url ?? '')
+          const askedRepo = parseRepoIdentity(requestedGitSpec)
+          if (pinned === null || wantedRepo === null || askedRepo === null || !sameRepoIdentity(wantedRepo, askedRepo) || askedRepo.commit === null) {
             sendError(res, 400, 'invalid-spec', {
               message: 'Git 更新需要目录中同一仓库的完整提交地址。',
               hint: '请使用目录里同一个仓库下的 commit 地址。'
@@ -1994,9 +2443,14 @@ function buildRoutes(ctx, catalog, selfUpdate, config) {
   const routes = createRouteTable()
     .on(`${ROUTE_PREFIX}/status`, ['GET'], handlers.status)
     .on(`${ROUTE_PREFIX}/market-prefs`, ['GET', 'POST'], handlers.marketPrefs)
+    .on(`${ROUTE_PREFIX}/update-snooze`, ['GET', 'POST'], handlers.updateSnooze)
+    .on(`${ROUTE_PREFIX}/health`, ['GET'], handlers.health)
+    .on(`${ROUTE_PREFIX}/export-manifest`, ['GET'], handlers.exportManifest)
+    .on(`${ROUTE_PREFIX}/compare-manifest`, ['POST'], handlers.compareManifest)
     .on(`${ROUTE_PREFIX}/catalog`, ['GET'], handlers.catalog)
     .on(`${ROUTE_PREFIX}/installed`, ['GET'], handlers.installed)
     .on(`${ROUTE_PREFIX}/install`, ['POST'], handlers.install)
+    .on(`${ROUTE_PREFIX}/install-preview`, ['POST'], handlers.targetPreview)
     .on(`${ROUTE_PREFIX}/install-jobs`, ['GET'], handlers.installJobs)
     .on(`${ROUTE_PREFIX}/install-jobs/cancel`, ['POST'], handlers.cancelInstallJob)
     .on(`${ROUTE_PREFIX}/install-jobs/diagnostics`, ['GET'], handlers.installJobDiagnostics)

@@ -104,18 +104,20 @@ await check('首次安装（kind=install）仍然调用 installBundle，不调�
   } finally { s.close() }
 })
 
-console.log('\n[2] 旧宿主：没有 updateBundle 时降级到 installBundle')
-await check('manager 无 updateBundle 时仍能更新（降级不报错）', async () => {
-  const calls = { install: [] }
+console.log('\n[2] 旧宿主：没有 updateBundle 时拒绝更新，不降级 installBundle / 不卸载重装绕过（MARKET-UPDATE-01）')
+await check('manager 无 updateBundle 时更新被拒绝且不调用 installBundle', async () => {
+  const calls = { install: [], remove: [] }
   const manager = {
     async listBundles() { return [BUNDLE] },
-    async installBundle(spec, options) { calls.install.push({ spec, options }); return { application: 'applied', changed: true } }
+    async installBundle(spec, options) { calls.install.push({ spec, options }); return { application: 'applied', changed: true } },
+    async removeBundle(name) { calls.remove.push(name); return { application: 'applied' } }
   }
   const s = await serve(manager)
   try {
     const answer = await postInstall(s.port, { name: 'demo-plugin', spec: 'demo-plugin', kind: 'update' })
-    assert.equal(calls.install.length, 1, '旧宿主走 installBundle')
-    assert.equal(answer.json.application, 'applied')
+    assert.equal(calls.install.length, 0, '不得降级 installBundle 绕过预检')
+    assert.equal(calls.remove.length, 0, '不得卸载再安装')
+    assert.equal(answer.json.application, 'failed')
   } finally { s.close() }
 })
 

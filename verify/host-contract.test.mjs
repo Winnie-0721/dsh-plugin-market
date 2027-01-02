@@ -231,7 +231,7 @@ check('找不到 / null 输入都如实返回「没有」而不是猜一个', ()
   assert.deepEqual(findCatalogItem(items, null), { item: null, ambiguous: false })
 })
 check('install 路由遇到歧义回 400 bad-request，而不是随便装一个', () => {
-  assert.match(indexSource, /found\.ambiguous/, 'install 路由必须检查歧义')
+  assert.match(indexSource, /resolved\.code === 'ambiguous'/, 'install 路由必须检查歧义（由纯函数 resolveCatalogTarget 报 ambiguous）')
   assert.match(indexSource, /市场不猜/, '要给用户一句可照做的说明')
 })
 

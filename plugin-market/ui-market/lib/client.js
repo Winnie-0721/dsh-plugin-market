@@ -40,7 +40,6 @@ var STYLES = `
 }
 .dshpm-panelBadge[data-compact="true"] { position:absolute; top:5px; right:5px; min-width:14px; height:14px; padding:0 3px; font-size:9px; }
 
-
 .dshpm-root { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:16px clamp(16px,3vw,32px) 32px; color:var(--dsw-alias-label-primary,#0f1115); background:var(--dsw-alias-bg-base,#fff); }
 /* 面板根是「定高 + 可滚动」的 flex 列，直接子项默认 flex-shrink:1；而 flex 项一旦带非 visible 的
    overflow，它的**自动最小尺寸就变成 0**——于是全部溢出量都压到它身上，文字被裁成一条。真实截图
@@ -49,10 +48,6 @@ var STYLES = `
    （通知条已改成 position:fixed 的悬浮气泡，不再参与文档流，也就压不到它了；这条规则仍然管着
    横幅、页签、网格这些可能带 overflow 的区块。） */
 .dshpm-root > * { flex:0 0 auto; }
-
-
-
-
 
 /* 页签栏高度是**固定**的：按钮统一 min-height/行高与内边距，带角标（可更新页）和不带角标的
    页签一样高——后续新增页面加角标、加图标都不会把这一行撑高，三个页面永远从同一处开始。 */
@@ -194,8 +189,6 @@ var STYLES = `
 .dshpm-btn--quiet { border-color:transparent; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); }
 .dshpm-badge { border-radius:999px; padding:1px 7px; font-size:.71em; border:1px solid var(--dsw-alias-border-l1,#0000000a); color:var(--dsw-alias-label-secondary,#61666b); }
 
-
-
 /* ── 回执气泡（Android toast 那种）：position:fixed 悬在视口**底部居中**，不占文档流——
    出现或消失都不推动布局，也不用滚动才看得见。旧版是页内提示条：挤在头部下面一格，
    还得靠根节点滚到那一页才看得见。kind 仍用 data-kind 表达，图标配色不变。 */
@@ -271,21 +264,12 @@ var STYLES = `
    内容长时按内容高度、由面板根自己滚动。收缩权仍是 0，所以任何区块都不会被压扁（§12.12）。 */
 .dshpm-root > .dshpm-page { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; flex:1 0 auto; width:100%; }
 
-
-
-
-
 .dshpm-rowMeta { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
-
-
 
 .dshpm-sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
 /* ── 头部两个按钮：更新插件（带计数角标）与市场自更新 ── */
 
-
 .dshpm-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:2px; padding:0 4px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
-
-
 
 /* ── 可更新插件面板：就地展开，不遮挡列表、不制造第二个滚动容器 ── */
 /* 可更新页是**整页页签**，不再是会折叠的抽屉：所以这里不写 max-height / overflow:hidden——
@@ -327,17 +311,12 @@ var STYLES = `
 .dshpm-updateRow[data-done="true"] { border-color:var(--dsw-alias-state-success-primary,#22c55e); }
 .dshpm-updateRow--ghost { height:62px; border-style:dashed; background:var(--dsw-alias-bg-skeleton,#0000000a); }
 
-
-
 /* ───────────────────────────── 动效 ─────────────────────────────
    三条原则，改这里之前先读：
    1. 基础样式里绝不写 opacity:0——动画被关掉（prefers-reduced-motion）时元素必须直接可见；
    2. 只动 transform / opacity / max-height，不动宽高与位置，避免列表重排抖动；
    3. 升入类动画一律用 backwards 填充：用 forwards/both 会把 transform 钉在末帧，
       卡片 hover 的 translateY 与按钮 active 的缩放就再也生效不了。 */
-
-
-
 
 .dshpm-btn { transition:background-color .16s ease, border-color .16s ease, color .16s ease, transform .12s ease; }
 .dshpm-btn:hover:not(:disabled) { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); }
@@ -421,9 +400,6 @@ var STYLES = `
 .dshpm-topBtn:active { transform:scale(.95); }
 .dshpm-topBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
 
-
-
-
 /* ── 崩溃恢复卡 ──────────────────────────────────────────────────────────
    宿主自己的崩溃面（div[data-slot-error]）无文案无样式；这是我们的替代品，
    必须自己带样式，且要在侧栏窄条（--compact）和主面板两种宽度下都能用。
@@ -450,8 +426,6 @@ var STYLES = `
 .dshpm-root--embedded { height:auto; min-height:0; overflow:visible; padding:0; background:transparent; }
 
 .dshpm-embeddedMeta { font-size:.86em; color:var(--dsw-alias-label-tertiary); }
-
-
 
 .dshpm-addMenuItem { display:flex; flex-direction:column; gap:2px; width:100%; padding:10px 14px; text-align:left; border:none; background:transparent; color:var(--dsw-alias-label-primary); cursor:pointer; font:inherit; }
 .dshpm-addMenuItem:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
@@ -484,7 +458,6 @@ window.__ModuleLoader__.load({
     var MODULE_ID = "dsh-market-ui";
     var PANEL_KEY = "plugin-market";
     var API_PREFIX = "/plugin-market";
-    var SELF_NAME = "deepseek-harness-market";
     var PREFS_EVENT = "deepseek-harness-market:prefs-changed";
     var STYLE_ID = "deepseek-harness-market-style";
     var SEARCH_DEBOUNCE_MS = 300;
@@ -570,6 +543,78 @@ window.__ModuleLoader__.load({
         "pending.body": "安装 {name} 前，包管理器要执行这些构建脚本：{builds}。它们会在你的机器上运行。确认后市场会带着你的批准重新提交安装。",
         "pending.approve": "允许并安装",
         "pending.cancel": "取消安装",
+    "trust.titleInstall": "确认安装 {name}",
+    "trust.titleUpdate": "确认更新 {name}",
+    "trust.loading": "正在读取来源与预检信息…",
+    "trust.source": "来源：",
+    "trust.version": "版本：",
+    "trust.dsh": "当前 DSH：",
+    "trust.scanUnscanned": "未扫描（不代表安全）",
+    "trust.scanNone": "已扫描，未发现风险模式",
+    "trust.scanFound": "已扫描，发现以下风险模式",
+    "trust.scanDate": "扫描日期：{date}",
+    "trust.inspectUnavailable": "宿主不支持安装前预检（inspect），将沿用宿主既有安全检查。",
+    "trust.inspectRegistryOk": "已核对来源包名与版本",
+    "trust.inspectMismatch": "预检包名/版本与目录不一致，请谨慎！",
+    "trust.inspectRefused": "宿主预检未通过：{problem}",
+    "trust.inspectFormOnly": "仅确认来源形式与主机（{host}）；未经兼容或源码审核。",
+    "trust.inspectFailed": "安装前预检暂未完成（{reason}），不会标记为已审核。",
+    "trust.gitWarning": "Git / 压缩包来源只核验来源形式，不等于已通过兼容或源码审核。",
+    "trust.confirm": "确认安装",
+    "trust.confirmUpdate": "确认更新",
+    "trust.confirmBatch": "确认更新所选（{count}）",
+    "trust.batchTitle": "确认更新所选插件（共 {count} 项）",
+    "trust.batchHint": "仅更新你在列表中确认的项目；目标版本或来源若在执行前变化，该项会跳过。",
+    "trust.previewFailed": "暂时无法获取安装预检（{reason}）。为保护你的环境，本次不直接安装；请稍后重试或在详情页查看作者来源。",
+    "updates.targetChanged": "{name}：目录版本或来源已变化，本次跳过，请刷新列表后重新确认。",
+    "updates.selectRow": "选择此项",
+    "updates.selectAll": "全选可更新项",
+    "updates.selectedCount": "已选 {count} 项",
+    "action.updateSelected": "更新所选（{count}）",
+    "updates.retryFailed": "选择失败项（{count}）",
+    "updates.viewProject": "查看项目",
+    "updates.changesTitle": "打开项目发布页（不保证对应精确 tag）",
+    "updates.moreVersions": "更多版本…",
+    "updates.riskFound": "已发现风险模式",
+    "updates.riskNone": "未发现风险模式",
+    "updates.sourceLabel": "来源：",
+    "updates.pendingRestartNote": "有改动待重启后生效",
+    "snooze.action": "暂缓此版本",
+    "snooze.hint": "仅跳过当前这个版本，下个新版本仍会提醒（不影响官方管理器）",
+    "snooze.groupTitle": "已暂缓（{count}）",
+    "snooze.groupHint": "已暂缓的版本不计入角标与批量更新；出更新的版本号时会重新提醒。",
+    "snooze.snoozedVersion": "已暂缓 v{version}",
+    "snooze.restore": "恢复提醒",
+    "snooze.manualUpdate": "仍要更新到此版本",
+    "snooze.done": "已暂缓 {name} 的 v{version}；下个新版本仍会提醒。",
+    "snooze.restored": "已恢复 {name} 的版本提醒。",
+    "snooze.confirmPrune": "确认删除这 {count} 条失效规则",
+    "snooze.noStale": "当前没有失效的暂缓规则。",
+    "snooze.pruned": "已删除 {count} 条失效暂缓规则（其他设置保持不变）。",
+    "snooze.checkPrune": "检查失效规则",
+    "health.title": "插件体检（只读，不自动修复）",
+    "health.run": "运行体检",
+    "health.checking": "正在检查…",
+    "health.ok": "未发现异常项（基于上述事实来源；不代表源码已审核）。",
+    "health.meta": "profile {profile} · DSH {host} · 检查于 {time}",
+    "health.sources": "事实来源：{list}",
+    "health.suggestion": "建议：{text}",
+    "export.title": "插件清单迁移（导出 / 只读导入比对）",
+    "export.desc": "导出第三方插件清单（不含配置、密钥或本机路径）。导入只比对差异，不自动安装或改动配置。",
+    "export.downloadBtn": "导出清单 JSON",
+    "export.compareBtn": "导入比对",
+    "export.placeholder": "粘贴清单 JSON，或点击下方「选择文件」",
+    "export.runCompare": "开始只读比对",
+    "export.pickFile": "选择文件",
+    "export.readOnlyNote": "以下为只读比对结果，未执行任何安装或配置修改。",
+    "export.cAlready": "已安装且版本一致（{count}）",
+    "export.cVerDiff": "版本不同（{count}）",
+    "export.cMatched": "未安装（已匹配可信目录）（{count}）",
+    "export.cUnknown": "未安装且无法识别来源（{count}）",
+    "export.cConflict": "来源冲突（{count}）",
+    "export.cUnportable": "不可移植项（{count}）",
+    "export.exported": "已导出 {count} 个插件的清单 JSON。",
+    "export.tooLargeHint": "清单文本过大（超过 60 KB），请使用小一点的文件。",
         "notice.installApplied": "已安装 {name}",
         "notice.updateRestored": "{name} 更新未生效，已自动回装旧版本。",
         "notice.updateRestoreFailed": "{name} 更新未生效，且旧版本自动恢复失败；请在终端执行 dsh plugin add <name>@<旧版本>。",
@@ -791,7 +836,8 @@ window.__ModuleLoader__.load({
         "action.updateAllCount": "一键更新（{count}）",
         "updates.checking": "正在检查更新…",
         "updates.cached": "当前显示缓存结果，请刷新目录确认最新版本。",
-        "updates.unknown": "有 {count} 个插件暂时无法确认版本。",
+        "updates.unknown": "有 {count} 个插件暂时无法确认版本：{names}（未收录进社区目录或源暂不可达，可在官方插件页检查更新）。",
+    "updates.unknownNoName": "其他插件",
         "updates.blocked": "有 {count} 个插件需要手动更新。",
         "updates.gitBlocked": "Git 更新需要同一仓库的完整提交地址。",
         "notice.batchOther": "取消 {cancelled}、跳过 {skipped}、待核实 {unknown}。",
@@ -931,6 +977,78 @@ window.__ModuleLoader__.load({
         "pending.body": "Before installing {name}, the package manager wants to run these install scripts: {builds}. They run on your machine. Approve to resubmit the install with your approval.",
         "pending.approve": "Allow and install",
         "pending.cancel": "Cancel install",
+    "trust.titleInstall": "Confirm install of {name}",
+    "trust.titleUpdate": "Confirm update of {name}",
+    "trust.loading": "Reading source and preflight info…",
+    "trust.source": "Source: ",
+    "trust.version": "Version: ",
+    "trust.dsh": "Current DSH: ",
+    "trust.scanUnscanned": "Not scanned (does not mean safe)",
+    "trust.scanNone": "Scanned — no risk patterns found",
+    "trust.scanFound": "Scanned — risk patterns found:",
+    "trust.scanDate": "Scanned on {date}",
+    "trust.inspectUnavailable": "This host does not support pre-install inspection (inspect). Existing host checks still apply.",
+    "trust.inspectRegistryOk": "Registry name and version verified",
+    "trust.inspectMismatch": "Inspected package name/version differs from catalog — review carefully!",
+    "trust.inspectRefused": "Host preflight refused: {problem}",
+    "trust.inspectFormOnly": "Only source form and host confirmed ({host}); not compatibility- or source-audited.",
+    "trust.inspectFailed": "Preflight could not complete ({reason}); not marked as reviewed.",
+    "trust.gitWarning": "Git / tarball sources only confirm source form, not compatibility or source review.",
+    "trust.confirm": "Install",
+    "trust.confirmUpdate": "Update",
+    "trust.confirmBatch": "Update selected ({count})",
+    "trust.batchTitle": "Confirm selected updates ({count})",
+    "trust.batchHint": "Only the items you confirm are updated. An item is skipped if its version or source changes before it runs.",
+    "trust.previewFailed": "Could not load install preflight ({reason}). Install is not started automatically; retry or review the author's page first.",
+    "updates.targetChanged": "{name}: catalog version or source changed; skipped. Reload and confirm again.",
+    "updates.selectRow": "Select item",
+    "updates.selectAll": "Select all updates",
+    "updates.selectedCount": "{count} selected",
+    "action.updateSelected": "Update selected ({count})",
+    "updates.retryFailed": "Select failed ({count})",
+    "updates.viewProject": "View project",
+    "updates.changesTitle": "Open project release page (exact tag not guaranteed)",
+    "updates.moreVersions": "More versions…",
+    "updates.riskFound": "Risk patterns found",
+    "updates.riskNone": "No risk patterns found",
+    "updates.sourceLabel": "Source:",
+    "updates.pendingRestartNote": "Changes pending restart",
+    "snooze.action": "Skip this version",
+    "snooze.hint": "Only skips this exact version; newer versions still notify (official manager unaffected)",
+    "snooze.groupTitle": "Snoozed versions ({count})",
+    "snooze.groupHint": "Snoozed versions are excluded from the badge and bulk updates; newer versions still notify.",
+    "snooze.snoozedVersion": "Snoozed v{version}",
+    "snooze.restore": "Restore reminder",
+    "snooze.manualUpdate": "Update anyway",
+    "snooze.done": "Snoozed v{version} of {name}; newer versions will still notify.",
+    "snooze.restored": "Reminder restored for {name}.",
+    "snooze.confirmPrune": "Confirm delete of {count} stale rules",
+    "snooze.noStale": "No stale snooze rules found.",
+    "snooze.pruned": "Removed {count} stale snooze rules (other settings kept).",
+    "snooze.checkPrune": "Check stale rules",
+    "health.title": "Plugin health check (read-only, no auto-fix)",
+    "health.run": "Run check",
+    "health.checking": "Checking…",
+    "health.ok": "No issues found in the sources listed above (not a source-code audit).",
+    "health.meta": "profile {profile} · DSH {host} · checked {time}",
+    "health.sources": "Sources: {list}",
+    "health.suggestion": "Suggested action: {text}",
+    "export.title": "Plugin list migration (export / read-only compare)",
+    "export.desc": "Export a list of third-party plugins (no config, secrets or local paths). Importing only compares differences — nothing is installed or changed automatically.",
+    "export.downloadBtn": "Export list JSON",
+    "export.compareBtn": "Compare import",
+    "export.placeholder": "Paste manifest JSON, or click Choose file below",
+    "export.runCompare": "Run read-only comparison",
+    "export.pickFile": "Choose file",
+    "export.readOnlyNote": "Read-only comparison only. No packages or settings were changed.",
+    "export.cAlready": "Already installed (same version) ({count})",
+    "export.cVerDiff": "Version differs ({count})",
+    "export.cMatched": "Missing, matched in trusted catalog ({count})",
+    "export.cUnknown": "Missing and source unrecognized ({count})",
+    "export.cConflict": "Source conflicts ({count})",
+    "export.cUnportable": "Non-portable entries ({count})",
+    "export.exported": "Exported a manifest of {count} plugins.",
+    "export.tooLargeHint": "Manifest text is too large (over 60 KB).",
         "notice.installApplied": "Installed {name}",
         "notice.updateRestored": "Update to {name} failed; the previous version was restored.",
         "notice.updateRestoreFailed": "Update to {name} failed and restoring the previous version also failed; run dsh plugin add <name>@<old-version> in a terminal.",
@@ -1138,7 +1256,8 @@ window.__ModuleLoader__.load({
         "action.updateAllCount": "Update all ({count})",
         "updates.checking": "Checking for updates…",
         "updates.cached": "Showing cached results. Refresh the catalog to check for newer versions.",
-        "updates.unknown": "Could not verify versions for {count} plugins.",
+        "updates.unknown": "Could not verify versions for {count} plugin(s): {names} (not in catalog or source unreachable; check official Plugins page).",
+    "updates.unknownNoName": "other packages",
         "updates.blocked": "{count} plugins need manual updates.",
         "updates.gitBlocked": "Git updates require a full commit from the same repository.",
         "notice.batchOther": "Cancelled {cancelled}, skipped {skipped}, unverified {unknown}.",
@@ -1354,7 +1473,6 @@ window.__ModuleLoader__.load({
       return description.zh || description.en || "";
     }
 
-
     // ───────────────────────────── 请求与错误 ─────────────────────────────
     // 错误对象带 code / message / hint：组件按 §1 的三段文案渲染，而不是只显示一句“失败了”。
     function marketError(code, message, hint, extra) {
@@ -1549,6 +1667,9 @@ window.__ModuleLoader__.load({
         return requestJSON("/install", { method: "POST", body: body });
       },
       // 异步安装（v1.3.5）：同一路径 + `async:true`，立刻回 202 + job。
+      targetPreview: function (body) {
+        return requestJSON("/install-preview", { method: "POST", body: body });
+      },
       installAsync: function (body) {
         var payload = {};
         var keys = Object.keys(body || {});
@@ -1576,6 +1697,20 @@ window.__ModuleLoader__.load({
       },
       selfUpdate: function (force, signal) {
         return requestJSON("/self-update" + (force ? "?force=1" : ""), { signal: signal });
+      },
+      exportManifest: function () {
+        return requestJSON("/export-manifest");
+      },
+      compareManifest: function (manifest) {
+        return requestJSON("/compare-manifest", { method: "POST", body: { manifest: manifest } });
+      },
+      health: function () {
+        return requestJSON("/health");
+      },
+      updateSnooze: function (body) {
+        return body === undefined || body === null
+          ? requestJSON("/update-snooze")
+          : requestJSON("/update-snooze", { method: "POST", body: body });
       },
       saveMarketPrefs: function (body) {
         return requestJSON("/market-prefs", { method: "POST", body: body });
@@ -1847,7 +1982,6 @@ function errorCopy(error) {
       ]);
     }
 
-
     // 市场自身的更新：向上箭头 + 底座，与「安装/更新插件」的向下箭头区分开。
     function IconUpgrade(props) {
       var size = (props && props.size) || 14;
@@ -2016,7 +2150,6 @@ function errorCopy(error) {
       ]);
     }
 
-
     function IconInfo(props) {
       var size = (props && props.size) || 14;
       return svgRoot(size, [
@@ -2066,12 +2199,19 @@ function errorCopy(error) {
     }
 
     /** 页面自己拉过 /installed 之后把结果交进来：省掉入口那次重复请求。 */
-    function publishUpdateCount(bundles) {
+    function publishUpdateCount(bundles, catalogAvailable) {
       var count = 0;
       if (Array.isArray(bundles)) {
         for (var i = 0; i < bundles.length; i++) {
-          if (bundles[i] && bundles[i].updateAvailable === true) count++;
+          // 角标只统计可执行、未暂缓的更新（暂缓不等于「没有更新」也不计入一键更新）
+          if (bundles[i] && bundles[i].updateAvailable === true && bundles[i].updateSnoozed !== true) count++;
         }
+      }
+      // 目录不可用时角标状态标为 unknown（known=false 不渲染数字 0），不冒充「0 个更新」。
+      if (catalogAvailable === false) {
+        updateCountState.known = false;
+        publishChange();
+        return count;
       }
       var changed = count !== updateCountState.count || updateCountState.known !== true;
       updateCountState.count = count;
@@ -2093,7 +2233,9 @@ function errorCopy(error) {
       if (updateCountState.inflight) return updateCountState.inflight;
       var request = api.installed(undefined).then(function (payload) {
         updateCountState.inflight = null;
-        return { count: publishUpdateCount(payload && payload.bundles), known: true };
+        var catOk = !(payload && payload.catalog && payload.catalog.available === false);
+        publishUpdateCount(payload && payload.bundles, catOk);
+        return { count: updateCountState.count, known: updateCountState.known };
       }, function () {
         updateCountState.inflight = null;
         return updateCountSnapshot();
@@ -2311,7 +2453,6 @@ function errorCopy(error) {
       return true;
     }
 
-
     function MarketAddActionItem(ownerProps) {
       return el('button', {
         type: 'button',
@@ -2330,8 +2471,7 @@ function errorCopy(error) {
       panelAvailable: false,
       selectPanel: null,
       timer: null,
-      search: null,
-      panelRetryUsed: false
+      search: null
     };
 
     // 搜索防抖优先用宿主的 timer 服务（不过它在插件 fiber 上注册，必须在 apply 里建一次），
@@ -2374,23 +2514,6 @@ function errorCopy(error) {
     function ensureSearchScheduler() {
       if (!RUNTIME.search) RUNTIME.search = createSearchScheduler(RUNTIME.timer);
       return RUNTIME.search;
-    }
-
-    function openMarketPanel() {
-      var pref = effectivePrefs();
-      if (pref.sidebarEntry && RUNTIME.selectPanel) {
-        try { RUNTIME.selectPanel(PANEL_KEY); RUNTIME.panelRetryUsed = false; return; } catch (_) {}
-      }
-      selectMarketTab(RUNTIME.ctx);
-    }
-
-    // ───────────────────────────── 侧边栏底部入口 ─────────────────────────────
-    function useActivePanel(props) {
-      var readPanelInfo = props && props.usePanelInfo;
-      if (typeof readPanelInfo !== "function") return false;
-      return !!readPanelInfo(function (info) {
-        return !!info && info.activePanelId === PANEL_KEY;
-      });
     }
 
     /**
@@ -3616,8 +3739,12 @@ function errorCopy(error) {
       if (catalog && !catalog.available) return { unavailable: true, text: t("updates.noCatalog.title") };
       var messages = [];
       if (catalog && catalog.stale) messages.push(t("updates.cached"));
-      var unknown = catalog ? catalog.unknown : bundles.filter(function (b) { return b.update && (!b.latest || !b.version); }).length;
-      if (unknown) messages.push(t("updates.unknown", { count: unknown }));
+      var unknownBundles = bundles.filter(function (b) { return b.update && b.latest === null && b.latestSource !== "registry"; });
+      var unknown = catalog && typeof catalog.unknown === "number" ? catalog.unknown : unknownBundles.length;
+      if (unknown) {
+        var names = unknownBundles.slice(0, 3).map(function (b) { return b.name; });
+        messages.push(t("updates.unknown", { count: unknown, names: names.length ? names.join("、") + (unknownBundles.length > 3 ? "…" : "") : t("updates.unknownNoName") }));
+      }
       var blocked = bundles.filter(function (b) { return b.updateBlocked; });
       if (blocked.length) messages.push(t("updates.blocked", { count: blocked.length }) + " " +
         blocked.slice(0, 4).map(function (b) { return b.name; }).join(", ") + (blocked.length > 4 ? "…" : ""));
@@ -3625,10 +3752,18 @@ function errorCopy(error) {
       return { text: messages.join(" "), stale: !!(catalog && catalog.stale) };
     }
 
+    function compareSection(title, lines) {
+      if (!lines || lines.length === 0) return null;
+      return el("div", { style: { marginTop: "6px" } },
+        el("div", { className: "dshpm-updateName", style: { fontSize: "12px" } }, title),
+        el("div", { className: "dshpm-detailHint" }, lines.slice(0, 12).join("；") + (lines.length > 12 ? "…" : "")));
+    }
+
     function UpdatesPane(props) {
       var state = props.state || {};
       var bundles = props.bundles || [];
       var results = props.results || {};
+      var snoozedList = props.snoozedBundles || [];
       var updateBundle = props.onUpdate;
       var batch = props.batch || null;
       var batchRunning = !!(batch && batch.running);
@@ -3641,8 +3776,92 @@ function errorCopy(error) {
         : state.phase === "error" ? t("updates.failed.title")
         : bundles.length ? t("updates.subtitle", { installed: props.installedCount || 0, count: props.count || 0 })
         : check.text || t("updates.subtitleEmpty", { installed: props.installedCount || 0 });
+      var selected = props.selected || {};
+      var selectedCount = 0;
+      var allSelected = bundles.length > 0;
+      for (var bi = 0; bi < bundles.length; bi++) {
+        if (selected[bundles[bi].name]) selectedCount += 1; else allSelected = false;
+      }
+      var failedNames = [];
+      var resKeys = Object.keys(results);
+      for (var rk = 0; rk < resKeys.length; rk++) {
+        var rKey = resKeys[rk];
+        if (results[rKey] && results[rKey].ok === false) failedNames.push(rKey);
+      }
 
       var staleFailure = state.phase === "error" && state.data ? errorCopy(state.error) : null;
+
+      function renderRow(bundle, index) {
+        var key = bundle.name;
+        var busy = props.busyKey === "install:" + key;
+        var result = results[key] || null;
+        var riskState = bundle.riskState || null;
+        var officialLink = typeof props.officialManageUrl === "string" ? props.officialManageUrl : "";
+        return el("div", {
+          key: key,
+          className: "dshpm-updateRow",
+          "data-busy": busy ? "true" : "false",
+          "data-done": result && result.ok ? "true" : "false",
+          "data-name": key,
+          style: { animationDelay: Math.min(index, 12) * 24 + "ms" }
+        },
+          el("label", { className: "dshpm-updateCheck", title: t("updates.selectRow") },
+            el("input", {
+              type: "checkbox",
+              className: "dshpm-updateCheckbox",
+              "aria-label": t("updates.selectRow") + " " + key,
+              checked: !!selected[key],
+              disabled: batchRunning || props.readOnly === true,
+              onChange: function () { if (props.onToggleSelect) props.onToggleSelect(key); }
+            })),
+          el("div", { className: "dshpm-updateMain" },
+            el("div", { className: "dshpm-updateName" }, bundle.name),
+            el("div", { className: "dshpm-updateVersions" },
+              el("span", { className: "dshpm-versionFrom" }, "v" + (bundle.version || "?")),
+              el("span", { className: "dshpm-versionArrow", "aria-hidden": "true" }, "→"),
+              el("span", { className: "dshpm-versionTo" }, "v" + (bundle.latest || "?"))),
+            el("div", { className: "dshpm-updateMetaLine" },
+              riskState === "found" ? el("span", { className: "dshpm-tag dshpm-tag--warn" }, t("updates.riskFound"))
+                : riskState === "none-found" ? el("span", { className: "dshpm-tag" }, t("updates.riskNone"))
+                : riskState === "unscanned" ? el("span", { className: "dshpm-tag" }, t("trust.scanUnscanned")) : null,
+              bundle.source ? el("span", { className: "dshpm-detailHint" }, t("updates.sourceLabel") + " " + String(bundle.source).slice(0, 80)) : null),
+            bundle.pendingRestart === true ? el("div", { className: "dshpm-detailHint" }, t("updates.pendingRestartNote")) : null,
+            bundle.description ? el("div", { className: "dshpm-updateDesc" }, descriptionText(bundle.description)) : null,
+            result
+              ? el("div", { className: "dshpm-updateResult", "data-ok": result.ok ? "true" : "false" },
+                result.ok ? el(IconCheck, { size: 12 }) : el(IconAlert, { size: 12 }),
+                el("span", null, result.text))
+              : null),
+          el("div", { className: "dshpm-updateActions" },
+            el("button", {
+              type: "button",
+              className: "dshpm-btn dshpm-btn--quiet dshpm-snoozeBtn",
+              disabled: batchRunning || props.readOnly === true,
+              title: t("snooze.hint"),
+              onClick: function () { if (props.onSnooze) props.onSnooze(bundle); }
+            }, t("snooze.action")),
+            bundle.changesLink
+              ? el("a", {
+                  className: "dshpm-btn dshpm-btn--quiet",
+                  href: bundle.changesLink,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                  title: t("updates.changesTitle")
+                }, t("updates.viewProject"))
+              : null,
+            officialLink
+              ? el("a", { className: "dshpm-btn dshpm-btn--quiet", href: officialLink, target: "_blank", rel: "noopener noreferrer" }, t("updates.moreVersions"))
+              : null,
+            el("button", {
+              type: "button",
+              className: "dshpm-btn dshpm-btn--primary",
+              disabled: busy || props.readOnly === true || batchRunning,
+              "aria-busy": busy ? "true" : "false",
+              title: props.readOnly ? t("readonly.body") : t("action.update", { version: bundle.latest }),
+              onClick: function () { updateBundle(bundle); }
+            }, busy ? el(IconSpinner, { size: 12 }) : el(IconDownload, { size: 12 }),
+              busy ? t("action.updating") : t("action.update", { version: bundle.latest }))));
+      }
 
       function body() {
         if (state.phase === "loading" && !state.data) {
@@ -3660,23 +3879,6 @@ function errorCopy(error) {
             onAction: props.onReload
           });
         }
-        // **保留旧数据时的失败也要说出来**（v1.2.0 修）：这个页签此前**没有任何**
-        // 「有数据 + 出错」分支（发现页与已安装页都有）。`loadInstalled` 失败时会保留
-        // 上一次的 data，于是界面上看不出这次读取失败：要么继续显示过期的可更新列表，
-        // 要么——数据本来是空的时候——显示绿色语气的「全部都是最新」，
-        // **把一次网络失败说成「检查过了，没有更新」**，而且这个页签也没有重试入口。
-        // 有旧数据但这次读取失败、且列表为空：不显示「全部都是最新」（那是失败被说成成功）。
-        if (staleFailure !== null && bundles.length === 0) {
-          return el(EmptyState, {
-            title: t("updates.failed.title"),
-            body: t("updates.failed.body", { reason: staleFailure.message || staleFailure.title }),
-            actionLabel: t("action.retry"),
-            onAction: props.onReload
-          });
-        }
-        // 顺序很关键：有可更新条目就直接列出来——「有没有新版本」是 /installed 自己带回来的
-        // （宿主把目录 join 进去了），不需要目录页的数据也加载完。只有在**列表为空**时才需要
-        // 区分「真的都最新」和「目录根本没读到，所以判断不了」。
         if (bundles.length === 0 && check.unavailable && !props.readOnly) {
           return el(EmptyState, {
             title: t("updates.noCatalog.title"),
@@ -3685,45 +3887,74 @@ function errorCopy(error) {
             onAction: props.onRefreshCatalog
           });
         }
-        if (bundles.length === 0) {
-          // 全部最新时不再重复渲染「全部都是最新」空态卡片——上方副标题已经说明，避免重复文案。
-          return null;
-        }
-        return el("div", { className: "dshpm-drawerList" }, bundles.map(function (bundle, index) {
-          var key = bundle.name;
-          var busy = props.busyKey === "install:" + key;
-          var result = results[key] || null;
-          return el("div", {
-            key: key,
-            className: "dshpm-updateRow",
-            "data-busy": busy ? "true" : "false",
-            "data-done": result && result.ok ? "true" : "false",
-            style: { animationDelay: Math.min(index, 12) * 24 + "ms" }
-          },
-            el("div", { className: "dshpm-updateMain" },
-              el("div", { className: "dshpm-updateName" }, bundle.name),
-              el("div", { className: "dshpm-updateVersions" },
-                el("span", { className: "dshpm-versionFrom" }, "v" + (bundle.version || "?")),
-                el("span", { className: "dshpm-versionArrow", "aria-hidden": "true" }, "→"),
-                el("span", { className: "dshpm-versionTo" }, "v" + (bundle.latest || "?"))),
-              bundle.description ? el("div", { className: "dshpm-updateDesc" }, descriptionText(bundle.description)) : null,
-              result
-                ? el("div", { className: "dshpm-updateResult", "data-ok": result.ok ? "true" : "false" },
-                  result.ok ? el(IconCheck, { size: 12 }) : el(IconAlert, { size: 12 }),
-                  el("span", null, result.text))
-                : null),
-            el("div", { className: "dshpm-updateActions" },
-              el("button", {
-                type: "button",
-                className: "dshpm-btn dshpm-btn--primary",
-                disabled: busy || props.readOnly === true || batchRunning,
-                "aria-busy": busy ? "true" : "false",
-                title: props.readOnly ? t("readonly.body") : t("action.update", { version: bundle.latest }),
-                onClick: function () { updateBundle(bundle); }
-              }, busy ? el(IconSpinner, { size: 12 }) : el(IconDownload, { size: 12 }),
-                busy ? t("action.updating") : t("action.update", { version: bundle.latest })))
-          );
-        }));
+        if (bundles.length === 0) return null;
+        return el("div", { className: "dshpm-drawerList" },
+          el("div", { className: "dshpm-updateToolbar", style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginBottom: "10px" } },
+            el("label", { className: "dshpm-updateSelectAll", style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
+              el("input", {
+                type: "checkbox",
+                className: "dshpm-updateSelectAllBox",
+                "aria-label": t("updates.selectAll"),
+                checked: allSelected,
+                disabled: batchRunning || props.readOnly === true,
+                onChange: function () { if (props.onSelectAll) props.onSelectAll(!allSelected); }
+              }),
+              el("span", null, t("updates.selectAll"))),
+            el("span", { className: "dshpm-detailHint", "data-selected-count": String(selectedCount) }, t("updates.selectedCount", { count: selectedCount })),
+            el("button", {
+              type: "button",
+              className: "dshpm-btn dshpm-btn--primary dshpm-updateSelectedBtn",
+              disabled: selectedCount === 0 || batchRunning || props.readOnly || !!props.busyKey || state.phase !== "ready",
+              "aria-busy": batchRunning ? "true" : "false",
+              onClick: function () {
+                var picked = bundles.filter(function (b) { return !!selected[b.name]; });
+                if (props.onUpdateSelected) props.onUpdateSelected(picked);
+              }
+            }, t("action.updateSelected", { count: selectedCount })),
+            failedNames.length > 0 && !batchRunning
+              ? el("button", {
+                  type: "button",
+                  className: "dshpm-btn dshpm-btn--quiet dshpm-retryFailedBtn",
+                  onClick: function () { if (props.onSelectFailed) props.onSelectFailed(failedNames); }
+                }, t("updates.retryFailed", { count: failedNames.length }))
+              : null),
+          bundles.map(renderRow),
+          snoozedList.length > 0
+            ? el("div", { className: "dshpm-snoozedGroup", "data-testid": "snoozed-group", style: { marginTop: "16px", borderTop: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.2))", paddingTop: "10px" } },
+              el("div", { className: "dshpm-updateName", style: { fontWeight: 600, marginBottom: "6px" } }, t("snooze.groupTitle", { count: snoozedList.length })),
+              el("div", { className: "dshpm-detailHint", style: { marginBottom: "8px" } }, t("snooze.groupHint")),
+              snoozedList.map(function (b) {
+                return el("div", { className: "dshpm-updateRow dshpm-snoozedRow", "data-snoozed-name": b.name, key: "snoozed-" + b.name },
+                  el("div", { className: "dshpm-updateMain" },
+                    el("div", { className: "dshpm-updateName" }, b.name),
+                    el("div", { className: "dshpm-detailHint" }, t("snooze.snoozedVersion", { version: b.latest }))),
+                  el("div", { className: "dshpm-updateActions" },
+                    el("button", {
+                      type: "button",
+                      className: "dshpm-btn dshpm-btn--quiet dshpm-restoreSnoozeBtn",
+                      disabled: props.readOnly === true,
+                      onClick: function () { if (props.onRestoreSnooze) props.onRestoreSnooze(b); }
+                    }, t("snooze.restore")),
+                    el("button", {
+                      type: "button",
+                      className: "dshpm-btn dshpm-btn--quiet",
+                      disabled: props.readOnly === true || batchRunning,
+                      onClick: function () { if (props.onUpdate) props.onUpdate(b, false); }
+                    }, t("snooze.manualUpdate"))));
+              }),
+              el("div", { style: { marginTop: "8px" } },
+                props.snoozePrunePreview
+                  ? el("button", {
+                      type: "button",
+                      className: "dshpm-btn dshpm-btn--quiet dshpm-confirmPruneSnooze",
+                      onClick: function () { if (props.onPruneSnooze) props.onPruneSnooze(true); }
+                    }, t("snooze.confirmPrune", { count: props.staleSnoozeCount }))
+                  : el("button", {
+                      type: "button",
+                      className: "dshpm-btn dshpm-btn--quiet dshpm-pruneSnoozeBtn",
+                      onClick: function () { if (props.onPruneSnooze) props.onPruneSnooze(false); }
+                    }, t("snooze.checkPrune"))))
+            : null);
       }
 
       return el("section", {
@@ -3741,13 +3972,12 @@ function errorCopy(error) {
                 className: "dshpm-btn dshpm-btn--primary dshpm-updateAll",
                 disabled: batchRunning || props.readOnly || !!props.busyKey || selfInstalling || state.phase !== "ready",
                 "aria-busy": batchRunning ? "true" : "false",
-                onClick: props.onUpdateAll
+                onClick: function () { props.onUpdateAll(); }
               }, t("action.updateAllCount", { count: batchRunning ? batch.total : bundles.length }))
             : null),
         check.text && bundles.length > 0
           ? el("div", { className: "dshpm-staleNote", role: "status" }, check.text) : null,
         check.stale ? el("button", { type: "button", className: "dshpm-btn", onClick: props.onRefreshCatalog }, t("action.refresh")) : null,
-          // 自动检查到市场本体有新版本时给出轻量横幅与更新按钮（无新版本时不占位）。
           self.available || selfInstalling || self.phase === "done"
             ? el("div", { className: "dshpm-selfBanner", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "10px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.25))", borderRadius: "8px" } },
                 el("span", { className: "dshpm-rowMeta" }, selfInstalling ? t("action.updatingSelf") : t("self.available", { version: self.version || "" })),
@@ -3759,25 +3989,81 @@ function errorCopy(error) {
                   onClick: function () { if (self.onApply) self.onApply(); }
                 }, selfInstalling || selfChecking ? el(IconSpinner, { size: 12 }) : null, self.label))
             : null,
-        // 有旧数据且这次读取失败：列表还用旧的，但必须明说「这是旧的、这次没读到」，
-        // 否则用户会以为看到的是刚才那次「检查更新」的结果。
         staleFailure !== null
-          ? el("div", {
-              className: "dshpm-staleNote",
-              role: "status"
-            },
+          ? el("div", { className: "dshpm-staleNote", role: "status" },
             el(IconAlert, { size: 12 }),
             el("span", null, t("updates.staleFailure", { reason: staleFailure.message || staleFailure.title })),
+            el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: props.onReload }, t("action.retry")))
+          : null,
+        el("div", { className: "dshpm-healthCard", style: { marginTop: "14px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.22))", borderRadius: "8px" } },
+          el("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
+            el("strong", { style: { fontSize: "13px" } }, t("health.title")),
             el("button", {
               type: "button",
-              className: "dshpm-btn dshpm-btn--quiet",
-              onClick: props.onReload
-            }, t("action.retry")))
-          : null,
+              className: "dshpm-btn dshpm-btn--quiet dshpm-healthRunBtn",
+              disabled: props.healthBusy === true,
+              onClick: function () { if (props.onRunHealth) props.onRunHealth(); }
+            }, props.healthBusy ? t("health.checking") : t("health.run"))),
+          props.healthData
+            ? el("div", { style: { marginTop: "8px" } },
+                el("div", { className: "dshpm-detailHint", "data-health-verdict": props.healthData.verdict },
+                  t("health.meta", { profile: props.healthData.profile || "-", host: props.healthData.hostVersion || "-", time: formatDate(props.healthData.checkedAt) })),
+                el("div", { className: "dshpm-detailHint" }, t("health.sources", { list: (props.healthData.sources || []).join(", ") })),
+                props.healthData.verdict === "ok"
+                  ? el("p", { className: "dshpm-detailHint", style: { margin: "6px 0 0" } }, t("health.ok"))
+                  : null,
+                (props.healthData.findings || []).map(function (f, i) {
+                  return el("div", { className: "dshpm-healthFinding", "data-severity": f.severity, "data-code": f.code, key: "hf-" + i, style: { marginTop: "8px" } },
+                    el("div", null, el(Badge, { tone: f.severity === "error" ? "warn" : "info" }, f.code), f.package ? el("span", { style: { marginLeft: "6px" } }, f.package) : null),
+                    el("div", { className: "dshpm-detailHint" }, f.evidence),
+                    el("div", { className: "dshpm-detailHint" }, t("health.suggestion", { text: f.suggestion })));
+                }),
+                el("div", { style: { marginTop: "8px" } },
+                  el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: function () { copyJobDiagnostics(undefined); } }, t("jobs.copyDiag"))))
+            : null),
+        el("div", { className: "dshpm-exportCard", style: { marginTop: "14px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.22))", borderRadius: "8px" } },
+          el("strong", { style: { fontSize: "13px" } }, t("export.title")),
+          el("p", { className: "dshpm-detailHint", style: { margin: "4px 0 8px" } }, t("export.desc")),
+          el("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px" } },
+            el("button", { type: "button", className: "dshpm-btn dshpm-exportBtn", disabled: props.exportBusy === true, onClick: function () { if (props.onExportManifest) props.onExportManifest(); } }, t("export.downloadBtn")),
+            el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toggleCompareBtn", onClick: function () { if (props.onToggleCompare) props.onToggleCompare(); } }, t("export.compareBtn"))),
+          props.compareOpen
+            ? el("div", { style: { marginTop: "8px" } },
+                el("textarea", {
+                  className: "dshpm-input dshpm-compareInput",
+                  rows: 4,
+                  maxLength: 64000,
+                  placeholder: t("export.placeholder"),
+                  value: props.compareText || "",
+                  onChange: function (ev) { if (props.onCompareTextChange) props.onCompareTextChange(ev.target.value); },
+                  style: { width: "100%", boxSizing: "border-box", fontFamily: "monospace", fontSize: "12px" }
+                }),
+                el("div", { style: { marginTop: "6px", display: "flex", gap: "8px", alignItems: "center" } },
+                  el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary dshpm-runCompareBtn", disabled: props.compareBusy === true || !(props.compareText || "").trim(), onClick: function () { if (props.onRunCompare) props.onRunCompare(); } }, props.compareBusy ? t("health.checking") : t("export.runCompare")),
+                  el("label", { className: "dshpm-btn dshpm-btn--quiet", style: { cursor: "pointer" } },
+                    t("export.pickFile"),
+                    el("input", {
+                      type: "file", accept: ".json,application/json", style: { display: "none" },
+                      onChange: function (ev) {
+                        var f = ev.target && ev.target.files && ev.target.files[0];
+                        if (!f || typeof f.text !== "function") return;
+                        f.text().then(function (txt) { if (props.onCompareTextChange) props.onCompareTextChange(txt); }).catch(function () {});
+                        ev.target.value = "";
+                      }
+                    }))),
+                props.compareResult
+                  ? el("div", { className: "dshpm-compareResult", style: { marginTop: "8px" } },
+                      el("div", { className: "dshpm-detailHint" }, t("export.readOnlyNote")),
+                      compareSection(t("export.cAlready", { count: props.compareResult.summary.alreadyInstalled }), props.compareResult.alreadyInstalled.map(function (x) { return x.name + "@" + x.version; })),
+                      compareSection(t("export.cVerDiff", { count: props.compareResult.summary.versionDifferent }), props.compareResult.versionDifferent.map(function (x) { return x.name + "（已装 " + (x.installedVersion || "?") + " / 清单 " + (x.manifestVersion || "?") + "）"; })),
+                      compareSection(t("export.cMatched", { count: props.compareResult.summary.missingCatalogMatched }), props.compareResult.missingCatalogMatched.map(function (x) { return x.name + " → " + (x.catalogId || "") + "（" + (x.catalogVersion || "?") + "）"; })),
+                      compareSection(t("export.cUnknown", { count: props.compareResult.summary.missingUnknown }), props.compareResult.missingUnknown.map(function (x) { return x.name + "（" + x.reason + "）"; })),
+                      compareSection(t("export.cConflict", { count: props.compareResult.summary.sourceConflict }), props.compareResult.sourceConflict.map(function (x) { return x.name + "（" + x.reason + "）"; })),
+                      compareSection(t("export.cUnportable", { count: props.compareResult.summary.unportable }), props.compareResult.unportable.map(function (x) { return x.name + "（不可移植）"; })))
+                  : null)
+            : null),
         el("div", { className: "dshpm-drawerBody" }, body()));
     };
-
-    // ───────────────────────────── 市场主面板 ─────────────────────────────
     // 切走官方标签（plugins.tab 的 { only: tab } 会卸载非激活标签）再切回时，保留搜索/分类/页码与滚动位置。
     var lastAutoCatalogRefreshMs = 0;
     var lastAutoUpdatesCheckMs = 0;
@@ -4221,7 +4507,6 @@ function errorCopy(error) {
       var expanded = expandedState[0];
       var setExpanded = expandedState[1];
 
-
       var copiedState = React.useState(null);
       var copied = copiedState[0];
       var setCopied = copiedState[1];
@@ -4245,6 +4530,43 @@ function errorCopy(error) {
       var batchState = React.useState(null);
       var batch = batchState[0];
       var setBatch = batchState[1];
+      var trustPreviewState = React.useState(null);
+      var trustPreview = trustPreviewState[0];
+      var setTrustPreview = trustPreviewState[1];
+      // MARKET-UPDATE-01：更新选择状态（默认全不选，刷新页面后保留选择，但版本/来源以服务端最新回读为准）。
+      var updateSelectionState = React.useState(function () {
+        var saved = marketViewState.updateSelection;
+        var out = {};
+        if (saved && typeof saved === "object") for (var k in saved) { if (Object.prototype.hasOwnProperty.call(saved, k) && saved[k] === true) out[k] = true; }
+        return out;
+      });
+      var updateSelection = updateSelectionState[0];
+      var setUpdateSelection = updateSelectionState[1];
+      function setSelection(next) {
+        var val = typeof next === "function" ? next(updateSelection) : next;
+        var clean = {};
+        for (var k in val) { if (Object.prototype.hasOwnProperty.call(val, k) && val[k] === true) clean[k] = true; }
+        persistViewField("updateSelection", clean);
+        setUpdateSelection(clean);
+      }
+      function toggleUpdateSelected(name) {
+        var next = Object.assign({}, updateSelection);
+        if (next[name]) delete next[name]; else next[name] = true;
+        setSelection(next);
+      }
+      function selectAllUpdates(flag) {
+        var next = {};
+        if (flag) for (var i = 0; i < updateBundles.length; i++) next[updateBundles[i].name] = true;
+        setSelection(next);
+      }
+      function selectFailedUpdates(names) {
+        var next = {};
+        for (var i = 0; i < names.length; i++) {
+          // 只把当前仍可更新（未成功升上去）的失败项重新选中
+          for (var j = 0; j < updateBundles.length; j++) if (updateBundles[j].name === names[i]) next[names[i]] = true;
+        }
+        setSelection(next);
+      }
 
       // 「检查更新」按钮的三态（用户指定）：idle（没点过）→ 按下重读列表 → checked，
       // checked 后按钮按结果变成「一键更新（N）」或「重新检查」。
@@ -4478,7 +4800,7 @@ function errorCopy(error) {
         api.installed(bag.signal).then(function (payload) {
           if (!isCurrent("installed", bag.token)) return;
           setInstalled({ phase: "ready", data: payload, error: null });
-          var count = publishUpdateCount(payload && payload.bundles);
+          var count = publishUpdateCount(payload && payload.bundles, payload && payload.catalog ? payload.catalog.available !== false : true);
           if (announce) {
             announcedRef.current = true;
             var check = updateCheck(payload);
@@ -4728,6 +5050,8 @@ function errorCopy(error) {
         }
         startJob({ key: jobKey, kind: target.kind || "install" });
         var body = { name: requestName, requestId: newRequestId() };
+        if (target.id) body.id = target.id;
+        if (target.confirmTarget) body.confirmTarget = target.confirmTarget;
         if (target.spec) body.spec = target.spec;
         // 告诉服务端这是「更新」还是「首次安装」：服务端对 update 优先调用官方
         // pluginManager.updateBundle（带兼容预检与失败回装）；旧宿主没有该方法时才退回 installBundle。
@@ -4778,6 +5102,12 @@ function errorCopy(error) {
           trackJobs();
         }).catch(function (error) {
           clearJob(jobKey);
+          if (error && error.code === "target-changed") {
+            var changedText = t("updates.targetChanged", { name: label });
+            if (mountedRef.current && !silent) setNotice({ kind: "warn", text: changedText });
+            report({ ok: false, skipped: true, text: changedText });
+            return;
+          }
           if (mountedRef.current) {
             if (!silent) setNotice({ kind: "error", error: error });
           }
@@ -4857,6 +5187,13 @@ function errorCopy(error) {
               stop();
               clearJob("install:" + key);
               var detail = (found.result && found.result.error) || found.error;
+              if ((found.error && found.error.skipped === true) || (found.result && found.result.skipped === true)) {
+                var skipTxt = (detail && detail.message) || t("updates.targetChanged", { name: label });
+                if (mountedRef.current && !silent) setNotice({ kind: "warn", text: skipTxt });
+                report({ ok: false, skipped: true, text: skipTxt });
+                if (mountedRef.current && !silent) bumpTick();
+                return;
+              }
               var failText = found.result && found.result.updated === false && (found.result.restored || found.result.restoreFailed)
                 ? noticeFromResult(found.result, "install", label).text
                 : (detail && typeof detail === "object" ? shortFailureText(detail) || detail.hint : detail)
@@ -4996,20 +5333,147 @@ function errorCopy(error) {
         finish({ ok: outcome.applied === true && !(target.kind === "update" && result.activation && result.activation.versionMatches === false), text: outcome.text });
       }
 
-
       function installItem(item) {
         if (item.installed && !item.updateAvailable) return;
-        submitInstall({
+        var kind = item.installed ? "update" : "install";
+        openTrustPreview([{
+          id: item.id,
           name: item.installedName || item.id,
+          label: item.name || item.id,
           packageName: item.installedName || item.npm || item.name,
           expectedVersion: item.version,
           previousVersion: item.installedVersion,
           gitSpec: item.gitSpec,
-          label: item.name || item.id,
           spec: item.spec,
-          kind: item.installed ? "update" : "install",
-          key: item.id
-        }, null);
+          kind: kind,
+          key: item.id,
+          isUpdate: kind === "update"
+        }], function (targets) {
+          // 单项确认后复用 submitInstall（目标携带预览指纹；changeBuilds 重提时保留指纹）
+          submitInstall(targets[0], null);
+        });
+      }
+
+      /** MARKET-TRUST-01：安装/更新确认预检流（预览与提交共用目录目标身份）。 */
+      function openTrustPreview(entries, onConfirm, onCancel) {
+        if (!entries || entries.length === 0) {
+          if (typeof onCancel === "function") onCancel();
+          return;
+        }
+        setTrustPreview({ loading: true, items: [], entries: entries, onConfirm: onConfirm, onCancel: onCancel });
+        var results = new Array(entries.length);
+        var nextIndex = 0;
+        var CONCURRENCY = 2;
+        function worker() {
+          var idx = nextIndex;
+          nextIndex += 1;
+          if (idx >= entries.length) return Promise.resolve();
+          var e = entries[idx];
+          var body = { kind: e.kind || (e.isUpdate ? "update" : "install"), installedVersion: e.previousVersion || null };
+          if (e.id) body.id = e.id;
+          if (e.name && !e.id) body.name = e.name;
+          else if (e.id && e.spec) body.spec = e.spec;
+          return api.targetPreview(body).then(function (payload) {
+            results[idx] = { ok: true, preview: payload.preview, entry: e };
+          }).catch(function (err) {
+            results[idx] = { ok: false, error: err, entry: e };
+          }).then(worker, worker);
+        }
+        var workers = [];
+        for (var w = 0; w < Math.min(CONCURRENCY, entries.length); w++) workers.push(worker());
+        Promise.all(workers).then(function () {
+          if (!mountedRef.current) return;
+          setTrustPreview(function (prev) {
+            if (!prev) return null;
+            return { loading: false, items: results, entries: prev.entries, onConfirm: prev.onConfirm, onCancel: prev.onCancel };
+          });
+        });
+      }
+
+      function confirmTrustPreview() {
+        var cur = trustPreview;
+        if (!cur || cur.loading) return;
+        var confirmed = [];
+        for (var i = 0; i < cur.items.length; i++) {
+          var row = cur.items[i];
+          // 只有拿到预览（含指纹）的目标才允许提交；预览失败的行展示原因，不盲装。
+          if (!row || !row.ok || !row.preview || !row.preview.fingerprint) continue;
+          var e = Object.assign({}, row.entry, {
+            id: row.preview.id || row.entry.id,
+            confirmTarget: row.preview.fingerprint,
+            expectedVersion: row.preview.version || row.entry.expectedVersion
+          });
+          confirmed.push(e);
+        }
+        var cb = cur.onConfirm;
+        setTrustPreview(null);
+        if (typeof cb === "function") cb(confirmed);
+      }
+
+      function TrustPreviewModal(props) {
+        var tp = props.tp;
+        var loading = !!tp.loading;
+        var items = tp.items || [];
+        var readyCount = 0;
+        for (var i = 0; i < items.length; i++) {
+          if (items[i] && items[i].ok && items[i].preview) readyCount += 1;
+        }
+        var isBatch = items.length > 1;
+        var isUpdate = items.length > 0 && items[0].entry && (items[0].entry.kind === "update" || items[0].entry.isUpdate);
+        var title = isBatch
+          ? t("trust.batchTitle", { count: items.length })
+          : (isUpdate ? t("trust.titleUpdate", { name: items[0] ? items[0].entry.label : "" }) : t("trust.titleInstall", { name: items[0] ? items[0].entry.label : "" }));
+        var hostDsh = (status && status.data && status.data.host && status.data.host.dsh) || "";
+        function renderRow(row, idx) {
+          if (!row || !row.ok) {
+            var errText = row && row.error ? (shortFailureText(row.error) || row.error.message || "preview-failed") : "";
+            return el("div", { className: "dshpm-trustRow dshpm-trustRow--warn", key: idx },
+              el("div", { className: "dshpm-trustHead" }, el("strong", null, row && row.entry ? row.entry.label : "")),
+              el("div", { className: "dshpm-detailHint" }, t("trust.previewFailed", { reason: errText })));
+          }
+          var p = row.preview;
+          var risk = p.risk || { state: "unscanned" };
+          var riskLabel = risk.state === "found" ? t("trust.scanFound") : risk.state === "none-found" ? t("trust.scanNone") : t("trust.scanUnscanned");
+          var insp = p.inspect || { state: "unknown" };
+          var inspText = "";
+          if (insp.state === "unsupported" || insp.state === "skipped") inspText = t("trust.inspectUnavailable");
+          else if (insp.state === "verified-registry") inspText = insp.nameMatches && insp.versionMatches !== false ? t("trust.inspectRegistryOk") : t("trust.inspectMismatch");
+          else if (insp.state === "refused") inspText = t("trust.inspectRefused", { problem: insp.problem || "" });
+          else if (insp.state === "form-only") inspText = t("trust.inspectFormOnly", { host: insp.host || p.repo || p.sourceKind });
+          else if (insp.state === "failed") inspText = t("trust.inspectFailed", { reason: insp.reason || "" });
+          var badgeTone = risk.state === "none-found" ? "ok" : "warn";
+          return el("div", { className: "dshpm-trustRow", "data-risk-state": risk.state, key: idx },
+            el("div", { className: "dshpm-trustHead" },
+              el("strong", null, p.name || row.entry.label),
+              el(Badge, { tone: badgeTone }, riskLabel)),
+            el("div", { className: "dshpm-detailHint" }, t("trust.source") + (p.source && p.source.label ? p.source.label : p.sourceKind)),
+            el("div", { className: "dshpm-detailHint" }, t("trust.version") + (p.version || "") + (row.entry.previousVersion ? "（当前 " + row.entry.previousVersion + "）" : "")),
+            hostDsh ? el("div", { className: "dshpm-detailHint" }, t("trust.dsh") + hostDsh) : null,
+            risk.checkedAt ? el("div", { className: "dshpm-detailHint" }, t("trust.scanDate", { date: formatDate(risk.checkedAt) })) : null,
+            risk.state === "found" && risk.redLines && risk.redLines.length
+              ? el("div", { className: "dshpm-tags" }, risk.redLines.map(function (line) { return el("span", { className: "dshpm-tag dshpm-tag--warn", key: line }, line); }))
+              : null,
+            inspText ? el("div", { className: "dshpm-detailHint" }, inspText) : null,
+            p.sourceKind !== "npm" ? el("div", { className: "dshpm-detailHint" }, t("trust.gitWarning")) : null);
+        }
+        return el("div", { className: "dshpm-modalLayer", role: "presentation", onClick: function (ev) { if (ev.target === ev.currentTarget) props.onClose(); } },
+          el("div", { className: "dshpm-modalCard dshpm-trustModal", role: "dialog", "aria-modal": "true", "aria-label": title },
+            el("h3", { className: "dshpm-modalTitle" }, title),
+            loading
+              ? el("div", { className: "dshpm-detailHint", "data-trust-loading": "true" }, el(IconSpinner, { size: 12 }), " " + t("trust.loading"))
+              : el("div", { className: "dshpm-trustList" },
+                  isBatch ? el("p", { className: "dshpm-detailHint" }, t("trust.batchHint")) : null,
+                  items.map(renderRow)),
+            el("div", { className: "dshpm-modalActions" },
+              el("button", { type: "button", className: "dshpm-btn", "data-action": "trust-cancel", onClick: props.onClose }, t("pending.cancel")),
+              el("button", {
+                type: "button",
+                className: "dshpm-btn dshpm-btn--primary",
+                "data-action": "trust-confirm",
+                disabled: loading || readyCount === 0,
+                onClick: props.onConfirm
+              }, isBatch ? t("trust.confirmBatch", { count: readyCount }) : (isUpdate ? t("trust.confirmUpdate") : t("trust.confirm"))))
+          ));
       }
 
       /**
@@ -5037,18 +5501,30 @@ function errorCopy(error) {
 
       /** 「可更新」页里点「更新到 x.y.z」：走同一条安装接口，把结果记回该条。
        *  silent 用于一键更新（回执只发汇总那一条）；onDone 用于顺序执行的下一步。 */
-      function updateBundle(bundle, silent, onDone) {
-        submitInstall({ name: bundle.name, label: bundle.name, spec: updateSpecFor(bundle), kind: "update", key: bundle.name,
-          packageName: bundle.name, expectedVersion: bundle.latest, previousVersion: bundle.version, gitSpec: bundle.gitSpec }, null, function (outcome) {
-          setUpdateResults(function (previous) {
-            var next = {};
-            var keys = Object.keys(previous);
-            for (var i = 0; i < keys.length; i++) next[keys[i]] = previous[keys[i]];
-            next[bundle.name] = outcome;
-            return next;
-          });
-          if (typeof onDone === "function") onDone(outcome);
-        }, silent === true);
+      function updateBundle(bundle, silent, onDone, confirmTarget) {
+        // 若调用方已带预览确认指纹（confirmTarget）直接执行；否则先开确认预览，拿到用户确认后再执行。
+        var run = function (targets) {
+          var t0 = targets && targets[0];
+          if (!t0) { if (typeof onDone === "function") onDone({ ok: false, skipped: true }); return; }
+          submitInstall({ name: bundle.name, id: t0.id || bundle.catalogId, label: bundle.name, spec: updateSpecFor(bundle), kind: "update", key: bundle.name,
+            packageName: bundle.name, expectedVersion: t0.expectedVersion || bundle.latest, previousVersion: bundle.version, gitSpec: bundle.gitSpec,
+            confirmTarget: t0.confirmTarget || confirmTarget }, null, function (outcome) {
+            setUpdateResults(function (previous) {
+              var next = {};
+              var keys = Object.keys(previous);
+              for (var i = 0; i < keys.length; i++) next[keys[i]] = previous[keys[i]];
+              next[bundle.name] = outcome;
+              return next;
+            });
+            if (typeof onDone === "function") onDone(outcome);
+          }, silent === true);
+        };
+        if (confirmTarget) { run([{ confirmTarget: confirmTarget }]); return; }
+        openTrustPreview([{
+          id: bundle.catalogId, name: bundle.name, label: bundle.name,
+          kind: "update", isUpdate: true, spec: updateSpecFor(bundle),
+          expectedVersion: bundle.latest, previousVersion: bundle.version
+        }], run, function () { if (typeof onDone === "function") onDone({ ok: false, skipped: true }); });
       }
 
       /**
@@ -5056,14 +5532,34 @@ function errorCopy(error) {
        * 与「逐个点」共用同一条安装接口与同一份结果记录，所以中途失败也只影响那一条。
        * 卡在「要先批准构建脚本」上就暂停：决定权交回给用户，批准后再点一次即可。
        */
-      function updateAll() {
-        var targets = updateBundles.slice();
+      function updateAll(selectedList) {
         if (batch && batch.running) return;
+        var targets = Array.isArray(selectedList) && selectedList.length ? selectedList.slice() : updateBundles.slice();
+        if (typeof selectedList === "function") targets = updateBundles.slice();
+        // 兼容 React 事件对象作为首参（onClick 直接传 updateAll 时第一参是 event）
+        if (selectedList && typeof selectedList === "object" && !Array.isArray(selectedList)) targets = updateBundles.slice();
         if (!targets.length) {
           setNotice({ kind: "info", text: t("notice.updateAllNone") });
           return;
         }
+        // MARKET-UPDATE-01 / TRUST-01：批量更新只确认一次明确清单（含每个目标的来源与风险三态）。
+        openTrustPreview(targets.map(function (b) {
+          return { id: b.catalogId, name: b.name, label: b.name, kind: "update", isUpdate: true, spec: updateSpecFor(b), expectedVersion: b.latest, previousVersion: b.version };
+        }), function (confirmed) {
+          var byKey = {};
+          for (var ci = 0; ci < confirmed.length; ci++) byKey[confirmed[ci].name] = confirmed[ci];
+          // 用户确认过但预览失败的项不放进可执行清单（不盲装）；确认清单里保留的所有项带上确认指纹。
+          var executable = [];
+          for (var ti = 0; ti < targets.length; ti++) {
+            if (byKey[targets[ti].name]) executable.push(Object.assign({}, targets[ti], { _confirmTarget: byKey[targets[ti].name].confirmTarget }));
+          }
+          runBatchUpdate(executable);
+        });
+      }
+
+      function runBatchUpdate(targets) {
         var done = 0, ok = 0, fail = 0, cancelled = 0, skipped = 0, unknown = 0;
+        var succeededNames = {};
         setBatch({ running: true, total: targets.length, done: 0, ok: 0, fail: 0 });
         setNotice({ kind: "info", text: t("notice.updateAllStart", { count: targets.length }) });
 
@@ -5071,6 +5567,11 @@ function errorCopy(error) {
           // 同上：批量跑到最后时面板若已重挂，至少要把 batch 状态清掉，
           // 否则下一次点「一键更新」会被 `if (batch && batch.running) return;` 挡住。
           setBatch(null);
+          // 更新选择集：去掉本次已成功/已跳过的项（它们不再需要更新），保留失败项可手动勾选重试
+          var nextSel = Object.assign({}, marketViewState.updateSelection || {});
+          for (var sn in succeededNames) if (Object.prototype.hasOwnProperty.call(succeededNames, sn)) delete nextSel[sn];
+          persistViewField("updateSelection", nextSel);
+          setUpdateSelection(nextSel);
           if (!mountedRef.current) return;
           // 跑完批量 = 已经「检查过一轮」：按钮按重读后的结果给「一键更新」或「重新检查」。
           if (stoppedText) setNotice({ kind: "warn", text: stoppedText });
@@ -5079,8 +5580,7 @@ function errorCopy(error) {
             if (cancelled || skipped || unknown) summary += " " + t("notice.batchOther", { cancelled: cancelled, skipped: skipped, unknown: unknown });
             setNotice({ kind: ok === targets.length ? "success" : "warn", text: summary });
           }
-          // **批量只在这里问一次**：每一步都 defer 过（见 noteRestartFrom），
-          // 那些包的 restart-required 已经攒进 restartNamesRef，这里统一问。
+          // 已成功的项从选择集中移除；失败/跳过的项保留在列表里供用户点「重新选择失败项」手动重试，绝不自动重跑。
           maybeAskRestart(null);
           bumpTick();
         }
@@ -5093,14 +5593,24 @@ function errorCopy(error) {
           // 真正要保证的是「下一个包必须被提交」。
           if (done >= targets.length) { finish(null); return; }
           var bundle = targets[done];
-          updateBundle(bundle, true, function (outcome) {
+          // 计划已确认并冻结指纹：直接提交给 submitInstall（每项执行前服务端按 confirmTarget 复核身份/版本）。
+          submitInstall({ name: bundle.name, id: bundle.catalogId, label: bundle.name, spec: updateSpecFor(bundle), kind: "update", key: bundle.name,
+            packageName: bundle.name, expectedVersion: bundle.latest, previousVersion: bundle.version, expectedInstalledVersion: bundle.version,
+            skipIfChanged: true, gitSpec: bundle.gitSpec, confirmTarget: bundle._confirmTarget }, null, function (outcome) {
+            setUpdateResults(function (previous) {
+              var next = {};
+              var keys = Object.keys(previous);
+              for (var i = 0; i < keys.length; i++) next[keys[i]] = previous[keys[i]];
+              next[bundle.name] = outcome;
+              return next;
+            });
             done++;
             // skipped = 那个包本来就在装/更新（守卫挡住），既不是成功也不是失败：
             // 不计数，但要继续推进——否则 step() 断在那一刻，batch 永远 running。
             if (outcome && outcome.skipped) skipped++;
             else if (outcome && outcome.cancelled) cancelled++;
             else if (outcome && outcome.unverified) unknown++;
-            else if (outcome && outcome.ok) ok++; else fail++;
+            else if (outcome && outcome.ok) { ok++; succeededNames[bundle.name] = true; } else fail++;
             setBatch({ running: true, total: targets.length, done: done, ok: ok, fail: fail });
             if (outcome && outcome.pending) { finish(outcome.text); return; }
             step();
@@ -5122,6 +5632,111 @@ function errorCopy(error) {
         }
         setNotice({ kind: "info", text: t("notice.buildsApproved", { name: target.label }) });
         submitInstall(target, target.builds);
+      }
+
+      var exportBusyState = React.useState(false);
+      var exportBusy = exportBusyState[0];
+      var setExportBusy = exportBusyState[1];
+      var compareOpenState = React.useState(false);
+      var compareOpen = compareOpenState[0];
+      var setCompareOpen = compareOpenState[1];
+      var compareTextState = React.useState("");
+      var compareText = compareTextState[0];
+      var setCompareText = compareTextState[1];
+      var compareStateTuple = React.useState({ busy: false, result: null });
+      var compareState = compareStateTuple[0];
+      var setCompareState = compareStateTuple[1];
+      var runExportManifest = function () {
+        if (exportBusy) return;
+        setExportBusy(true);
+        api.exportManifest().then(function (res) {
+          setExportBusy(false);
+          if (!res || !res.manifest) return;
+          try {
+            var blob = new Blob([JSON.stringify(res.manifest, null, 2) + "\n"], { type: "application/json" });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement("a");
+            a.href = url;
+            a.download = "dsh-market-manifest.json";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { try { URL.revokeObjectURL(url); } catch (_) {} }, 5000);
+          } catch (_) {}
+          setNotice({ kind: "success", text: t("export.exported", { count: (res.manifest.packages || []).length }) });
+        }).catch(function (err) {
+          setExportBusy(false);
+          if (mountedRef.current) setNotice({ kind: "error", error: err });
+        });
+      };
+      var runCompareManifest = function () {
+        var raw = (compareText || "").trim();
+        if (!raw || compareState.busy) return;
+        if (raw.length > 60000) {
+          setNotice({ kind: "warn", text: t("export.tooLargeHint") });
+          return;
+        }
+        var textPayload = raw;
+        setCompareState(function (prev) { return { busy: true, result: prev.result }; });
+        api.compareManifest(textPayload).then(function (res) {
+          setCompareState({ busy: false, result: (res && res.comparison) || null });
+        }).catch(function (err) {
+          setCompareState({ busy: false, result: null });
+          if (mountedRef.current) setNotice({ kind: "error", error: err });
+        });
+      };
+      var healthStateTuple = React.useState({ data: null, busy: false });
+      var healthState = healthStateTuple[0];
+      var setHealthState = healthStateTuple[1];
+      var runHealth = function () {
+        if (healthState.busy) return;
+        setHealthState({ data: healthState.data, busy: true });
+        api.health().then(function (res) {
+          if (!mountedRef.current) return;
+          setHealthState({ data: (res && res.health) || null, busy: false });
+        }).catch(function (err) {
+          if (!mountedRef.current) return;
+          setHealthState({ data: healthState.data, busy: false });
+          setNotice({ kind: "error", error: err });
+        });
+      };
+      var staleSnoozeState = React.useState({ count: 0, preview: false });
+      var staleSnooze = staleSnoozeState[0];
+      var setStaleSnooze = staleSnoozeState[1];
+      // 失效规则清理采用按需预览（不随每次列表刷新自动发请求，避免无谓后台读取）：
+      // 初次挂载时若用户展开暂缓分组再查——这里简化为「点击检查失效规则」入口。
+
+      function snoozeBundle(bundle) {
+        api.updateSnooze({ action: "snooze", name: bundle.name, version: bundle.latest }).then(function () {
+          setNotice({ kind: "info", text: t("snooze.done", { name: bundle.name, version: bundle.latest }) });
+          bumpTick();
+        }).catch(function (err) {
+          setNotice({ kind: "error", error: err });
+          bumpTick();
+        });
+      }
+
+      function restoreSnooze(bundle) {
+        api.updateSnooze({ action: "restore", name: bundle.name, version: bundle.latest }).then(function () {
+          setNotice({ kind: "success", text: t("snooze.restored", { name: bundle.name }) });
+          bumpTick();
+        }).catch(function (err) {
+          setNotice({ kind: "error", error: err });
+          bumpTick();
+        });
+      }
+
+      function pruneSnooze(confirm) {
+        api.updateSnooze({ action: "prune", confirm: confirm === true }).then(function (res) {
+          if (!confirm) {
+            setStaleSnooze({ count: res.count || 0, preview: (res.count || 0) > 0 });
+            if (!res.count) setNotice({ kind: "info", text: t("snooze.noStale") });
+          } else {
+            setStaleSnooze({ count: 0, preview: false });
+            setNotice({ kind: "success", text: t("snooze.pruned", { count: res.removed || 0 }) });
+            bumpTick();
+          }
+        }).catch(function (err) { setNotice({ kind: "error", error: err }); });
       }
 
       function refreshCatalog() {
@@ -5316,10 +5931,21 @@ function errorCopy(error) {
       var installedPayload = installed.data || {};
       var allBundles = installedPayload.bundles || [];
       var profileCount = installedCountOf(installedPayload);
+      var pendingRestartNames = (status.data && status.data.pendingRestart && status.data.pendingRestart.names) || [];
       var updateBundles = [];
+      var snoozedBundles = [];
       for (var bundleIndex = 0; bundleIndex < allBundles.length; bundleIndex++) {
         var candidate = allBundles[bundleIndex];
-        if (candidate && candidate.updateAvailable === true && candidate.latest) updateBundles.push(candidate);
+        // 已暂缓分组只看「当前目标版本仍等于被暂缓的版本」——目标版本升了（2.1.1）自然回到可更新列表。
+        if (candidate && candidate.latest && candidate.updateSnoozed === true) {
+          snoozedBundles.push(candidate);
+          continue;
+        }
+        if (candidate && candidate.updateAvailable === true && candidate.latest) {
+          var hasPendingRestart = false;
+          for (var pr = 0; pr < pendingRestartNames.length; pr++) if (pendingRestartNames[pr] === candidate.name) hasPendingRestart = true;
+          updateBundles.push(Object.assign({}, candidate, { pendingRestart: hasPendingRestart }));
+        }
       }
       var updateCount = updateBundles.length;
       var selfPhase = selfUpdate.phase;
@@ -5391,6 +6017,29 @@ function errorCopy(error) {
             },
             onUpdate: updateBundle,
             onUpdateAll: updateAll,
+            selected: updateSelection,
+            onToggleSelect: toggleUpdateSelected,
+            onSelectAll: selectAllUpdates,
+            onSelectFailed: selectFailedUpdates,
+            onUpdateSelected: function (picked) { updateAll(picked); },
+            snoozedBundles: snoozedBundles,
+            onSnooze: snoozeBundle,
+            onRestoreSnooze: restoreSnooze,
+            onPruneSnooze: pruneSnooze,
+            staleSnoozeCount: staleSnooze.count,
+            snoozePrunePreview: staleSnooze.preview,
+            healthData: healthState.data,
+            healthBusy: healthState.busy,
+            onRunHealth: runHealth,
+            exportBusy: exportBusy,
+            onExportManifest: runExportManifest,
+            compareOpen: compareOpen,
+            onToggleCompare: function () { setCompareOpen(!compareOpen); },
+            compareText: compareText,
+            onCompareTextChange: setCompareText,
+            compareBusy: compareState.busy,
+            compareResult: compareState.result,
+            onRunCompare: runCompareManifest,
             onReload: function () { loadInstalled({ announce: true }); },
             onRefreshCatalog: refreshCatalog
           });
@@ -5578,6 +6227,9 @@ function errorCopy(error) {
             onNow: restartNow,
             onLater: dismissRestartAsk
           })
+          : null,
+        trustPreview
+          ? el(TrustPreviewModal, { tp: trustPreview, onClose: function () { setTrustPreview(null); }, onConfirm: confirmTrustPreview })
           : null,
         // 「回到顶部」：与弹窗同级挂在 root 外面 —— 既躲开 e2e [8] 对 root 直接子项的
         // 逐项检查，也不受 root 的 overflow 影响。它自带滚动阈值，未超过时渲染 null。

@@ -35,8 +35,14 @@ check('runInstallJob 在 kind=update 时调用 manager.updateBundle', () => {
   assert.match(host, /manager\.updateBundle\(\s*update\.name,\s*update\.version/, '优先调用官方 updateBundle(name, version)')
 })
 
-check('兼容降级：旧宿主没有 updateBundle 时仍用 installBundle', () => {
-  assert.match(host, /else \{\s*result = await manager\.installBundle\(spec,/, '旧宿主回落路径必须保留')
+check('安全边界：旧宿主没有 updateBundle 时拒绝更新，不回落 installBundle 绕过预检', () => {
+  const runAt = host.indexOf('async function runInstallJob(job) {')
+  const body = host.slice(runAt, runAt + 8000)
+  assert.match(body, /else if \(kind === 'update'\) \{[\s\S]{0,600}return \{ ok: false/, '无 updateBundle 时 kind=update 必须明确返回失败')
+  // 唯一的 installBundle 调用点只能排在 else if (kind === 'update') 拒绝分支之后（即只服务 kind !== 'update'）
+  const guardAt = body.indexOf("else if (kind === 'update') {")
+  const ibAt = body.indexOf('result = await manager.installBundle(spec,')
+  assert.ok(guardAt !== -1 && ibAt > guardAt, 'installBundle 分支只能排在 update 拒绝分支之后')
 })
 
 check('officialUpdateTarget 支持 npm semver 与 git pinned commit，拒绝垃圾版本', () => {
@@ -74,7 +80,8 @@ check('显式 spec 仍必须落在目录里', () => {
 check('install() 的显式 spec 匹配仍只认 spec/npm/url，不认 name', () => {
   const start = host.indexOf('async install(req, res)')
   const body = host.slice(start, start + 4000)
-  assert.match(body, /sameKey\(item\.spec, spec\) \|\| sameKey\(item\.npm, spec\) \|\| sameKey\(item\.url, spec\)/, '匹配键保持 spec/npm/url')
+  assert.match(body, /resolveCatalogTarget\(items,/, '目标由纯函数 resolveCatalogTarget 解析（可信键为目录 id / npm / 仓库身份 / 目录 spec）')
+  assert.doesNotMatch(body, /sameKey\(item\.name,/, '不把显示名加进可信 spec 匹配键')
 })
 
 console.log('\n[4] 错误的可诊断性')

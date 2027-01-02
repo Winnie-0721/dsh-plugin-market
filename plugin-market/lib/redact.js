@@ -35,7 +35,6 @@ function redactHome(text) {
   return out
 }
 
-
 const RULES = [
   [/([a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/gi, '$1***@'],
   [/\b(bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi, '$1***'],

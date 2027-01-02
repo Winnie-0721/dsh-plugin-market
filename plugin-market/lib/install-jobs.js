@@ -33,8 +33,6 @@ import { randomUUID } from 'node:crypto'
 import { createRedactedRing } from './redact.js'
 
 /** 作业状态机：queued → running → (succeeded | failed | cancelled)。 */
-export const INSTALL_JOB_STATES = new Set(['queued', 'running', 'succeeded', 'failed', 'cancelled'])
-
 /** 已完成作业的保留时长：够用户回来看结果，又不会让内存无限涨。 */
 export const FINISHED_JOB_TTL_MS = 30 * 60 * 1000
 
@@ -190,6 +188,13 @@ export function createInstallJobQueue(options = {}) {
         expectedVersion: job.expectedVersion,
         gitSpec: job.gitSpec,
         bundleName: job.bundleName,
+        // TRUST-01：身份与 expected 字段必须随作业进 runInstallJob，否则异步路径静默丢失。
+        expectedNpm: job.expectedNpm ?? null,
+        expectedNpmVersion: job.expectedNpmVersion ?? null,
+        expectedInstalledVersion: job.expectedInstalledVersion ?? null,
+        catalogId: job.catalogId ?? null,
+        skipIfChanged: job.skipIfChanged === true,
+        repoIdentity: job.repoIdentity ?? null,
         cancelRequested: job.cancelRequested
       })
       // runJob 的返回值有两种形状：`{ ok, payload }`（正常，payload 是原 /install 响应）
@@ -213,6 +218,11 @@ export function createInstallJobQueue(options = {}) {
         } else {
           job.state = 'succeeded'
         }
+      } else if (outcome !== null && typeof outcome === 'object' && outcome.skipped === true) {
+        // UPDATE-01：计划执行前重读发现版本/来源变化 → 明确标「跳过」，不冒充失败也不冒充成功。
+        job.state = 'failed'
+        job.payload = { ...(outcome.payload ?? {}), skipped: true, application: 'failed', changed: false, error: outcome.error ?? outcome.payload?.error ?? { code: 'target-changed', message: '目标已变化，已跳过' } }
+        job.error = Object.assign({ code: 'target-changed' }, (outcome.error || job.payload.error || {}), { skipped: true })
       } else {
         job.state = 'failed'
         job.payload = outcome?.payload ?? null
@@ -314,6 +324,12 @@ export function createInstallJobQueue(options = {}) {
       expectedVersion: typeof input.expectedVersion === 'string' && input.expectedVersion !== '' ? input.expectedVersion : undefined,
       gitSpec: typeof input.gitSpec === 'string' && input.gitSpec !== '' ? input.gitSpec : undefined,
       bundleName: typeof input.bundleName === 'string' && input.bundleName !== '' ? input.bundleName : undefined,
+      expectedNpm: typeof input.expectedNpm === 'string' && input.expectedNpm !== '' ? input.expectedNpm : null,
+      expectedNpmVersion: typeof input.expectedNpmVersion === 'string' && input.expectedNpmVersion !== '' ? input.expectedNpmVersion : null,
+      expectedInstalledVersion: typeof input.expectedInstalledVersion === 'string' && input.expectedInstalledVersion !== '' ? input.expectedInstalledVersion : null,
+      catalogId: typeof input.catalogId === 'string' && input.catalogId !== '' ? input.catalogId : null,
+      skipIfChanged: input.skipIfChanged === true,
+      repoIdentity: input.repoIdentity !== null && typeof input.repoIdentity === 'object' ? input.repoIdentity : null,
       requestId: typeof input.requestId === 'string' && input.requestId !== '' ? input.requestId : randomUUID(),
       approvedBuilds: Array.isArray(input.approvedBuilds) ? input.approvedBuilds.filter((x) => typeof x === 'string' && x !== '') : [],
       state: 'queued',

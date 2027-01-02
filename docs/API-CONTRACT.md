@@ -212,6 +212,26 @@ Query 参数（全部可选，未知参数忽略）：
 - `plugins` 投影 `pluginManager.listPlugins()`，额外字段：`title`（本地化标题，取不到为 `null`）、`bundle`（该 entry 所属 bundle 名，取不到为 `null`）。
 - `manager.available=false` 时：`bundles: []`、`plugins: []`，并额外返回 `"manager": { "available": false }`。
 
+### 2.3.1 `POST /plugin-market/install-preview`（MARKET-TRUST-01）
+
+点击安装/更新时的预检端点（只读，不安装、不写 profile）。请求体 64 KiB 上限、要求同源 + owner。
+
+请求：`{ "id": "owner/name"（或 "name" / "spec"）, "kind": "install" | "update", "installedVersion": "1.0.0"（可选） }`。
+服务端用纯函数 `resolveCatalogTarget(items, { id, name, spec })` 从当前目录快照解析唯一可信目标（与 §2.4 提交同一函数）：
+- 可信匹配键：目录 ID（精确/大小写不敏感）→ 规范化 npm 包名（含 scope）→ Git 仓库身份（host + owner/repo + 可选子目录）→ 目录 spec/url。
+- 显示名仅作**唯一候选建议**（`via: "name-suggestion"`），重名返回 `400`（code `bad-request` / 预览 `ambiguous`）；显式给 `id`/`spec` 查无此条不回退显示名。
+
+响应 `{ ok: true, preview: { ... } }`：
+- `id` / `name` / `owner` / `version`：目录条目的可信身份与版本；
+- `sourceKind`（`npm` / `git` / `tarball` / `unknown`）与 `source`（`{ label, portable }`，不含凭据段）；
+- `npm` / `npmVersion`、`repo`（`host/owner/repo` 小写键）/ `path` / `commit`（完整 40 位 commit，否则 null）；
+- `risk`：目录能力扫描风险三态 `{ state: "unscanned" | "none-found" | "found", redLines: [...], checkedAt }`——**未扫描永不标为安全**；
+- `inspect`：宿主支持 `pluginManager.inspect` 时调用它核验目录 spec（仅点击时调用，不开目录全量预检）：
+  - registry：`{ state: "verified-registry", name, version, bundle, nameMatches, versionMatches, registry }`；拒绝时 `{ state: "refused", problem }`；
+  - git / tarball：**只能确认来源形式与主机**，返回 `{ state: "form-only", kind, host }`——绝不标为「已通过兼容或源码审核」；
+  - 宿主无 `inspect`：`{ state: "unsupported" }`，风险三态仍取自目录扫描。
+- `fingerprint`：目标身份指纹（含 id、kind、npm、version、repo、commit、spec、tarball、能力扫描字段）。客户端提交安装/更新时作为 `confirmTarget` 带回。
+
 ### 2.4 `POST /plugin-market/install`
 
 Git 更新的 `gitSpec` 必须指向目录内同一仓库，包含完整 40 位提交哈希。缺少有效目标或宿主不支持 Git 更新时拒绝操作。只有旧宿主没有 `updateBundle` 且目标为有效 npm 包时才允许更新降级到 `installBundle`。作业快照可携带 `expectedVersion` 和 `packageName`，用于页面重载后核对结果。
@@ -231,7 +251,9 @@ Git 更新的 `gitSpec` 必须指向目录内同一仓库，包含完整 40 位�
   **状态码区分「有没有真的新起作业」**（真机实测后修正）：
   `202` = 新起了一个作业（去追结果）；`200` = 没有新起——已在队列里（`deduped`）
   或刚装好过（`alreadyDone`）。把后两者也说成「已受理」是撒谎：客户端会以为又要等一轮。
-- `spec` 可省略：服务端按 `name`（目录 id 或 npm 名，大小写不敏感）在目录里查 `spec`。
+- `id` / `name` / `spec` 至少给一个：服务端统一调用纯函数 `resolveCatalogTarget(items, { id, name, spec })` 在目录里解析唯一条目。安装使用的 `spec` **一律取目录条目自己的 `hit.spec`**（npm 钉版本规则不变），绝不把客户端传入的 `spec`、`registry`、`version` 或下载 URL 原样传给 `installBundle`。显示名 `name` 仅在唯一命中时作建议，重名返回 `400 bad-request`；显式 `id` / `spec` 查无此条返回 `400 not-in-catalog`。
+- `confirmTarget`（MARKET-TRUST-01，可选）：客户端把预览返回的 `fingerprint` 原样带回；服务端按当前目录快照重算目标指纹，不一致时返回 `409 target-changed`（要求重新确认，绝不悄悄装新换的目标）。老客户端不带 `confirmTarget` 保持兼容。
+- `expected` 传参：当目标具有可确认的 npm 包名与精确 semver 版本时，宿主 `installBundle` 的 `options.expected = { name, version }` 会被带上，由宿主在产物加载前拒绝版本/包名不符或新增额外直接依赖的安装并回滚。
 - `spec` 显式给出时必须在目录里存在（等于某个条目的 `spec`、`npm` 或 `url`），否则 `400 not-in-catalog`（安全约束：只允许装目录内的插件）。
 - **`kind`（v1.3.0，可选）**：`"install"` 或 `"update"`。客户端把「更新到 x.y.z」标成 `"update"`。
   服务端**只在 `kind === "update"` 时**把 spec 改写成 npm tarball URL
@@ -453,6 +475,31 @@ Git 更新的 `gitSpec` 必须指向目录内同一仓库，包含完整 40 位�
 （前 10s 每 500ms，之后 1.5s，出错退到 3s）→ 终态后走**与同步路径完全相同**的收尾
 （`handleInstallResult`：pendingBuilds 保留确认条 / restart 弹窗 / 批量 defer）。
 挂载时拉一次 `/install-jobs` 并重新订阅 `active` 里的作业——**刷新页面不丢进度**。
+
+### 2.4.2 `GET/POST /plugin-market/update-snooze`（MARKET-UPDATE-02）
+
+按 profile 持久化「暂缓某个版本」规则（`<profileDir>/market-update-snooze.json`，`{ schemaVersion: 1, items: [{ packageIdentity, targetVersion, snoozedAt }] }`）：
+- 规则绑定 `packageIdentity + targetVersion`（身份含来源类别，同名异源不继承），单条版本必须是精确 SemVer、字段长度受限、最多 200 条，使用无原型映射与串行原子写入；损坏或未知 schema 安全退化为空列表并在 `warning` 中提示，不阻断市场。
+- `POST` 请求体 `{ action: 'snooze' | 'restore' | 'prune', name?, version?, confirm? }`（同源 + owner，64 KiB 上限）：
+  - `snooze` / `restore`：需给 `name` 与 `version`，服务端重读已装与当前目录核对身份与目标版本；目标版本已变化返回 `409 target-changed`。
+  - `prune`（清理失效规则）：默认 `confirm !== true` 只返回 `{ preview: true, staleKeys, count }` 不写盘；`confirm: true` 才删除这些失效键（不清空其它设置）。
+- `GET /plugin-market/installed` 中每条 bundle 增加 `packageIdentity` 与 `updateSnoozed`（当前 `latest` 等于被暂缓版本时为 true），顶层增加 `actionableUpdateCount`（未暂缓可执行更新数）。客户端角标只统计未暂缓项；目录不可用时角标为未知，不显示 0。
+
+### 2.4.3 `GET /plugin-market/health`（MARKET-HEALTH-01）
+
+只读体检（owner 门禁；不做后台循环扫描、不自动修复）：
+- 响应 `{ ok, health: { checkedAt, profile, hostVersion, sources, verdict, findings }, recentOps, summaryWarning }`。
+- `verdict`：`'ok' | 'warnings' | 'issues' | 'unknown'`。宿主 `pluginManager` 不可用或读取 bundles 失败时 `verdict === 'unknown'`（绝不显示全绿）。
+- `findings` 分类：`manager-unavailable`、`bundles-read-failed`、`bundle-load-error`、`plugin-fiber-failed`、`enabled-but-not-running`、`update-source-unverified`、`pending-restart`、`catalog-unavailable`、`catalog-stale`、`restore-failed`、`update-unverified`、`manifest-warning`。每项带 `severity`（error/warn/info）、`package`、`evidence`、`suggestion`、`fixableHere: false`；正常停用的包与官方受保护的包不列为故障。
+- `recentOps` 存于 `<profileDir>/market-op-summary.json`：最多 50 条、30 天，每条仅 `{ at, kind, packageName, version, code }`——不含原始日志、路径、配置、凭据或带查询参数的 URL；损坏/未知 schema 安全退化。
+
+### 2.4.4 `GET /plugin-market/export-manifest` 与 `POST /plugin-market/compare-manifest`（MARKET-EXPORT-01）
+
+- `GET /export-manifest`（owner）：从官方 `listBundles` 导出第三方插件清单 `{ ok, manifest: { schemaVersion: 1, kind: 'dsh-market-manifest', exportedAt, dshVersion, packages: [{ name, version, portable, source, enabled }] } }`。私有源、`file:`/`link:`、本机绝对路径、含凭据/查询参数的 URL 与非公开 git 主机均标 `portable: false, source: null`，绝不泄漏路径/凭据/主机。不导出包配置、环境变量、密钥或日志。
+- `POST /compare-manifest`（同源 + owner，64 KiB 上限）：请求 `{ manifest: <JSON 对象或 JSON 字符串> }`，只读返回 `comparison`：
+  - `alreadyInstalled`（已装且版本一致）、`versionDifferent`（版本不同）、`missingCatalogMatched`（未装但匹配当前可信目录，附 `catalogId` 与目录版本，仅提示）、`missingUnknown`（未装且目录无匹配或目录不可用）、`sourceConflict`（同名已装但来源身份不同）、`unportable`（不可移植项），附 `summary` 计数。
+  - 拒绝：非 JSON / 非对象（`invalid-json`/`invalid-schema`）、不支持 `schemaVersion`（`unsupported-schema`）、超过 256 KiB 或 1000 条（413 `too-large`）、非法包名/版本（`invalid-entry`）；重复包名去重并在 `duplicatesIgnored` 中列出。
+  - 全程只读：绝不自动安装、降级、卸载、改启停或请求清单中的任何 URL。
 
 ### 2.5 `POST /plugin-market/remove`
 

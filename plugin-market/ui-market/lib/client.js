@@ -40,23 +40,25 @@ var STYLES = `
 }
 .dshpm-panelBadge[data-compact="true"] { position:absolute; top:5px; right:5px; min-width:14px; height:14px; padding:0 3px; font-size:9px; }
 
+
 .dshpm-root { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:16px clamp(16px,3vw,32px) 32px; color:var(--dsw-alias-label-primary,#0f1115); background:var(--dsw-alias-bg-base,#fff); }
-/* 面板根是「定高 + 可滚动」的 flex 列，直接子项默认 flex-shrink:1；而 flex 项一旦带非 visible 的
-   overflow，它的**自动最小尺寸就变成 0**——于是全部溢出量都压到它身上，文字被裁成一条。真实截图
-   就是这样：当年的页内通知条自然高度 36px，实际只渲染 16px，提示只剩半行。正确行为是「根本身滚动」，
-   所以直接子项一律不参与收缩。最小复现与实测数据见 verify/REPORT.md §12.12。
-   （通知条已改成 position:fixed 的悬浮气泡，不再参与文档流，也就压不到它了；这条规则仍然管着
-   横幅、页签、网格这些可能带 overflow 的区块。） */
+/* 由面板滚动，避免 flex 收缩裁掉内联提示和标签栏。 */
 .dshpm-root > * { flex:0 0 auto; }
 
-/* 页签栏高度是**固定**的：按钮统一 min-height/行高与内边距，带角标（可更新页）和不带角标的
-   页签一样高——后续新增页面加角标、加图标都不会把这一行撑高，三个页面永远从同一处开始。 */
-.dshpm-tabs { display:flex; align-items:stretch; gap:4px; border-bottom:1px solid var(--dsw-alias-border-l1,#0000000a); }
-.dshpm-tab { display:inline-flex; align-items:center; gap:4px; box-sizing:border-box; min-height:32px; border:none; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); font:inherit; font-size:.93em; line-height:20px; padding:6px 10px; cursor:pointer; border-bottom:2px solid transparent; }
-.dshpm-tab[data-active="true"] { color:var(--dsw-alias-label-primary,#0f1115); border-bottom-color:var(--dsw-alias-brand-primary,#4176e6); }
+/* 根据嵌入面板的可用宽度排版，侧栏展开时也可切换窄版。 */
+.dshpm-root { container:dshpm / inline-size; --pm-line:var(--dsw-alias-border-l2,#0000001a); --pm-muted:var(--dsw-alias-label-secondary,#61666b); --pm-soft:color-mix(in srgb,currentColor 4%,transparent); }
+.dshpm-marketBar { display:flex; align-items:center; justify-content:space-between; gap:6px 20px; flex-wrap:wrap; border-bottom:1px solid var(--pm-line); }
+.dshpm-tabs { display:flex; align-items:stretch; gap:20px; }
+.dshpm-tab { display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; min-height:40px; border:none; background:transparent; color:var(--pm-muted); font:inherit; font-size:.93em; line-height:20px; padding:6px 0 10px; cursor:pointer; }
+.dshpm-tab[data-active="true"] { color:var(--dsw-alias-label-primary,#0f1115); font-weight:600; }
+.dshpm-embeddedMeta { font-size:.79em; color:var(--pm-muted); padding-bottom:4px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+@container dshpm (max-width: 700px) {
+  .dshpm-embeddedMeta { order:-1; flex-basis:100%; padding:0; }
+}
 .dshpm-tab:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-installed { display:flex; flex-direction:column; gap:14px; min-width:0; padding-top:4px; }
 .dshpm-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.dshpm-search { display:flex; align-items:center; gap:6px; flex:1 1 220px; min-width:180px; padding:5px 8px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-search { display:flex; align-items:center; gap:6px; flex:1 1 160px; min-width:0; box-sizing:border-box; min-height:38px; padding:6px 12px; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); }
 .dshpm-search:focus-within { border-color:var(--dsw-alias-brand-primary,#4176e6); }
 .dshpm-searchIcon { flex:none; display:inline-flex; color:var(--dsw-alias-label-secondary,#61666b); }
 .dshpm-input { flex:1 1 auto; min-width:0; border:none; outline:none; background:transparent; color:inherit; font:inherit; font-size:.93em; }
@@ -64,24 +66,39 @@ var STYLES = `
    （按 accent-color 上色），与 .dshpm-search 里那颗并排——用户截图里的「两个清除键」。
    实测（headless Edge 聚焦态截图对比）：appearance 与 display 任一都能让它消失，两个都写最稳。 */
 .dshpm-input::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; display:none; }
-.dshpm-select { border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:inherit; font:inherit; font-size:.86em; padding:5px 6px; }
+.dshpm-select { box-sizing:border-box; min-height:38px; min-width:100px; max-width:100%; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:inherit; font:inherit; font-size:.86em; padding:5px 6px; }
 .dshpm-iconBtn { flex:none; display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:none; border-radius:var(--dsw-radius-md,12px); background:transparent; color:var(--dsw-alias-label-secondary,#61666b); cursor:pointer; }
 .dshpm-iconBtn:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
 .dshpm-iconBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
-.dshpm-chips { display:flex; gap:6px; flex-wrap:wrap; }
-.dshpm-chip { border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:999px; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); font:inherit; font-size:.86em; padding:3px 10px; cursor:pointer; }
+.dshpm-chips { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.dshpm-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; overflow-wrap:anywhere; border:0; border-radius:var(--dsw-radius-md,12px); background:transparent; color:var(--pm-muted); font:inherit; font-size:.86em; line-height:20px; padding:5px 10px; cursor:pointer; }
+.dshpm-chipCount { color:var(--dsw-alias-label-tertiary,#81858c); font-size:.86em; font-variant-numeric:tabular-nums; }
 .dshpm-chip:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
-.dshpm-chip[data-active="true"] { border-color:var(--dsw-alias-brand-primary,#4176e6); color:var(--dsw-alias-brand-primary,#4176e6); }
+.dshpm-chip[data-active="true"] { background:var(--dsw-alias-interactive-bg-hover,#2631480f); color:var(--dsw-alias-label-primary,#0f1115); font-weight:600; }
+.dshpm-moreFilters[aria-expanded="true"] svg { transform:rotate(180deg); }
+.dshpm-categorySelect { display:none; }
+@container dshpm (max-width: 680px) {
+  .dshpm-chips { display:none; }
+  .dshpm-categorySelect { display:block; flex:1; min-width:0; }
+  .dshpm-search { flex-basis:100%; }
+}
 .dshpm-chip:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
 
-.dshpm-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:12px; }
-.dshpm-card { display:flex; flex-direction:column; gap:8px; box-sizing:border-box; padding:14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
-.dshpm-cardHead { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; }
-.dshpm-cardName { margin:0; font-size:.93em; font-weight:600; overflow-wrap:anywhere; }
-.dshpm-cardOwner { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
-.dshpm-cardDesc { margin:0; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; line-height:1.5; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.dshpm-cardMeta { display:flex; align-items:center; gap:12px; flex-wrap:wrap; color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
-.dshpm-cardActions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:auto; }
+.dshpm-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 17.5em),1fr)); gap:14px; }
+.dshpm-card { display:flex; flex-direction:column; min-width:0; gap:12px; box-sizing:border-box; padding:16px; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-cardHead { display:flex; align-items:center; gap:10px; }
+.dshpm-pluginMark { flex:none; width:38px; height:38px; border-radius:11px; display:inline-grid; place-items:center; background:color-mix(in srgb,var(--pm-ink) 11%,transparent); color:color-mix(in srgb,var(--pm-ink) 76%,var(--dsw-alias-label-primary,#0f1115)); }
+.dshpm-cardIdentity { flex:1; min-width:0; }
+.dshpm-cardName, .dshpm-cardOwner, .dshpm-cardCategory { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.dshpm-cardName { margin:0; font-size:.93em; font-weight:600; line-height:1.5; }
+.dshpm-cardOwner { color:var(--pm-muted); line-height:1.5; font-size:.79em; }
+.dshpm-cardDesc, .dshpm-updateDesc { margin:0; color:var(--pm-muted); font-size:.86em; line-height:1.6; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.dshpm-cardDesc { min-height:3.2em; }
+.dshpm-cardMeta { display:flex; align-items:center; gap:12px; margin-top:auto; color:var(--pm-muted); font-size:.79em; font-variant-numeric:tabular-nums; }
+.dshpm-cardCategory { margin-left:auto; min-width:0; }
+.dshpm-cardActions { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; padding-top:10px; border-top:1px solid var(--dsw-alias-border-l1,#0000000a); }
+.dshpm-cardActions .dshpm-btn { min-height:30px; padding:4px 12px; justify-content:center; overflow-wrap:anywhere; }
+.dshpm-cardActions .dshpm-btn--quiet { margin-left:-8px; }
 .dshpm-detail { display:flex; flex-direction:column; gap:8px; padding-top:8px; border-top:1px solid var(--dsw-alias-border-l1,#0000000a); font-size:.86em; }
 /* ── 详情对话框（用户要求：弹出对话框，参照会话清理的「确认删除」框）──────────
    演进史（别再退回前两版）：
@@ -189,6 +206,8 @@ var STYLES = `
 .dshpm-btn--quiet { border-color:transparent; background:transparent; color:var(--dsw-alias-label-secondary,#61666b); }
 .dshpm-badge { border-radius:999px; padding:1px 7px; font-size:.71em; border:1px solid var(--dsw-alias-border-l1,#0000000a); color:var(--dsw-alias-label-secondary,#61666b); }
 
+
+
 /* ── 回执气泡（Android toast 那种）：position:fixed 悬在视口**底部居中**，不占文档流——
    出现或消失都不推动布局，也不用滚动才看得见。旧版是页内提示条：挤在头部下面一格，
    还得靠根节点滚到那一页才看得见。kind 仍用 data-kind 表达，图标配色不变。 */
@@ -264,52 +283,66 @@ var STYLES = `
    内容长时按内容高度、由面板根自己滚动。收缩权仍是 0，所以任何区块都不会被压扁（§12.12）。 */
 .dshpm-root > .dshpm-page { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; flex:1 0 auto; width:100%; }
 
+
+
+
+
 .dshpm-rowMeta { color:var(--dsw-alias-label-secondary,#61666b); font-size:.79em; }
 
+
+
 .dshpm-sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
-/* ── 头部两个按钮：更新插件（带计数角标）与市场自更新 ── */
+.dshpm-count { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; box-sizing:border-box; padding:0 5px; border-radius:999px; background:var(--dsw-alias-interactive-bg-hover,#2631480f); color:var(--dsw-alias-label-primary,#0f1115); font-size:.79em; font-weight:600; }
 
-.dshpm-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:2px; padding:0 4px; border-radius:999px; background:var(--dsw-alias-state-warn-primary,#f59e0b); color:var(--dsw-alias-label-primary-foreground,#fff); font-size:.71em; font-weight:600; line-height:1; }
-
-/* ── 可更新插件面板：就地展开，不遮挡列表、不制造第二个滚动容器 ── */
-/* 可更新页是**整页页签**，不再是会折叠的抽屉：所以这里不写 max-height / overflow:hidden——
-   那两样是为了「收起时高度归 0」，留着反而会把很长的更新列表裁掉（列表高 > 1600px 时）。 */
-.dshpm-updatesPanel { display:flex; flex-direction:column; gap:12px; box-sizing:border-box; padding:14px 16px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
-/* 但作为**整页内容**（第三个页签）时它不应该是「页里的另一张卡片」：卡片自带的内边距会把这一页的
-   第一行文字往下推 12px，于是三个页签切来切去看上去就不齐（用户报的「高度不对齐」）。页面节距一律
-   交给统一外壳 .dshpm-page 负责，这里只保留结构。基类规则留着，便于将来别处复用这张卡片。 */
-.dshpm-updatesPage { padding:0; border:none; background:transparent; }
-.dshpm-drawerHead { display:flex; align-items:flex-start; gap:8px; }
-/* 可更新页页头右侧的两个按钮（检查更新状态机 / 插件市场更新），窄屏下换行到标题下面。 */
-
-.dshpm-drawerIcon { flex:none; display:inline-flex; margin-top:2px; color:var(--dsw-alias-brand-primary,#4176e6); }
-.dshpm-drawerHeading { flex:1 1 auto; min-width:0; }
-.dshpm-drawerTitle { font-weight:600; }
-.dshpm-drawerSubtitle { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-
-.dshpm-drawerBody { display:flex; flex-direction:column; gap:8px; }
-.dshpm-drawerList { display:flex; flex-direction:column; gap:8px; }
-.dshpm-drawerLoading { display:flex; align-items:center; gap:6px; color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; }
-
-.dshpm-updateRow { display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap; box-sizing:border-box; padding:12px 14px; border:1px solid var(--dsw-alias-border-l1,#0000000a); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-base,#fff); }
-.dshpm-updateMain { flex:1 1 240px; min-width:0; display:flex; flex-direction:column; gap:4px; }
-.dshpm-updateName { font-weight:600; overflow-wrap:anywhere; }
-.dshpm-updateVersions { display:flex; align-items:center; gap:6px; font-size:.86em; color:var(--dsw-alias-label-secondary,#61666b); }
-.dshpm-versionFrom { text-decoration:line-through; opacity:.75; }
-.dshpm-versionTo { color:var(--dsw-alias-state-success-primary,#22c55e); font-weight:600; }
-/* 箭头此前只有类名没有样式（引入了类名却漏了规则），会继承整行的字号与颜色，
-   与两侧的版本号不一致。显式给它次要色 + 稍小字号。 */
-.dshpm-versionArrow { color:var(--dsw-alias-label-tertiary,#81858c); font-size:.93em; }
-/* 有旧数据但这次读取失败时的提示条：黄色、一行、带重试。 */
-.dshpm-staleNote { display:flex; align-items:center; gap:6px; box-sizing:border-box; padding:8px 10px; border:1px solid var(--dsw-alias-state-warn-primary,#f59e0b); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); color:var(--dsw-alias-state-warn-primary,#f59e0b); font-size:.86em; }
-.dshpm-staleNote .dshpm-btn { margin-left:auto; flex:none; }
-.dshpm-updateDesc { color:var(--dsw-alias-label-secondary,#61666b); font-size:.86em; overflow-wrap:anywhere; }
-.dshpm-updateActions { flex:none; display:flex; align-items:center; gap:8px; }
-.dshpm-updateResult { display:flex; align-items:center; gap:6px; font-size:.86em; color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-updateResult[data-ok="false"] { color:var(--dsw-alias-state-error-primary,#ec1313); }
-.dshpm-updateRow[data-busy="true"] { border-color:var(--dsw-alias-brand-primary,#4176e6); }
-.dshpm-updateRow[data-done="true"] { border-color:var(--dsw-alias-state-success-primary,#22c55e); }
-.dshpm-updateRow--ghost { height:62px; border-style:dashed; background:var(--dsw-alias-bg-skeleton,#0000000a); }
+.dshpm-updatesPanel { display:flex; flex-direction:column; gap:12px; min-width:0; padding-top:6px; }
+.dshpm-drawerHead, .dshpm-selfBanner { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.dshpm-drawerHeading { flex:1 1 150px; min-width:0; overflow-wrap:anywhere; }
+.dshpm-drawerTitle { margin:0; font-size:1.1em; line-height:1.5; font-weight:600; }
+.dshpm-drawerSubtitle { margin-top:3px; color:var(--pm-muted); font-size:.86em; line-height:1.5; }
+.dshpm-selfBanner { justify-content:space-between; padding:12px 16px; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-md,12px); }
+.dshpm-updateAll, .dshpm-updateActions .dshpm-btn { min-height:34px; justify-content:center; padding:6px 14px; font-weight:500; }
+.dshpm-drawerList { --pm-columns:minmax(0,1fr) minmax(12em,20%) auto; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-updateLabels, .dshpm-updateRow { display:grid; grid-template-columns:var(--pm-columns); align-items:center; gap:12px 20px; padding:18px 20px; }
+.dshpm-updateLabels { padding-block:10px; font-size:inherit; border-radius:var(--dsw-radius-lg,16px) var(--dsw-radius-lg,16px) 0 0; background:var(--pm-soft); }
+.dshpm-updateLabels span { font-size:.79em; font-weight:500; color:var(--pm-muted); }
+.dshpm-updateLabels span:nth-child(2) { text-align:center; }
+.dshpm-updateLabels span:last-child { text-align:right; padding-right:2em; }
+.dshpm-updateRow { border-top:1px solid var(--pm-line); }
+.dshpm-updateRow:last-child { border-radius:0 0 var(--dsw-radius-lg,16px) var(--dsw-radius-lg,16px); }
+.dshpm-updateRow:hover, .dshpm-updateRow[data-busy="true"] { background:var(--pm-soft); }
+.dshpm-updateMain { display:flex; gap:12px; align-items:flex-start; min-width:0; }
+.dshpm-updateText { min-width:0; }
+.dshpm-updateName { font-weight:600; line-height:1.5; overflow-wrap:anywhere; }
+.dshpm-updateDesc { margin-top:4px; }
+.dshpm-updateVersions { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:10px; font-size:.86em; color:var(--pm-muted); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.dshpm-versionFrom { text-align:right; }
+.dshpm-versionArrow { color:var(--dsw-alias-label-tertiary,#81858c); }
+.dshpm-versionTo { color:color-mix(in srgb,#0baf76 66%,var(--dsw-alias-label-primary,#0f1115)); background:color-mix(in srgb,#0baf76 10%,transparent); font-weight:600; padding:3px 7px; border-radius:6px; justify-self:start; }
+.dshpm-updateActions { display:flex; justify-content:flex-end; }
+.dshpm-updateActions .dshpm-btn { max-width:100%; overflow-wrap:anywhere; }
+.dshpm-updateResult, .dshpm-staleNote, .dshpm-drawerLoading { display:flex; align-items:center; gap:6px; font-size:.86em; line-height:1.5; color:var(--pm-muted); overflow-wrap:anywhere; }
+.dshpm-updateResult { margin-top:6px; color:var(--dsw-alias-state-success-primary,#22c55e); }
+.dshpm-updateResult[data-ok="false"] { color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#ec1313) 75%,var(--dsw-alias-label-primary,#0f1115)); }
+.dshpm-updateResult svg, .dshpm-staleNote svg { flex:none; }
+.dshpm-staleNote { flex-wrap:wrap; padding:10px 14px; border-radius:var(--dsw-radius-md,12px); background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 8%,transparent); }
+.dshpm-staleNote > span { flex:1 1 140px; }
+.dshpm-staleNote .dshpm-btn { margin-left:auto; }
+.dshpm-drawerLoading { padding:12px 16px; }
+.dshpm-updateRow--ghost { min-height:54px; background:var(--dsw-alias-bg-skeleton,#0000000a); }
+@container dshpm (max-width: 760px) {
+  .dshpm-updateLabels { display:none; }
+  .dshpm-updateRow { grid-template-columns:minmax(0,1fr) auto; gap:12px; padding:16px; }
+  .dshpm-updateLabels + .dshpm-updateRow { border-top:none; }
+  .dshpm-updateMain { grid-column:1 / -1; }
+  .dshpm-updateVersions { display:flex; gap:8px; padding-left:50px; min-width:0; }
+  .dshpm-versionFrom { text-align:left; }
+}
+@container dshpm (max-width: 430px) {
+  .dshpm-updateVersions { padding-left:0; }
+  .dshpm-updateActions .dshpm-btn { padding:5px 10px; }
+  .dshpm-updateRow { padding:14px; }
+  .dshpm-updateAll { flex:1 0 auto; }
+}
 
 /* ───────────────────────────── 动效 ─────────────────────────────
    三条原则，改这里之前先读：
@@ -317,6 +350,9 @@ var STYLES = `
    2. 只动 transform / opacity / max-height，不动宽高与位置，避免列表重排抖动；
    3. 升入类动画一律用 backwards 填充：用 forwards/both 会把 transform 钉在末帧，
       卡片 hover 的 translateY 与按钮 active 的缩放就再也生效不了。 */
+
+
+
 
 .dshpm-btn { transition:background-color .16s ease, border-color .16s ease, color .16s ease, transform .12s ease; }
 .dshpm-btn:hover:not(:disabled) { box-shadow:var(--dsw-shadow-lv1,0 2px 4px 0 #0000000d); }
@@ -332,7 +368,7 @@ var STYLES = `
    于是两行骨架屏同时淡入一次就不动了，不再表示「正在加载」。
    用双类选择器（0,2,0）把这条钉死，不依赖规则先后顺序。 */
 .dshpm-updateRow.dshpm-updateRow--ghost { animation:dshpm-pulse 1.4s ease-in-out infinite; }
-.dshpm-updateRow:hover { transform:translateX(2px); }
+
 .dshpm-chip { transition:background-color .16s ease, color .16s ease, border-color .16s ease, transform .16s ease; }
 .dshpm-chip:hover { transform:translateY(-1px); }
 .dshpm-chip[data-active="true"] { animation:dshpm-pop .18s ease-out backwards; }
@@ -340,7 +376,7 @@ var STYLES = `
 .dshpm-tab { position:relative; border-bottom-color:transparent; transition:color .18s ease; }
 /* 两个页签的底线用同一个 transform 时长反向缩放：视觉上就是从一边滑到另一边。 */
 .dshpm-tab[data-active="true"] { border-bottom-color:transparent; }
-.dshpm-tab::after { content:""; position:absolute; left:10px; right:10px; bottom:0; height:2px; border-radius:2px; background:var(--dsw-alias-brand-primary,#4176e6); transform:scaleX(0); transform-origin:right center; transition:transform .18s cubic-bezier(.4,0,.2,1); }
+.dshpm-tab::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:2px; border-radius:2px; background:var(--dsw-alias-brand-primary,#4176e6); transform:scaleX(0); transform-origin:right center; transition:transform .18s cubic-bezier(.4,0,.2,1); }
 .dshpm-tab[data-active="true"]::after { transform:scaleX(1); transform-origin:left center; }
 .dshpm-notice { animation:dshpm-fade .18s ease backwards; }
 /* 安装队列条（v1.3.5）：常驻状态，不是一次性回执——所以不用 toast 的定位与自动消失。 */
@@ -359,7 +395,7 @@ var STYLES = `
 .dshpm-banner { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
 .dshpm-detail { animation:dshpm-expand .18s cubic-bezier(.4,0,.2,1) backwards; }
 .dshpm-empty { animation:dshpm-rise .18s cubic-bezier(.4,0,.2,1) backwards; }
-.dshpm-drawerList { animation:dshpm-fade .18s ease backwards; }
+
 .dshpm-badge { transition:color .18s ease, border-color .18s ease; }
 
 .dshpm-search { transition:border-color .18s ease; }
@@ -400,6 +436,9 @@ var STYLES = `
 .dshpm-topBtn:active { transform:scale(.95); }
 .dshpm-topBtn:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
 
+
+
+
 /* ── 崩溃恢复卡 ──────────────────────────────────────────────────────────
    宿主自己的崩溃面（div[data-slot-error]）无文案无样式；这是我们的替代品，
    必须自己带样式，且要在侧栏窄条（--compact）和主面板两种宽度下都能用。
@@ -425,7 +464,9 @@ var STYLES = `
 .dshpm-spinner { animation:dshpm-spin .9s linear infinite; }
 .dshpm-root--embedded { height:auto; min-height:0; overflow:visible; padding:0; background:transparent; }
 
-.dshpm-embeddedMeta { font-size:.86em; color:var(--dsw-alias-label-tertiary); }
+
+
+
 
 .dshpm-addMenuItem { display:flex; flex-direction:column; gap:2px; width:100%; padding:10px 14px; text-align:left; border:none; background:transparent; color:var(--dsw-alias-label-primary); cursor:pointer; font:inherit; }
 .dshpm-addMenuItem:hover { background:var(--dsw-alias-interactive-bg-hover,#2631480f); }
@@ -433,7 +474,34 @@ var STYLES = `
 .dshpm-addMenuDesc { font-size:.79em; color:var(--dsw-alias-label-tertiary); }
 .dshpm-select { padding:6px 10px; border-radius:8px; border:1px solid var(--dsw-alias-border-l2,#0000001a); background:var(--dsw-alias-bg-base,#fff); color:var(--dsw-alias-label-primary); }
 
-`;
+
+/* ── 新功能区块（统一走新版 token 与网格语言） ── */
+.dshpm-updateToolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--pm-line); background:var(--pm-soft); }
+.dshpm-updateSelectAll, .dshpm-updateCheck { display:inline-flex; align-items:center; gap:6px; font-size:.86em; color:var(--pm-muted); cursor:pointer; }
+.dshpm-updateCheck { flex:none; margin-top:2px; }
+.dshpm-updateCheckbox, .dshpm-updateSelectAllBox { width:15px; height:15px; margin:0; accent-color:var(--dsw-alias-state-business-primary,#4176e6); cursor:pointer; }
+.dshpm-updateCheckbox:focus-visible, .dshpm-updateSelectAllBox:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-updateMetaLine { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:4px; font-size:.79em; color:var(--pm-muted); }
+.dshpm-updateActions { flex-wrap:nowrap; gap:8px; align-items:center; white-space:nowrap; }
+.dshpm-updateActions .dshpm-btn { white-space:nowrap; }
+.dshpm-actionLink { text-decoration:none; display:inline-flex; align-items:center; }
+.dshpm-snoozedSection { margin-top:16px; padding:14px 16px; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-md,12px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-snoozedHeader { margin-bottom:4px; font-weight:600; font-size:.93em; }
+.dshpm-snoozedHint { margin-bottom:8px; font-size:.79em; color:var(--pm-muted); }
+.dshpm-snoozedRow { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 0; border-top:1px solid var(--pm-line); animation:none; }
+.dshpm-snoozedRow:hover { background:transparent; }
+.dshpm-featureCard { padding:14px 16px; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-layer-1,#fff); }
+.dshpm-featureCardHead { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.dshpm-featureCardTitle { font-size:.93em; font-weight:600; }
+.dshpm-featureCardBody { margin-top:8px; font-size:.86em; }
+.dshpm-healthFinding { margin-top:8px; padding-top:8px; border-top:1px dashed var(--pm-line); font-size:.86em; }
+.dshpm-findingName { margin-left:6px; font-weight:500; }
+.dshpm-okText { margin:6px 0 0; font-size:.86em; color:var(--dsw-alias-state-success-primary,#22c55e); }
+.dshpm-featureActions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; }
+.dshpm-compareArea { width:100%; box-sizing:border-box; margin-top:8px; font-family:monospace; font-size:.79em; min-height:96px; padding:8px 10px; border:1px solid var(--pm-line); border-radius:var(--dsw-radius-md,12px); background:transparent; color:inherit; }
+.dshpm-compareArea:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6)); outline-offset:2px; }
+.dshpm-compareResult { margin-top:10px; font-size:.86em; }
+.dshpm-compareGroup { margin-top:6px; color:var(--pm-muted); line-height:1.5; }`;
 
 window.__ModuleLoader__.load({
   id: "dsh-market-ui",
@@ -505,6 +573,8 @@ window.__ModuleLoader__.load({
         "search.label": "搜索插件",
         "filter.category": "分类",
         "filter.all": "全部",
+    "filter.more": "更多分类",
+    "filter.less": "收起分类",
         "filter.sort": "排序",
         "sort.top": "热门",
         "sort.new": "最新",
@@ -574,10 +644,8 @@ window.__ModuleLoader__.load({
     "updates.retryFailed": "选择失败项（{count}）",
     "updates.viewProject": "查看项目",
     "updates.changesTitle": "打开项目发布页（不保证对应精确 tag）",
-    "updates.moreVersions": "更多版本…",
     "updates.riskFound": "已发现风险模式",
     "updates.riskNone": "未发现风险模式",
-    "updates.sourceLabel": "来源：",
     "updates.pendingRestartNote": "有改动待重启后生效",
     "snooze.action": "暂缓此版本",
     "snooze.hint": "仅跳过当前这个版本，下个新版本仍会提醒（不影响官方管理器）",
@@ -640,6 +708,10 @@ window.__ModuleLoader__.load({
         "notice.diagCopied": "已复制脱敏诊断信息（已去除本机路径与令牌），可直接发给开发者。",        "addMenu.marketTitle": "浏览插件市场",
                 "addMenu.marketHint": "在插件页标签中搜索与安装社区插件",
         "updates.installedCount": "已安装 {count} 个",
+    "updates.package": "插件",
+    "updates.versions": "版本",
+    "updates.operation": "操作",
+    "updates.action": "更新",
         "notice.installDowngrade": "{name} 实装版本 v{installed} 低于安装前版本，疑似降级，请勿反复重试；请在终端确认安装来源。",
         "notice.installMirrorLag": "{name} 已装入 v{installed}（目标 v{expected}）：镜像同步延迟或供应链观察期策略导致暂未取得目标版，稍后可重新检查。",
         "jobs.cancelLockedHint": "正在替换或恢复插件文件，为保证依赖完整不可中断",
@@ -946,6 +1018,8 @@ window.__ModuleLoader__.load({
         "search.label": "Search plugins",
         "filter.category": "Category",
         "filter.all": "All",
+    "filter.more": "More categories",
+    "filter.less": "Fewer categories",
         "filter.sort": "Sort",
         "sort.top": "Popular",
         "sort.new": "Newest",
@@ -1008,10 +1082,8 @@ window.__ModuleLoader__.load({
     "updates.retryFailed": "Select failed ({count})",
     "updates.viewProject": "View project",
     "updates.changesTitle": "Open project release page (exact tag not guaranteed)",
-    "updates.moreVersions": "More versions…",
     "updates.riskFound": "Risk patterns found",
     "updates.riskNone": "No risk patterns found",
-    "updates.sourceLabel": "Source:",
     "updates.pendingRestartNote": "Changes pending restart",
     "snooze.action": "Skip this version",
     "snooze.hint": "Only skips this exact version; newer versions still notify (official manager unaffected)",
@@ -1074,6 +1146,10 @@ window.__ModuleLoader__.load({
         "notice.diagCopied": "Redacted diagnostics copied (local paths and tokens removed); you can paste them to the developer.",        "addMenu.marketTitle": "Browse the plugin market",
                 "addMenu.marketHint": "Search and install community plugins in the Plugins tab",
         "updates.installedCount": "{count} installed",
+    "updates.package": "Package",
+    "updates.versions": "Versions",
+    "updates.operation": "Action",
+    "updates.action": "Update",
         "notice.installDowngrade": "{name} installed at v{installed}, lower than the previous version (downgrade). Do not retry blindly; check the install source in a terminal.",
         "notice.installMirrorLag": "{name} installed at v{installed} (target v{expected}): registry mirror lag or release-age policy kept this version for now. Re-check later.",
         "jobs.cancelLockedHint": "Replacing or restoring plugin files; cannot interrupt to keep dependencies intact",
@@ -2997,6 +3073,53 @@ function errorCopy(error) {
       );
     }
 
+    // 分类图标由本地 SVG 绘制，目录和更新清单共用。未分类的包用通用包图标。
+    var CATEGORY_MARKS = {
+      ui: ["#367be6", "M2 3h12v10H2z M2 6h12 M6 6v7"],
+      theme: ["#b14bbe", "M8 2a6 6 0 1 0 0 12c1 0 1.5-1 .8-2s0-2 1.2-2h2c2 0 2-2 2-2a6 6 0 0 0-6-6Z M5 7h.2 M7 5h.2 M10 5.5h.2 M12 7.5h.2"],
+      session: ["#0d9a80", "M3.5 2.5h9A1.5 1.5 0 0 1 14 4v6a1.5 1.5 0 0 1-1.5 1.5H7L3 14v-2.5A1.5 1.5 0 0 1 2 10V4a1.5 1.5 0 0 1 1.5-1.5Z M5 6h6 M5 8.5h4"],
+      tools: ["#d48122", "M9 3a4 4 0 0 1 4-1l-2.5 2.5 1 1L14 3a4 4 0 0 1-5 5L4 13a1.4 1.4 0 0 1-2-2l5-5a4 4 0 0 1 2-3Z"],
+      browser: ["#397ceb", "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2 M2 8h12 M8 2Q3 8 8 14Q13 8 8 2Z"],
+      model: ["#8759de", "M8 1.5Q9 7 14.5 8Q9 9 8 14.5Q7 9 1.5 8Q7 7 8 1.5Z M12.5 1.5v3 M11 3h3"],
+      remote: ["#11978e", "M5 1.5h6a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 13V3A1.5 1.5 0 0 1 5 1.5Z M7 12h2"],
+      workflow: ["#cf692d", "M2 2h4v4H2z M10 10h4v4h-4z M6 4h4q2 0 2 2v4 M4 6v4q0 2 2 2h4"],
+      memory: ["#b75d97", "M2.5 4c0-3 11-3 11 0s-11 3-11 0v8c0 3 11 3 11 0V4 M2.5 8c0 3 11 3 11 0"],
+      dev: ["#4975d5", "M5 4 1.5 8 5 12 M11 4l3.5 4-3.5 4 M9.5 2 6.5 14"],
+      docs: ["#1488a7", "M3.5 1.5H10l3 3v10H3.5Z M9.5 2v3H13 M6 8h4.5 M6 11h4.5"],
+      usage: ["#138863", "M2 13h12 M4 10V7 M8 10V2 M12 10V5"],
+      other: ["#64748b", "M8 1.5 14 5v6l-6 3.5L2 11V5Z M2 5l6 3.5L14 5 M8 8.5v6 M5 3.25l6 3.5"]
+    };
+
+    function PluginMark(props) {
+      var mark = CATEGORY_MARKS[props.category];
+      if (!Array.isArray(mark)) mark = CATEGORY_MARKS.other;
+      return el("span", { className: "dshpm-pluginMark", "aria-hidden": "true", style: { "--pm-ink": mark[0] } },
+        svgRoot(20, el("path", { d: mark[1] })));
+    }
+
+    function CategoryFilters(props) {
+      var expanded = React.useState(false);
+      var selected = props.category || "all";
+      var items = [{ id: "all" }].concat(props.items);
+      var visible = expanded[0] ? items : items.filter(function (entry, index) {
+        return index < 6 || entry.id === selected;
+      });
+      return el("div", { className: "dshpm-chips", role: "group", "aria-label": t("filter.category") },
+        visible.map(function (item) {
+          return el("button", {
+            key: item.id, type: "button", className: "dshpm-chip",
+            "data-active": item.id === selected ? "true" : "false",
+            "aria-pressed": item.id === selected,
+            onClick: function () { props.onCategory(item.id); }
+          }, item.id === "all" ? t("filter.all") : categoryLabel(props.categories, item.id),
+            item.count != null ? el("span", { className: "dshpm-chipCount" }, formatCount(item.count)) : null);
+        }),
+        items.length > 6 ? el("button", {
+          type: "button", className: "dshpm-chip dshpm-moreFilters", "aria-expanded": expanded[0],
+          onClick: function () { expanded[1](!expanded[0]); }
+        }, expanded[0] ? t("filter.less") : t("filter.more"), svgRoot(13, el("path", { d: "m4 6 4 4 4-4" }))) : null);
+    }
+
     // ───────────────────────────── 发现页 ─────────────────────────────
     function PluginCard(props) {
       var item = props.item;
@@ -3018,35 +3141,21 @@ function errorCopy(error) {
         style: { animationDelay: Math.min(props.index || 0, 8) * 22 + "ms" }
       },
         el("div", { className: "dshpm-cardHead" },
-          el("h3", { className: "dshpm-cardName" }, item.name || item.id),
-          el("span", { className: "dshpm-cardOwner" }, "@" + (item.owner || "")),
-          installed ? el(Badge, null, t("action.installed")) : null,
-          updateAvailable ? el(Badge, { tone: "warn" }, t("badge.update")) : null
-        ),
+          el(PluginMark, { category: item.category }),
+          el("div", { className: "dshpm-cardIdentity" },
+            el("h3", { className: "dshpm-cardName", title: item.name || item.id }, item.name || item.id),
+            el("span", { className: "dshpm-cardOwner", title: item.owner || "" },
+              [item.owner ? "@" + item.owner : "", item.version ? "v" + String(item.version).replace(/^v/i, "") : ""].filter(Boolean).join(" · "))),
+          updateAvailable ? el(Badge, { tone: "warn" }, t("badge.update")) : null),
         el("p", { className: "dshpm-cardDesc" }, descriptionText(item.description)),
         el("div", { className: "dshpm-cardMeta" },
           el("span", null, t("meta.stars", { count: formatCount(item.stars || 0) })),
-          // 下载量：上游的 downloads 是**近 30 天**的 npm 下载数，而 null 表示
-          // 「这个条目根本没有 npm 包」（实测 2839 条，其中无 npm 2819 条）——
-          // 是**覆盖缺口，不是 0**。上游注释原话：「Consumers must tell
-          // "not published" apart from "published, unused"」。
-          // 原来写 `item.downloads || 0` 把 2839 条「没数据」显示成「↓ 0」，
-          // 等于告诉用户「这个插件发布了但没人用」——两件完全不同的事。
-          item.downloads !== null && item.downloads !== undefined
+          item.downloads != null
             ? el("span", null, t("meta.downloads", { count: formatCount(item.downloads) }))
             : el("span", { className: "dshpm-cardMetaMuted" }, t("meta.downloadsNoData")),
-          item.version ? el("span", null, "v" + item.version) : null,
-          item.category ? el("span", null, categoryLabel(props.categories, item.category)) : null
+          item.category ? el("span", { className: "dshpm-cardCategory" }, categoryLabel(props.categories, item.category)) : null
         ),
         el("div", { className: "dshpm-cardActions" },
-          el("button", {
-            type: "button",
-            className: "dshpm-btn" + (installed ? "" : " dshpm-btn--primary"),
-            disabled: installDisabled,
-            title: installTitle,
-            "aria-busy": busy ? "true" : "false",
-            onClick: function () { props.onInstall(item); }
-          }, busy ? el(IconSpinner, { size: 12 }) : null, installLabel),
           el("button", {
             type: "button",
             className: "dshpm-btn dshpm-btn--quiet",
@@ -3056,7 +3165,15 @@ function errorCopy(error) {
             // 而标记对 React 重渲染换 DOM 也照样有效。
             "data-detail-opener": props.expanded ? "true" : "false",
             onClick: function () { props.onToggleDetails(item.id); }
-          }, props.expanded ? t("action.hideDetails") : t("action.details"))
+          }, props.expanded ? t("action.hideDetails") : t("action.details")),
+          el("button", {
+            type: "button",
+            className: "dshpm-btn dshpm-installAction" + (installed ? "" : " dshpm-btn--primary"),
+            disabled: installDisabled,
+            title: installTitle,
+            "aria-busy": busy ? "true" : "false",
+            onClick: function () { props.onInstall(item); }
+          }, busy ? el(IconSpinner, { size: 12 }) : !installed ? svgRoot(13, el("path", { d: "M8 3v10 M3 8h10" })) : null, installLabel)
         )
         // 详情**不在卡片里**（用户反馈「展开太丑」，后又要求改成弹出对话框）：它以前是
         // <article> 的子节点，被塞进 232px 的网格窄列里，行高被撑到几百像素、同排其它卡片
@@ -3489,6 +3606,12 @@ function errorCopy(error) {
               ? el("button", { type: "button", className: "dshpm-iconBtn", title: t("action.clear"), "aria-label": t("action.clear"), onClick: props.onQueryClear },
                 el(IconClose, { size: 12 }))
               : null),
+          categories.length ? el("select", {
+            className: "dshpm-select dshpm-categorySelect", value: props.category || "all",
+            "aria-label": t("filter.category"), onChange: function (event) { props.onCategory(event.target.value); }
+          }, el("option", { value: "all" }, t("filter.all")), categories.map(function (item) {
+            return el("option", { key: item.id, value: item.id }, categoryLabel(props.categories, item.id));
+          })) : null,
           el("label", { className: "dshpm-sr", htmlFor: "dshpm-sort" }, t("filter.sort")),
           el("select", {
             className: "dshpm-select",
@@ -3500,24 +3623,9 @@ function errorCopy(error) {
             return el("option", { key: option.id, value: option.id }, t(option.key));
           }))
         ),
-        categories.length
-          ? el("div", { className: "dshpm-chips", role: "group", "aria-label": t("filter.category") },
-            el("button", {
-              type: "button",
-              className: "dshpm-chip",
-              "data-active": props.category === "all" ? "true" : "false",
-              onClick: function () { props.onCategory("all"); }
-            }, t("filter.all")),
-            categories.map(function (category) {
-              return el("button", {
-                type: "button",
-                key: category.id,
-                className: "dshpm-chip",
-                "data-active": props.category === category.id ? "true" : "false",
-                onClick: function () { props.onCategory(category.id); }
-              }, categoryLabel(props.categories, category.id) + " " + formatCount(category.count || 0));
-            }))
-          : null,
+        categories.length ? el(CategoryFilters, {
+          items: categories, categories: props.categories, category: props.category, onCategory: props.onCategory
+        }) : null,
         state.phase === "error" && state.data
           ? el(ErrorState, { error: state.error, onRetry: props.onRetry })
           : null,
@@ -3752,11 +3860,9 @@ function errorCopy(error) {
       return { text: messages.join(" "), stale: !!(catalog && catalog.stale) };
     }
 
-    function compareSection(title, lines) {
+        function compareSection(title, lines) {
       if (!lines || lines.length === 0) return null;
-      return el("div", { style: { marginTop: "6px" } },
-        el("div", { className: "dshpm-updateName", style: { fontSize: "12px" } }, title),
-        el("div", { className: "dshpm-detailHint" }, lines.slice(0, 12).join("；") + (lines.length > 12 ? "…" : "")));
+      return el("div", { className: "dshpm-compareGroup" }, title + "：" + lines.slice(0, 12).join("；") + (lines.length > 12 ? "…" : ""));
     }
 
     function UpdatesPane(props) {
@@ -3764,7 +3870,6 @@ function errorCopy(error) {
       var bundles = props.bundles || [];
       var results = props.results || {};
       var snoozedList = props.snoozedBundles || [];
-      var updateBundle = props.onUpdate;
       var batch = props.batch || null;
       var batchRunning = !!(batch && batch.running);
       var check = updateCheck(state.data);
@@ -3772,10 +3877,10 @@ function errorCopy(error) {
       var selfInstalling = self.phase === "installing";
       var selfChecking = self.phase === "checking";
       var subtitle = batchRunning ? t("updates.batchProgress", { done: batch.done, total: batch.total })
-        : state.phase === "loading" ? t("updates.checking")
-        : state.phase === "error" ? t("updates.failed.title")
-        : bundles.length ? t("updates.subtitle", { installed: props.installedCount || 0, count: props.count || 0 })
-        : check.text || t("updates.subtitleEmpty", { installed: props.installedCount || 0 });
+      : state.phase === "loading" ? t("updates.checking")
+      : state.phase === "error" ? t("updates.failed.title")
+      : bundles.length ? t("updates.subtitle", { installed: props.installedCount || 0, count: props.count || 0 })
+      : check.text || t("updates.subtitleEmpty", { installed: props.installedCount || 0 });
       var selected = props.selected || {};
       var selectedCount = 0;
       var allSelected = bundles.length > 0;
@@ -3785,284 +3890,128 @@ function errorCopy(error) {
       var failedNames = [];
       var resKeys = Object.keys(results);
       for (var rk = 0; rk < resKeys.length; rk++) {
-        var rKey = resKeys[rk];
-        if (results[rKey] && results[rKey].ok === false) failedNames.push(rKey);
+        if (results[resKeys[rk]] && results[resKeys[rk]].ok === false) failedNames.push(resKeys[rk]);
       }
-
       var staleFailure = state.phase === "error" && state.data ? errorCopy(state.error) : null;
 
-      function renderRow(bundle, index) {
-        var key = bundle.name;
-        var busy = props.busyKey === "install:" + key;
-        var result = results[key] || null;
-        var riskState = bundle.riskState || null;
-        var officialLink = typeof props.officialManageUrl === "string" ? props.officialManageUrl : "";
-        return el("div", {
-          key: key,
-          className: "dshpm-updateRow",
-          "data-busy": busy ? "true" : "false",
-          "data-done": result && result.ok ? "true" : "false",
-          "data-name": key,
-          style: { animationDelay: Math.min(index, 12) * 24 + "ms" }
-        },
-          el("label", { className: "dshpm-updateCheck", title: t("updates.selectRow") },
-            el("input", {
-              type: "checkbox",
-              className: "dshpm-updateCheckbox",
-              "aria-label": t("updates.selectRow") + " " + key,
-              checked: !!selected[key],
-              disabled: batchRunning || props.readOnly === true,
-              onChange: function () { if (props.onToggleSelect) props.onToggleSelect(key); }
-            })),
-          el("div", { className: "dshpm-updateMain" },
-            el("div", { className: "dshpm-updateName" }, bundle.name),
-            el("div", { className: "dshpm-updateVersions" },
-              el("span", { className: "dshpm-versionFrom" }, "v" + (bundle.version || "?")),
-              el("span", { className: "dshpm-versionArrow", "aria-hidden": "true" }, "→"),
-              el("span", { className: "dshpm-versionTo" }, "v" + (bundle.latest || "?"))),
-            el("div", { className: "dshpm-updateMetaLine" },
-              riskState === "found" ? el("span", { className: "dshpm-tag dshpm-tag--warn" }, t("updates.riskFound"))
-                : riskState === "none-found" ? el("span", { className: "dshpm-tag" }, t("updates.riskNone"))
-                : riskState === "unscanned" ? el("span", { className: "dshpm-tag" }, t("trust.scanUnscanned")) : null,
-              bundle.source ? el("span", { className: "dshpm-detailHint" }, t("updates.sourceLabel") + " " + String(bundle.source).slice(0, 80)) : null),
-            bundle.pendingRestart === true ? el("div", { className: "dshpm-detailHint" }, t("updates.pendingRestartNote")) : null,
-            bundle.description ? el("div", { className: "dshpm-updateDesc" }, descriptionText(bundle.description)) : null,
-            result
-              ? el("div", { className: "dshpm-updateResult", "data-ok": result.ok ? "true" : "false" },
-                result.ok ? el(IconCheck, { size: 12 }) : el(IconAlert, { size: 12 }),
-                el("span", null, result.text))
-              : null),
-          el("div", { className: "dshpm-updateActions" },
-            el("button", {
-              type: "button",
-              className: "dshpm-btn dshpm-btn--quiet dshpm-snoozeBtn",
-              disabled: batchRunning || props.readOnly === true,
-              title: t("snooze.hint"),
-              onClick: function () { if (props.onSnooze) props.onSnooze(bundle); }
-            }, t("snooze.action")),
-            bundle.changesLink
-              ? el("a", {
-                  className: "dshpm-btn dshpm-btn--quiet",
-                  href: bundle.changesLink,
-                  target: "_blank",
-                  rel: "noopener noreferrer",
-                  title: t("updates.changesTitle")
-                }, t("updates.viewProject"))
-              : null,
-            officialLink
-              ? el("a", { className: "dshpm-btn dshpm-btn--quiet", href: officialLink, target: "_blank", rel: "noopener noreferrer" }, t("updates.moreVersions"))
-              : null,
-            el("button", {
-              type: "button",
-              className: "dshpm-btn dshpm-btn--primary",
-              disabled: busy || props.readOnly === true || batchRunning,
-              "aria-busy": busy ? "true" : "false",
-              title: props.readOnly ? t("readonly.body") : t("action.update", { version: bundle.latest }),
-              onClick: function () { updateBundle(bundle); }
-            }, busy ? el(IconSpinner, { size: 12 }) : el(IconDownload, { size: 12 }),
-              busy ? t("action.updating") : t("action.update", { version: bundle.latest }))));
+      function rowActions(bundle, busy, isSnoozedRow) {
+        if (isSnoozedRow) {
+          return el("div", { className: "dshpm-updateActions" },
+          el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-restoreSnoozeBtn", disabled: props.readOnly === true, onClick: function () { if (props.onRestoreSnooze) props.onRestoreSnooze(bundle); } }, t("snooze.restore")),
+          el("button", { type: "button", className: "dshpm-btn", disabled: props.readOnly === true || batchRunning, onClick: function () { if (props.onUpdate) props.onUpdate(bundle, false); } }, t("snooze.manualUpdate")));
+        }
+        return el("div", { className: "dshpm-updateActions" },
+        el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-snoozeBtn", disabled: batchRunning || props.readOnly === true, title: t("snooze.hint"), onClick: function () { if (props.onSnooze) props.onSnooze(bundle); } }, t("snooze.action")),
+        bundle.changesLink ? el("a", { className: "dshpm-btn dshpm-btn--quiet dshpm-actionLink", href: bundle.changesLink, target: "_blank", rel: "noopener noreferrer", title: t("updates.changesTitle") }, t("updates.viewProject")) : null,
+        el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary", disabled: busy || props.readOnly === true || batchRunning, "aria-busy": busy ? "true" : "false", "aria-label": bundle.name + " " + t("updates.action"), title: props.readOnly ? t("readonly.body") : t("action.update", { version: bundle.latest }), onClick: function () { props.onUpdate(bundle); } }, el(busy ? IconSpinner : IconDownload, { size: 14 }), busy ? t("action.updating") : t("action.update", { version: bundle.latest })));
       }
 
       function body() {
         if (state.phase === "loading" && !state.data) {
           return el("div", { className: "dshpm-drawerList" },
-            el("div", { className: "dshpm-drawerLoading" }, el(IconSpinner, { size: 12 }), el("span", null, t("updates.loading"))),
-            el("div", { className: "dshpm-updateRow dshpm-updateRow--ghost" }),
-            el("div", { className: "dshpm-updateRow dshpm-updateRow--ghost" }));
+          el("div", { className: "dshpm-drawerLoading" }, el(IconSpinner, { size: 12 }), el("span", null, t("updates.loading"))),
+          el("div", { className: "dshpm-updateRow dshpm-updateRow--ghost" }),
+          el("div", { className: "dshpm-updateRow dshpm-updateRow--ghost" }));
         }
         if (state.phase === "error" && !state.data) {
-          var failure = errorCopy(state.error);
-          return el(EmptyState, {
-            title: t("updates.failed.title"),
-            body: t("updates.failed.body", { reason: failure.message || failure.title }),
-            actionLabel: t("action.retry"),
-            onAction: props.onReload
-          });
+          return el(EmptyState, { title: t("updates.failed.title"), body: t("updates.failed.body", { reason: staleFailure && (staleFailure.message || staleFailure.title) || "" }), actionLabel: t("action.retry"), onAction: props.onReload });
         }
         if (bundles.length === 0 && check.unavailable && !props.readOnly) {
-          return el(EmptyState, {
-            title: t("updates.noCatalog.title"),
-            body: t("updates.noCatalog.body"),
-            actionLabel: t("action.refresh"),
-            onAction: props.onRefreshCatalog
-          });
+          return el(EmptyState, { title: t("updates.noCatalog.title"), body: t("updates.noCatalog.body"), actionLabel: t("action.refresh"), onAction: props.onRefreshCatalog });
         }
-        if (bundles.length === 0) return null;
+        if (!bundles.length) return null;
         return el("div", { className: "dshpm-drawerList" },
-          el("div", { className: "dshpm-updateToolbar", style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginBottom: "10px" } },
-            el("label", { className: "dshpm-updateSelectAll", style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
-              el("input", {
-                type: "checkbox",
-                className: "dshpm-updateSelectAllBox",
-                "aria-label": t("updates.selectAll"),
-                checked: allSelected,
-                disabled: batchRunning || props.readOnly === true,
-                onChange: function () { if (props.onSelectAll) props.onSelectAll(!allSelected); }
-              }),
-              el("span", null, t("updates.selectAll"))),
-            el("span", { className: "dshpm-detailHint", "data-selected-count": String(selectedCount) }, t("updates.selectedCount", { count: selectedCount })),
-            el("button", {
-              type: "button",
-              className: "dshpm-btn dshpm-btn--primary dshpm-updateSelectedBtn",
-              disabled: selectedCount === 0 || batchRunning || props.readOnly || !!props.busyKey || state.phase !== "ready",
-              "aria-busy": batchRunning ? "true" : "false",
-              onClick: function () {
-                var picked = bundles.filter(function (b) { return !!selected[b.name]; });
-                if (props.onUpdateSelected) props.onUpdateSelected(picked);
-              }
-            }, t("action.updateSelected", { count: selectedCount })),
-            failedNames.length > 0 && !batchRunning
-              ? el("button", {
-                  type: "button",
-                  className: "dshpm-btn dshpm-btn--quiet dshpm-retryFailedBtn",
-                  onClick: function () { if (props.onSelectFailed) props.onSelectFailed(failedNames); }
-                }, t("updates.retryFailed", { count: failedNames.length }))
-              : null),
-          bundles.map(renderRow),
-          snoozedList.length > 0
-            ? el("div", { className: "dshpm-snoozedGroup", "data-testid": "snoozed-group", style: { marginTop: "16px", borderTop: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.2))", paddingTop: "10px" } },
-              el("div", { className: "dshpm-updateName", style: { fontWeight: 600, marginBottom: "6px" } }, t("snooze.groupTitle", { count: snoozedList.length })),
-              el("div", { className: "dshpm-detailHint", style: { marginBottom: "8px" } }, t("snooze.groupHint")),
-              snoozedList.map(function (b) {
-                return el("div", { className: "dshpm-updateRow dshpm-snoozedRow", "data-snoozed-name": b.name, key: "snoozed-" + b.name },
-                  el("div", { className: "dshpm-updateMain" },
-                    el("div", { className: "dshpm-updateName" }, b.name),
-                    el("div", { className: "dshpm-detailHint" }, t("snooze.snoozedVersion", { version: b.latest }))),
-                  el("div", { className: "dshpm-updateActions" },
-                    el("button", {
-                      type: "button",
-                      className: "dshpm-btn dshpm-btn--quiet dshpm-restoreSnoozeBtn",
-                      disabled: props.readOnly === true,
-                      onClick: function () { if (props.onRestoreSnooze) props.onRestoreSnooze(b); }
-                    }, t("snooze.restore")),
-                    el("button", {
-                      type: "button",
-                      className: "dshpm-btn dshpm-btn--quiet",
-                      disabled: props.readOnly === true || batchRunning,
-                      onClick: function () { if (props.onUpdate) props.onUpdate(b, false); }
-                    }, t("snooze.manualUpdate"))));
-              }),
-              el("div", { style: { marginTop: "8px" } },
-                props.snoozePrunePreview
-                  ? el("button", {
-                      type: "button",
-                      className: "dshpm-btn dshpm-btn--quiet dshpm-confirmPruneSnooze",
-                      onClick: function () { if (props.onPruneSnooze) props.onPruneSnooze(true); }
-                    }, t("snooze.confirmPrune", { count: props.staleSnoozeCount }))
-                  : el("button", {
-                      type: "button",
-                      className: "dshpm-btn dshpm-btn--quiet dshpm-pruneSnoozeBtn",
-                      onClick: function () { if (props.onPruneSnooze) props.onPruneSnooze(false); }
-                    }, t("snooze.checkPrune"))))
-            : null);
+        el("div", { className: "dshpm-updateLabels", "aria-hidden": "true" }, el("span", null, t("updates.package")), el("span", null, t("updates.versions")), el("span", null, t("updates.operation"))),
+        el("div", { className: "dshpm-updateToolbar" },
+        el("label", { className: "dshpm-updateSelectAll" },
+        el("input", { type: "checkbox", className: "dshpm-updateSelectAllBox", "aria-label": t("updates.selectAll"), checked: allSelected, disabled: batchRunning || props.readOnly === true, onChange: function () { if (props.onSelectAll) props.onSelectAll(!allSelected); } }),
+        el("span", null, t("updates.selectAll"))),
+        el("span", { className: "dshpm-detailHint", "data-selected-count": String(selectedCount) }, t("updates.selectedCount", { count: selectedCount })),
+        el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary dshpm-updateSelectedBtn", disabled: selectedCount === 0 || batchRunning || props.readOnly || !!props.busyKey || selfInstalling || state.phase !== "ready", "aria-busy": batchRunning ? "true" : "false", onClick: function () { var picked = bundles.filter(function (b) { return !!selected[b.name]; }); if (props.onUpdateSelected) props.onUpdateSelected(picked); } }, t("action.updateSelected", { count: selectedCount })),
+        failedNames.length > 0 && !batchRunning ? el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-retryFailedBtn", onClick: function () { if (props.onSelectFailed) props.onSelectFailed(failedNames); } }, t("updates.retryFailed", { count: failedNames.length })) : null),
+        bundles.map(function (bundle, index) {
+          var key = bundle.name;
+          var busy = props.isBusyKey ? props.isBusyKey("install:" + key) : (props.busyKey === "install:" + key || props.busyKey === key);
+          var result = results[key] || null;
+          var riskState = bundle.riskState || null;
+          var description = descriptionText(bundle.description);
+          return el("article", { key: key, className: "dshpm-updateRow", "data-busy": busy ? "true" : "false", "data-done": result && result.ok ? "true" : "false", "data-name": key, style: { animationDelay: Math.min(index, 8) * 22 + "ms" } },
+          el("div", { className: "dshpm-updateMain" },
+          el("label", { className: "dshpm-updateCheck", title: t("updates.selectRow") },
+          el("input", { type: "checkbox", className: "dshpm-updateCheckbox", "aria-label": t("updates.selectRow") + " " + key, checked: !!selected[key], disabled: batchRunning || props.readOnly === true, onChange: function () { if (props.onToggleSelect) props.onToggleSelect(key); } })),
+          el(PluginMark, { category: bundle.catalogCategory }),
+          el("div", { className: "dshpm-updateText" },
+          el("div", { className: "dshpm-updateName" }, bundle.name),
+          description ? el("p", { className: "dshpm-updateDesc", title: description }, description) : null,
+          el("div", { className: "dshpm-updateMetaLine" },
+          riskState === "found" ? el("span", { className: "dshpm-tag dshpm-tag--warn" }, t("updates.riskFound")) : riskState === "none-found" ? el("span", { className: "dshpm-tag" }, t("updates.riskNone")) : el("span", { className: "dshpm-tag" }, t("trust.scanUnscanned")),
+          bundle.pendingRestart === true ? el("span", null, t("updates.pendingRestartNote")) : null),
+          result ? el("div", { className: "dshpm-updateResult", role: "status", "data-ok": String(!!result.ok) }, el(result.ok ? IconCheck : IconAlert, { size: 14 }), el("span", null, result.text)) : null)),
+          el("div", { className: "dshpm-updateVersions" },
+          el("span", { className: "dshpm-versionFrom" }, "v" + (bundle.version || "?")),
+          el("span", { className: "dshpm-versionArrow", "aria-hidden": "true" }, "→"),
+          el("span", { className: "dshpm-versionTo" }, "v" + (bundle.latest || "?"))),
+          rowActions(bundle, busy, false));
+        }));
       }
 
-      return el("section", {
-        className: "dshpm-updatesPanel dshpm-updatesPage",
-        "aria-label": t("updates.title")
-      },
-        el("div", { className: "dshpm-drawerHead" },
-          el("span", { className: "dshpm-drawerIcon" }, el(IconLayers, { size: 15 })),
-          el("div", { className: "dshpm-drawerHeading" },
-            el("div", { className: "dshpm-drawerTitle" }, t("updates.title")),
-            el("div", { className: "dshpm-drawerSubtitle" }, subtitle)),
-          bundles.length > 1 || batchRunning
-            ? el("button", {
-                type: "button",
-                className: "dshpm-btn dshpm-btn--primary dshpm-updateAll",
-                disabled: batchRunning || props.readOnly || !!props.busyKey || selfInstalling || state.phase !== "ready",
-                "aria-busy": batchRunning ? "true" : "false",
-                onClick: function () { props.onUpdateAll(); }
-              }, t("action.updateAllCount", { count: batchRunning ? batch.total : bundles.length }))
-            : null),
-        check.text && bundles.length > 0
-          ? el("div", { className: "dshpm-staleNote", role: "status" }, check.text) : null,
-        check.stale ? el("button", { type: "button", className: "dshpm-btn", onClick: props.onRefreshCatalog }, t("action.refresh")) : null,
-          self.available || selfInstalling || self.phase === "done"
-            ? el("div", { className: "dshpm-selfBanner", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "10px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.25))", borderRadius: "8px" } },
-                el("span", { className: "dshpm-rowMeta" }, selfInstalling ? t("action.updatingSelf") : t("self.available", { version: self.version || "" })),
-                el("button", {
-                  type: "button",
-                  className: "dshpm-btn dshpm-btn--primary",
-                  disabled: !self.available || self.busy || batchRunning,
-                  "aria-busy": self.busy ? "true" : "false",
-                  onClick: function () { if (self.onApply) self.onApply(); }
-                }, selfInstalling || selfChecking ? el(IconSpinner, { size: 12 }) : null, self.label))
-            : null,
-        staleFailure !== null
-          ? el("div", { className: "dshpm-staleNote", role: "status" },
-            el(IconAlert, { size: 12 }),
-            el("span", null, t("updates.staleFailure", { reason: staleFailure.message || staleFailure.title })),
-            el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: props.onReload }, t("action.retry")))
-          : null,
-        el("div", { className: "dshpm-healthCard", style: { marginTop: "14px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.22))", borderRadius: "8px" } },
-          el("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
-            el("strong", { style: { fontSize: "13px" } }, t("health.title")),
-            el("button", {
-              type: "button",
-              className: "dshpm-btn dshpm-btn--quiet dshpm-healthRunBtn",
-              disabled: props.healthBusy === true,
-              onClick: function () { if (props.onRunHealth) props.onRunHealth(); }
-            }, props.healthBusy ? t("health.checking") : t("health.run"))),
-          props.healthData
-            ? el("div", { style: { marginTop: "8px" } },
-                el("div", { className: "dshpm-detailHint", "data-health-verdict": props.healthData.verdict },
-                  t("health.meta", { profile: props.healthData.profile || "-", host: props.healthData.hostVersion || "-", time: formatDate(props.healthData.checkedAt) })),
-                el("div", { className: "dshpm-detailHint" }, t("health.sources", { list: (props.healthData.sources || []).join(", ") })),
-                props.healthData.verdict === "ok"
-                  ? el("p", { className: "dshpm-detailHint", style: { margin: "6px 0 0" } }, t("health.ok"))
-                  : null,
-                (props.healthData.findings || []).map(function (f, i) {
-                  return el("div", { className: "dshpm-healthFinding", "data-severity": f.severity, "data-code": f.code, key: "hf-" + i, style: { marginTop: "8px" } },
-                    el("div", null, el(Badge, { tone: f.severity === "error" ? "warn" : "info" }, f.code), f.package ? el("span", { style: { marginLeft: "6px" } }, f.package) : null),
-                    el("div", { className: "dshpm-detailHint" }, f.evidence),
-                    el("div", { className: "dshpm-detailHint" }, t("health.suggestion", { text: f.suggestion })));
-                }),
-                el("div", { style: { marginTop: "8px" } },
-                  el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: function () { copyJobDiagnostics(undefined); } }, t("jobs.copyDiag"))))
-            : null),
-        el("div", { className: "dshpm-exportCard", style: { marginTop: "14px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.22))", borderRadius: "8px" } },
-          el("strong", { style: { fontSize: "13px" } }, t("export.title")),
-          el("p", { className: "dshpm-detailHint", style: { margin: "4px 0 8px" } }, t("export.desc")),
-          el("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px" } },
-            el("button", { type: "button", className: "dshpm-btn dshpm-exportBtn", disabled: props.exportBusy === true, onClick: function () { if (props.onExportManifest) props.onExportManifest(); } }, t("export.downloadBtn")),
-            el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toggleCompareBtn", onClick: function () { if (props.onToggleCompare) props.onToggleCompare(); } }, t("export.compareBtn"))),
-          props.compareOpen
-            ? el("div", { style: { marginTop: "8px" } },
-                el("textarea", {
-                  className: "dshpm-input dshpm-compareInput",
-                  rows: 4,
-                  maxLength: 64000,
-                  placeholder: t("export.placeholder"),
-                  value: props.compareText || "",
-                  onChange: function (ev) { if (props.onCompareTextChange) props.onCompareTextChange(ev.target.value); },
-                  style: { width: "100%", boxSizing: "border-box", fontFamily: "monospace", fontSize: "12px" }
-                }),
-                el("div", { style: { marginTop: "6px", display: "flex", gap: "8px", alignItems: "center" } },
-                  el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary dshpm-runCompareBtn", disabled: props.compareBusy === true || !(props.compareText || "").trim(), onClick: function () { if (props.onRunCompare) props.onRunCompare(); } }, props.compareBusy ? t("health.checking") : t("export.runCompare")),
-                  el("label", { className: "dshpm-btn dshpm-btn--quiet", style: { cursor: "pointer" } },
-                    t("export.pickFile"),
-                    el("input", {
-                      type: "file", accept: ".json,application/json", style: { display: "none" },
-                      onChange: function (ev) {
-                        var f = ev.target && ev.target.files && ev.target.files[0];
-                        if (!f || typeof f.text !== "function") return;
-                        f.text().then(function (txt) { if (props.onCompareTextChange) props.onCompareTextChange(txt); }).catch(function () {});
-                        ev.target.value = "";
-                      }
-                    }))),
-                props.compareResult
-                  ? el("div", { className: "dshpm-compareResult", style: { marginTop: "8px" } },
-                      el("div", { className: "dshpm-detailHint" }, t("export.readOnlyNote")),
-                      compareSection(t("export.cAlready", { count: props.compareResult.summary.alreadyInstalled }), props.compareResult.alreadyInstalled.map(function (x) { return x.name + "@" + x.version; })),
-                      compareSection(t("export.cVerDiff", { count: props.compareResult.summary.versionDifferent }), props.compareResult.versionDifferent.map(function (x) { return x.name + "（已装 " + (x.installedVersion || "?") + " / 清单 " + (x.manifestVersion || "?") + "）"; })),
-                      compareSection(t("export.cMatched", { count: props.compareResult.summary.missingCatalogMatched }), props.compareResult.missingCatalogMatched.map(function (x) { return x.name + " → " + (x.catalogId || "") + "（" + (x.catalogVersion || "?") + "）"; })),
-                      compareSection(t("export.cUnknown", { count: props.compareResult.summary.missingUnknown }), props.compareResult.missingUnknown.map(function (x) { return x.name + "（" + x.reason + "）"; })),
-                      compareSection(t("export.cConflict", { count: props.compareResult.summary.sourceConflict }), props.compareResult.sourceConflict.map(function (x) { return x.name + "（" + x.reason + "）"; })),
-                      compareSection(t("export.cUnportable", { count: props.compareResult.summary.unportable }), props.compareResult.unportable.map(function (x) { return x.name + "（不可移植）"; })))
-                  : null)
-            : null),
-        el("div", { className: "dshpm-drawerBody" }, body()));
+      function snoozedSection() {
+        if (!snoozedList.length) return null;
+        return el("div", { className: "dshpm-snoozedSection", "data-testid": "snoozed-group" },
+        el("div", { className: "dshpm-snoozedHeader" }, t("snooze.groupTitle", { count: snoozedList.length })),
+        el("div", { className: "dshpm-snoozedHint" }, t("snooze.groupHint")),
+        snoozedList.map(function (b) {
+          return el("div", { className: "dshpm-updateRow dshpm-snoozedRow", "data-snoozed-name": b.name, key: "snoozed-" + b.name },
+          el("div", { className: "dshpm-updateMain" },
+          el(PluginMark, { category: b.catalogCategory }),
+          el("div", { className: "dshpm-updateText" }, el("div", { className: "dshpm-updateName" }, b.name), el("div", { className: "dshpm-detailHint" }, t("snooze.snoozedVersion", { version: b.latest })))),
+          rowActions(b, false, true));
+        }),
+        el("div", { className: "dshpm-featureActions" },
+        props.snoozePrunePreview
+        ? el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-confirmPruneSnooze", onClick: function () { if (props.onPruneSnooze) props.onPruneSnooze(true); } }, t("snooze.confirmPrune", { count: props.staleSnoozeCount }))
+        : el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-pruneSnoozeBtn", onClick: function () { if (props.onPruneSnooze) props.onPruneSnooze(false); } }, t("snooze.checkPrune"))));
+      }
+
+      return el("section", { className: "dshpm-updatesPanel dshpm-updatesPage", "aria-label": t("updates.title") },
+      el("div", { className: "dshpm-drawerHead" },
+      el("div", { className: "dshpm-drawerHeading" }, el("h2", { className: "dshpm-drawerTitle" }, t("updates.title")), el("div", { className: "dshpm-drawerSubtitle" }, subtitle)),
+      bundles.length > 1 || batchRunning ? el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary dshpm-updateAll", disabled: batchRunning || props.readOnly || !!props.busyKey || selfInstalling || state.phase !== "ready", "aria-busy": batchRunning ? "true" : "false", onClick: function () { props.onUpdateAll(); } }, el(batchRunning ? IconSpinner : IconDownload, { size: 15 }), t("action.updateAllCount", { count: batchRunning ? batch.total : bundles.length })) : null),
+      check.text && bundles.length > 0 ? el("div", { className: "dshpm-staleNote", role: "status" }, el(IconInfo, { size: 15 }), el("span", null, check.text), check.stale ? el("button", { type: "button", className: "dshpm-btn", onClick: props.onRefreshCatalog }, t("action.refresh")) : null) : null,
+      check.stale && !bundles.length ? el("button", { type: "button", className: "dshpm-btn", onClick: props.onRefreshCatalog }, t("action.refresh")) : null,
+      self.available || selfInstalling || self.phase === "done"
+      ? el("div", { className: "dshpm-selfBanner" }, el("span", { className: "dshpm-rowMeta" }, selfInstalling ? t("action.updatingSelf") : t("self.available", { version: self.version || "" })), el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary", disabled: !self.available || self.busy || batchRunning, "aria-busy": self.busy ? "true" : "false", onClick: function () { if (self.onApply) self.onApply(); } }, selfInstalling || selfChecking ? el(IconSpinner, { size: 12 }) : null, self.label))
+      : null,
+      staleFailure !== null && bundles.length > 0 ? el("div", { className: "dshpm-staleNote", role: "status" }, el(IconAlert, { size: 12 }), el("span", null, t("updates.staleFailure", { reason: staleFailure.message || staleFailure.title })), el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: props.onReload }, t("action.retry"))) : null,
+      el("div", { className: "dshpm-drawerBody" }, body()),
+      snoozedSection(),
+      el("div", { className: "dshpm-featureCard dshpm-healthCard" },
+      el("div", { className: "dshpm-featureCardHead" }, el("strong", { className: "dshpm-featureCardTitle" }, t("health.title")), el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-healthRunBtn", disabled: props.healthBusy === true, onClick: function () { if (props.onRunHealth) props.onRunHealth(); } }, props.healthBusy ? t("health.checking") : t("health.run"))),
+      props.healthData ? el("div", { className: "dshpm-featureCardBody" },
+      el("div", { className: "dshpm-detailHint", "data-health-verdict": props.healthData.verdict }, t("health.meta", { profile: props.healthData.profile || "-", host: props.healthData.hostVersion || "-", time: formatDate(props.healthData.checkedAt) })),
+      el("div", { className: "dshpm-detailHint" }, t("health.sources", { list: (props.healthData.sources || []).join(", ") })),
+      props.healthData.verdict === "ok" ? el("p", { className: "dshpm-okText" }, t("health.ok")) : null,
+      (props.healthData.findings || []).map(function (f, i) { return el("div", { className: "dshpm-healthFinding", "data-severity": f.severity, "data-code": f.code, key: "hf-" + i }, el("div", null, el(Badge, { tone: f.severity === "error" ? "warn" : "info" }, f.code), f.package ? el("span", { className: "dshpm-findingName" }, f.package) : null), el("div", { className: "dshpm-detailHint" }, f.evidence), el("div", { className: "dshpm-detailHint" }, t("health.suggestion", { text: f.suggestion })) ); }),
+      el("div", { className: "dshpm-featureActions" }, el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet", onClick: function () { copyJobDiagnostics(undefined); } }, t("jobs.copyDiag")))) : null),
+      el("div", { className: "dshpm-featureCard dshpm-exportCard" },
+      el("strong", { className: "dshpm-featureCardTitle" }, t("export.title")),
+      el("p", { className: "dshpm-detailHint" }, t("export.desc")),
+      el("div", { className: "dshpm-featureActions" },
+      el("button", { type: "button", className: "dshpm-btn dshpm-exportBtn", disabled: props.exportBusy === true, onClick: function () { if (props.onExportManifest) props.onExportManifest(); } }, t("export.downloadBtn")),
+      el("button", { type: "button", className: "dshpm-btn dshpm-btn--quiet dshpm-toggleCompareBtn", onClick: function () { if (props.onToggleCompare) props.onToggleCompare(); } }, t("export.compareBtn"))),
+      props.compareOpen ? el("div", { className: "dshpm-featureCardBody" },
+      el("textarea", { className: "dshpm-compareInput dshpm-compareArea", rows: 4, maxLength: 64000, placeholder: t("export.placeholder"), value: props.compareText || "", onChange: function (ev) { if (props.onCompareTextChange) props.onCompareTextChange(ev.target.value); } }),
+      el("div", { className: "dshpm-featureActions" },
+      el("button", { type: "button", className: "dshpm-btn dshpm-btn--primary dshpm-runCompareBtn", disabled: props.compareBusy === true || !(props.compareText || "").trim(), onClick: function () { if (props.onRunCompare) props.onRunCompare(); } }, props.compareBusy ? t("health.checking") : t("export.runCompare")),
+      el("label", { className: "dshpm-btn dshpm-btn--quiet" }, t("export.pickFile"), el("input", { type: "file", accept: ".json,application/json", className: "dshpm-sr", onChange: function (ev) { var f = ev.target && ev.target.files && ev.target.files[0]; if (!f || typeof f.text !== "function") return; f.text().then(function (txt) { if (props.onCompareTextChange) props.onCompareTextChange(txt); }).catch(function () {}); ev.target.value = ""; } }))),
+      props.compareResult ? el("div", { className: "dshpm-compareResult" },
+      el("div", { className: "dshpm-detailHint" }, t("export.readOnlyNote")),
+      compareSection(t("export.cAlready", { count: props.compareResult.summary.alreadyInstalled }), props.compareResult.alreadyInstalled.map(function (x) { return x.name + "@" + x.version; })),
+      compareSection(t("export.cVerDiff", { count: props.compareResult.summary.versionDifferent }), props.compareResult.versionDifferent.map(function (x) { return x.name + "（已装 " + (x.installedVersion || "?") + " / 清单 " + (x.manifestVersion || "?") + "）"; })),
+      compareSection(t("export.cMatched", { count: props.compareResult.summary.missingCatalogMatched }), props.compareResult.missingCatalogMatched.map(function (x) { return x.name + " → " + (x.catalogId || "") + "（" + (x.catalogVersion || "?") + "）"; })),
+      compareSection(t("export.cUnknown", { count: props.compareResult.summary.missingUnknown }), props.compareResult.missingUnknown.map(function (x) { return x.name + "（" + x.reason + "）"; })),
+      compareSection(t("export.cConflict", { count: props.compareResult.summary.sourceConflict }), props.compareResult.sourceConflict.map(function (x) { return x.name + "（" + x.reason + "）"; })),
+      compareSection(t("export.cUnportable", { count: props.compareResult.summary.unportable }), props.compareResult.unportable.map(function (x) { return x.name + "（不可移植）"; }))) : null) : null));
     };
     // 切走官方标签（plugins.tab 的 { only: tab } 会卸载非激活标签）再切回时，保留搜索/分类/页码与滚动位置。
     var lastAutoCatalogRefreshMs = 0;
@@ -6066,11 +6015,16 @@ function errorCopy(error) {
           "data-surface": embedded ? "embedded" : "standalone",
           "data-busy": job ? "true" : "false"
         },
-        // 简洁元信息行（不放管理已安装/刷新目录按钮：管理已安装在官方插件页，目录刷新走「刷新目录」菜单或过期横幅）。
-        el('div', { className: 'dshpm-embeddedMeta', style: { paddingBottom: '2px' } },
-          (version ? t("market.version", { version: version }) : ''),
-          metaText ? ' · ' + metaText : '',
-          installed.phase === "ready" ? ' · ' + t("updates.installedCount", { count: profileCount }) : ''),
+        // 简洁元信息行（不放管理已安装/刷新目录按钮）：顶栏整合页签与目录/版本元信息，窄屏自动换行。
+        el("div", { className: "dshpm-marketBar" },
+          el("div", { className: "dshpm-tabs", role: "tablist" },
+            MARKET_TABS.map(function (entry) {
+              var entryCount = entry.badge ? entry.badge() : 0;
+              return el("button", { key: entry.id, type: "button", role: "tab", className: "dshpm-tab", "data-tab": entry.id, "data-active": tab === entry.id ? "true" : "false", "aria-selected": tab === entry.id ? "true" : "false", onClick: entry.onClick },
+                entry.label, entryCount > 0 ? el("span", { className: "dshpm-count" }, String(entryCount)) : null);
+            })),
+          el("div", { className: "dshpm-embeddedMeta" }, [version ? t("market.version", { version: version }) : "", metaText, installed.phase === "ready" ? t("updates.installedCount", { count: profileCount }) : ""].filter(Boolean).join(" · ")),
+        ),
         notice
           ? el(NoticeBar, {
             notice: withAutoDismiss(notice),
@@ -6194,26 +6148,6 @@ function errorCopy(error) {
             el("div", { className: "dshpm-bannerActions" },
               el("button", { type: "button", className: "dshpm-btn", disabled: refreshing, onClick: refreshCatalog }, t("catalog.stale.refresh"))))
           : null,
-        // 三个页签：发现 / 已安装 / **可更新**（用户圈的位置——已安装右边再开一个）。
-        // 整个页签栏由 MARKET_TABS 循环生成：顺序 = 注册表顺序，角标按需画——加页面只改注册表。
-        // 「可更新」上的角标与头部按钮、侧边栏入口共用同一份计数。
-        el("div", { className: "dshpm-tabs", role: "tablist" },
-          MARKET_TABS.map(function (entry) {
-            var entryCount = entry.badge ? entry.badge() : 0;
-            return el("button", {
-              key: entry.id,
-              type: "button",
-              role: "tab",
-              className: "dshpm-tab",
-              "data-tab": entry.id,
-              "data-active": tab === entry.id ? "true" : "false",
-              "aria-selected": tab === entry.id ? "true" : "false",
-              // 「可更新」的入口还要重读一次列表并给回执（goUpdates）；其余页签纯切换。
-              // 入口行为也写在注册表里，正文不再出现 tab 分支。
-              onClick: entry.onClick
-            }, entry.label,
-              entryCount > 0 ? el("span", { className: "dshpm-count" }, String(entryCount)) : null);
-          })),
         // 页面内容：同一时刻只渲染当前页（切走即卸载），并且统一套一层 .dshpm-page 外壳——
         // 三页共享同一套间距与高度，新增页面也自动对齐。
         el("div", { className: "dshpm-page", "data-page": tab, role: "tabpanel" }, activePane())

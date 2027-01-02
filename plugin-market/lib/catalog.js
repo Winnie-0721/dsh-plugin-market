@@ -1511,6 +1511,7 @@ export function joinBundles(bundles, plugins) {
       ...updateInfo(bundle, target),
       updateSpec: optionalText(target?.spec),
       catalogId: optionalText(target?.id),
+      catalogCategory: target ? optionalText(target.category) : null,
       riskState: target ? risk.state : null,
       changesLink,
       changesKind

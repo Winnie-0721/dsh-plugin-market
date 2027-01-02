@@ -1395,13 +1395,13 @@ try {
   // 真实点击发现页安装按钮，模拟写入后原地更新卡片，无需切页或刷新上游。
   const beforeInstall = submissions.length
   const refreshBefore = refreshCalls
-  await evaluate(client, "document.querySelector('.dshpm-cardActions button').click()")
+  await evaluate(client, "document.querySelector('.dshpm-cardActions .dshpm-installAction').click()")
   await confirmTrustModal()
   await waitFor(client, `(() => {
-    const b = document.querySelector('.dshpm-cardActions button')
+    const b = document.querySelector('.dshpm-cardActions .dshpm-installAction')
     return b?.disabled && /已安装|Installed/.test(b.textContent)
   })()`, 8000, '安装完成后当前页卡片原地更新')
-  await evaluate(client, "document.querySelector('.dshpm-cardActions button').click()")
+  await evaluate(client, "document.querySelector('.dshpm-cardActions .dshpm-installAction').click()")
   expect('安装完成后禁止重复点击且没有强制刷新上游', submissions.length === beforeInstall + 1 && refreshCalls === refreshBefore)
   simulateOffline = true
   await evaluate(client, "document.querySelector('[data-tab=updates]').click()")
@@ -1417,7 +1417,7 @@ try {
   await waitFor(client, "!!document.querySelector('button:has(.dshpm-panelGlyph)')", 20000, '只读态入口')
   await evaluate(client, "document.querySelector('button:has(.dshpm-panelGlyph)').click()")
   await waitFor(client, "!!document.querySelector('.dshpm-card')", 10000, '只读态发现页')
-  expect('只读时保留卡片且禁用安装', await evaluate(client, "document.querySelector('.dshpm-cardActions button')?.disabled === true"))
+  expect('只读时保留卡片且禁用安装', await evaluate(client, "document.querySelector('.dshpm-cardActions .dshpm-installAction')?.disabled === true"))
 } catch (error) {
   expect('测试执行未抛异常', false, error.message + '\nconsoleErrors:\n' + consoleErrors.slice(0, 5).map(s => s.split('\n').slice(0, 4).join(' | ')).join('\n'))
 } finally {

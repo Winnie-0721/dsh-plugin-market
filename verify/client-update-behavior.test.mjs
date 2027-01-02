@@ -25,7 +25,8 @@ const buttons = node => Array.isArray(node) ? node.flatMap(buttons)
 function client(extra = {}) {
   const context = {
     t: (key, data) => data ? key + JSON.stringify(data) : key, el: render,
-    IconDownload: noop, IconSpinner: noop, IconCheck: noop, IconAlert: noop, IconLayers: noop, Badge: noop,
+    IconDownload: noop, IconSpinner: noop, IconCheck: noop, IconAlert: noop, IconLayers: noop, IconInfo: noop, Badge: noop,
+    PluginMark: noop, compareSection: () => null, copyJobDiagnostics: noop, errorCopy: () => ({ message: '' }), formatDate: String, EmptyState: noop,
     mountedRef: { current: true }, installingJobsRef: { current: {} }, installStartedAtRef: { current: 0 },
     tabRefForCb: { current: 'updates' }, bumpInstalledTick: noop, descriptionText: noop, formatCount: noop,
     setBatch: noop, setNotice: noop, setUpdateResults: noop, setInstallJobs: noop,
@@ -42,7 +43,8 @@ function client(extra = {}) {
 let clicks = 0
 const ui = client()
 const current = { id: 'a/demo', name: 'demo', spec: 'demo', installed: true, updateAvailable: false }
-const [button] = buttons(ui.PluginCard({ item: current, onInstall: () => clicks++ }))
+const cardButtons = buttons(ui.PluginCard({ item: current, onInstall: () => clicks++ }))
+const button = cardButtons.find(b => String(b.props.className || '').includes('dshpm-installAction')) || cardButtons[cardButtons.length - 1]
 assert.equal(button.props.disabled, true)
 if (!button.props.disabled) button.props.onClick()
 assert.equal(clicks, 0)

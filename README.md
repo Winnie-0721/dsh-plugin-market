@@ -28,13 +28,13 @@
 
 ## Why it exists
 
-- **Discover** searches names, package IDs, authors and descriptions. Filter by category and source. Searches default to relevance. Cards show the source, declared DSH requirements and installation status.
+- **Discover** searches names, package IDs, authors and descriptions, with filters by category and install source (npm / Git / tarball). Searches default to relevance. Duplicate catalog IDs are flagged and disabled for installation. Cards show the source, the author-declared DSH range, and a Details button.
 - **Details** shows the author, version, description, release notes or releases page, source and risk information. Review these before choosing Install and confirming the target. Missing compatibility information is marked as unknown.
 - **Updates** shows the reason for each update and both versions. Update one, selected or all plugins, or snooze a specific version. Check the installed version and any restart or rollback notices in the results.
 - **Tools** in the upper right offers read-only health checks, manifest export and comparison.
 - **Plugins → Mine** in DSH handles enabling, disabling, configuration and removal.
 
-- **A big catalog that loads fast.** The community-curated [awesome-dsh-plugin](https://awesome-dsh-plugin.com/plugins.json) catalog with 4400+ entries (updated daily); it tries **sharded manifest first, npm mirror fallback, official monolithic URL last**, with shard SHA-256 incremental reuse, `ETag` conditional requests and stale-while-revalidate caching in the host process — the browser only talks to our own endpoints.
+- **A big catalog that loads fast.** The community-curated [awesome-dsh-plugin](https://awesome-dsh-plugin.com/plugins.json) catalog with 18000+ entries (updated daily); it tries **sharded manifest first, npm mirror fallback, official monolithic URL last**, with shard SHA-256 incremental reuse, `ETag` conditional requests and stale-while-revalidate caching in the host process — the browser only talks to our own endpoints.
 - **Update results.** Batch updates run in sequence. The market flags pending restarts, counts rollbacks as failures, and reports cancelled, skipped and unverified jobs separately. It also flags stale or missing catalog data.
 - **The market updates itself — on the npm track.** It checks npm’s public registry once at startup (so a GitHub Release published before staged npm approval never shows a doomed “Update” button) and updates itself through the host’s official `updateBundle` (npm SRI + lockfile integrity, rollback on failure, and a build-script approval banner when needed). All four button states are covered, `requiresRestart` follows the host result instead of being hardcoded, and it **never pretends a change already took effect**.
 - **“Restart required” is told the truth about.** When a change only takes effect after a host restart, the panel says so instead of quietly turning green — and it **survives a page refresh**, because the ledger lives in the host process (`/status.pendingRestart`), not in page memory. On CLI/`dsh web` installs it also offers a one-click **“Restart DSH”** (a detached waiter that relaunches only after the old process is really dead, and the page only reloads after observing the host die once). **The desktop app deliberately has no restart button** — three independently sufficient reasons (the shell's IPC whitelist has no “restart yourself” message, exiting is treated as a fatal failure, and that failure dialog contains a *disable all third-party plugins* button) are written up in [API-CONTRACT §2.6](docs/API-CONTRACT.md); there the panel says “close the window and reopen it” instead. See [ROADMAP item 6](docs/ROADMAP.md).
@@ -43,7 +43,7 @@
 
 ## UI at a glance
 
-**The main entry lives in the built-in “Plugins” page as a tab (`plugins.tab`, `order: -1`, next to Installed); the sidebar row is an optional toggle (off by default):**
+**The main entry lives in the built-in “Plugins” page as a tab (`plugins.tab`, `order: -1`, next to Mine); the sidebar row is an optional toggle (off by default):**
 
 <p align="center">
   <img src="docs/assets/market-entry-sidebar.png" alt="Plugin market entry in the sidebar panel list, with an updates badge" width="480" />
@@ -63,7 +63,7 @@ dsh plugin --profile web add deepseek-harness-market
 
 1. After installing, restart `dsh web` once (or let the desktop app recompose) and refresh — open the built-in **Plugins** panel and click the **Plugin market** tab at the top (or choose “Browse the plugin market” in the “Add plugin” dropdown). To use a standalone sidebar entry instead, turn it on in the market settings card on the market bundle page (at least one entry must stay enabled).
 2. Search or filter by category and source in **Discover**. Open **Details**, review the source, version and risk information, then choose **Install** and confirm.
-3. Check the result and installed version. Open **Updates** to select newer versions, confirm the plan and verify the results. Use **Plugins → Mine** in DSH to configure, enable, disable or remove plugins.
+3. Check the install receipt and verify the result in Details. Open **Updates** to select newer versions, confirm the plan and verify the results. Use **Plugins → Mine** in DSH to configure, enable, disable or remove plugins.
 4. One-shot Windows install (with profile backup and rollback):
 
    ```powershell
@@ -116,6 +116,7 @@ This repository **re-implements** the official plugin spec, taking catalog sourc
 - Install / uninstall / enable / disable go only through the host `pluginManager` — the same path and the same build-script approval rules as `dsh plugin add`.
 - Write operations only accept **same-origin POST** (64 KiB cap); no cross-origin requests, no GET that mutates state.
 - The market **refuses to uninstall itself**.
+- Read-only health checks and manifest comparison never auto-install, auto-repair, or modify settings. Private sources, `file:`/`link:` specs and local paths are marked non-portable and never exposed.
 - Errors and install logs going to the UI pass through `lib/redact.js` redaction (home directory replaced with `~`, URL credentials and token prefixes masked, control characters stripped, bounded ring buffer), plus a one-click "Copy diagnostics" action that exports redacted context.
 - Self-update checks and installs the public npm registry version through the host's official `updateBundle` (so a GitHub Release that precedes npm staged approval never triggers a doomed update). Integrity comes from npm SRI and the lockfile; failures roll back to the previous version and are reported as not updated. See [API-CONTRACT §2.9](docs/API-CONTRACT.md).
 

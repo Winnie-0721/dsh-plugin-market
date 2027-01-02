@@ -22,7 +22,7 @@ import { listenLocal } from './lib/listen-local.mjs'
 import { normalizeItem, joinBundles } from '../plugin-market/lib/catalog.js'
 
 const source = readFileSync(new URL('../plugin-market/ui-market/lib/client.js', import.meta.url), 'utf8')
-const funcs = ['UpdatesPane', 'updateAll', 'runBatchUpdate', 'updateBundle', 'updateSpecFor', 'openTrustPreview', 'confirmTrustPreview', 'submitInstall', 'awaitJob', 'confirmAfterJobGone', 'fetchInstallJobsShared', 'handleInstallResult', 'updateCheck']
+const funcs = ['UpdatesPane', 'updateAll', 'runBatchUpdate', 'updateBundle', 'updateSpecFor', 'openTrustPreview', 'closeTrustPreview', 'startRequest', 'isCurrent', 'abortKey', 'confirmTrustPreview', 'submitInstall', 'awaitJob', 'confirmAfterJobGone', 'fetchInstallJobsShared', 'handleInstallResult', 'updateCheck']
 const body = funcs.map((name) => {
   const start = source.indexOf('function ' + name + '(')
   assert.notEqual(start, -1, name)
@@ -54,7 +54,7 @@ function makeClient(over = {}) {
   const ctx = {
     t: (k, d) => (d ? k + JSON.stringify(d) : k), el, IconDownload: noop, IconSpinner: noop, IconCheck: noop, IconAlert: noop, IconLayers: noop, IconInfo: noop, Badge: noop,
     PluginMark: noop, compareSection: () => null, copyJobDiagnostics: noop, EmptyState: noop,
-    mountedRef: { current: true }, installingJobsRef: { current: {} }, installStartedAtRef: { current: 0 },
+    mountedRef: { current: true }, registryRef: { current: {} }, tokenRef: { current: 0 }, staleSnooze: { count: 0, preview: false, keys: [] }, installingJobsRef: { current: {} }, installStartedAtRef: { current: 0 },
     bumpInstalledTick: noop, descriptionText: (d) => String(d || ''), formatCount: String,
     setBatch: noop, batch: null, setNotice: (n) => noticeList.push(n), setInstallJobs: noop,
     setUpdateResults: (fn) => { resultsState = fn(resultsState) }, setPending: noop,

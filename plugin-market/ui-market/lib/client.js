@@ -1743,8 +1743,8 @@ window.__ModuleLoader__.load({
         return requestJSON("/install", { method: "POST", body: body });
       },
       // 异步安装（v1.3.5）：同一路径 + `async:true`，立刻回 202 + job。
-      targetPreview: function (body) {
-        return requestJSON("/install-preview", { method: "POST", body: body });
+      targetPreview: function (body, signal) {
+        return requestJSON("/install-preview", { method: "POST", body: body, signal: signal });
       },
       installAsync: function (body) {
         var payload = {};
@@ -5005,6 +5005,9 @@ function errorCopy(error) {
         // 告诉服务端这是「更新」还是「首次安装」：服务端对 update 优先调用官方
         // pluginManager.updateBundle（带兼容预检与失败回装）；旧宿主没有该方法时才退回 installBundle。
         if (target.kind) body.kind = target.kind;
+        if (target.expectedInstalledVersion) body.expectedInstalledVersion = target.expectedInstalledVersion;
+        else if (target.previousVersion) body.expectedInstalledVersion = target.previousVersion;
+        if (target.skipIfChanged === true) body.skipIfChanged = true;
         if (target.gitSpec) body.gitSpec = target.gitSpec;
         if (approvedBuilds && approvedBuilds.length) body.approvedBuilds = approvedBuilds;
         // **异步提交（v1.3.5）**：宿主那边 pnpm 要跑几十秒到几分钟，把它留在 HTTP 里
@@ -5304,16 +5307,27 @@ function errorCopy(error) {
       }
 
       /** MARKET-TRUST-01：安装/更新确认预检流（预览与提交共用目录目标身份）。 */
+      function closeTrustPreview(notifyCancel) {
+        if (typeof abortKey === "function") abortKey("trustPreview");
+        var cur = trustPreview;
+        setTrustPreview(null);
+        if (notifyCancel && cur && typeof cur.onCancel === "function") cur.onCancel();
+      }
+
       function openTrustPreview(entries, onConfirm, onCancel) {
         if (!entries || entries.length === 0) {
+          closeTrustPreview(false);
           if (typeof onCancel === "function") onCancel();
           return;
         }
-        setTrustPreview({ loading: true, items: [], entries: entries, onConfirm: onConfirm, onCancel: onCancel });
+        // 每次预览独立请求令牌：打开 B 或关闭弹窗会使 A 的迟到响应失效（防确认对象错位）。
+        var bag = startRequest("trustPreview");
+        setTrustPreview({ loading: true, items: [], entries: entries, onConfirm: onConfirm, onCancel: onCancel, requestToken: bag.token });
         var results = new Array(entries.length);
         var nextIndex = 0;
         var CONCURRENCY = 2;
         function worker() {
+          if (!isCurrent("trustPreview", bag.token)) return Promise.resolve();
           var idx = nextIndex;
           nextIndex += 1;
           if (idx >= entries.length) return Promise.resolve();
@@ -5322,19 +5336,19 @@ function errorCopy(error) {
           if (e.id) body.id = e.id;
           if (e.name && !e.id) body.name = e.name;
           else if (e.id && e.spec) body.spec = e.spec;
-          return api.targetPreview(body).then(function (payload) {
-            results[idx] = { ok: true, preview: payload.preview, entry: e };
+          return api.targetPreview(body, bag.signal).then(function (payload) {
+            if (isCurrent("trustPreview", bag.token)) results[idx] = { ok: true, preview: payload.preview, entry: e };
           }).catch(function (err) {
-            results[idx] = { ok: false, error: err, entry: e };
+            if (isCurrent("trustPreview", bag.token)) results[idx] = { ok: false, error: err, entry: e };
           }).then(worker, worker);
         }
         var workers = [];
         for (var w = 0; w < Math.min(CONCURRENCY, entries.length); w++) workers.push(worker());
         Promise.all(workers).then(function () {
-          if (!mountedRef.current) return;
+          if (!isCurrent("trustPreview", bag.token)) return;
           setTrustPreview(function (prev) {
-            if (!prev) return null;
-            return { loading: false, items: results, entries: prev.entries, onConfirm: prev.onConfirm, onCancel: prev.onCancel };
+            if (!prev || prev.requestToken !== bag.token) return prev;
+            return { loading: false, items: results, entries: prev.entries, onConfirm: prev.onConfirm, onCancel: prev.onCancel, requestToken: bag.token };
           });
         });
       }
@@ -5355,7 +5369,7 @@ function errorCopy(error) {
           confirmed.push(e);
         }
         var cb = cur.onConfirm;
-        setTrustPreview(null);
+        closeTrustPreview(false);
         if (typeof cb === "function") cb(confirmed);
       }
 
@@ -5676,12 +5690,14 @@ function errorCopy(error) {
       }
 
       function pruneSnooze(confirm) {
-        api.updateSnooze({ action: "prune", confirm: confirm === true }).then(function (res) {
+        var reqBody = { action: "prune", confirm: confirm === true };
+        if (confirm === true) reqBody.staleKeys = (staleSnooze && Array.isArray(staleSnooze.keys)) ? staleSnooze.keys : [];
+        api.updateSnooze(reqBody).then(function (res) {
           if (!confirm) {
-            setStaleSnooze({ count: res.count || 0, preview: (res.count || 0) > 0 });
+            setStaleSnooze({ count: res.count || 0, preview: (res.count || 0) > 0, keys: Array.isArray(res.staleKeys) ? res.staleKeys : [] });
             if (!res.count) setNotice({ kind: "info", text: t("snooze.noStale") });
           } else {
-            setStaleSnooze({ count: 0, preview: false });
+            setStaleSnooze({ count: 0, preview: false, keys: [] });
             setNotice({ kind: "success", text: t("snooze.pruned", { count: res.removed || 0 }) });
             bumpTick();
           }
@@ -6163,7 +6179,7 @@ function errorCopy(error) {
           })
           : null,
         trustPreview
-          ? el(TrustPreviewModal, { tp: trustPreview, onClose: function () { setTrustPreview(null); }, onConfirm: confirmTrustPreview })
+          ? el(TrustPreviewModal, { tp: trustPreview, onClose: function () { closeTrustPreview(true); }, onConfirm: confirmTrustPreview })
           : null,
         // 「回到顶部」：与弹窗同级挂在 root 外面 —— 既躲开 e2e [8] 对 root 直接子项的
         // 逐项检查，也不受 root 的 overflow 影响。它自带滚动阈值，未超过时渲染 null。

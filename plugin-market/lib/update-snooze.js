@@ -15,6 +15,28 @@ function cleanIdentity(value) {
   return t.toLowerCase()
 }
 
+function parseGitIdentity(value) {
+  let s = value.trim()
+    .replace(/^[^@/\s]+@(?=(?:git\+|https?:|ssh:|git:|github:|gitlab:|bitbucket:))/i, '')
+    .replace(/^(?:github|gitlab|bitbucket):/i, (m) => m.replace(':', '').toLowerCase() + '.com/')
+    .replace(/^git\+/i, '').replace(/^ssh:\/\//i, '')
+    .replace(/^git@([^/:]+):/i, '$1/').replace(/^(?:https?:\/\/|git:\/\/)/i, '')
+  const m = /^([a-z0-9.-]+\.[a-z]{2,}|localhost(?::\d+)?)\/([^/\s#?]+)\/([^/\s#?]+)(.*)$/i.exec(s)
+  if (!m) return null
+  const host = m[1].toLowerCase()
+  const ownerRepo = (m[2] + '/' + m[3].replace(/\.git$/i, '')).toLowerCase()
+  const tail = m[4] || ''
+  const pathMatch = /(?:^|[#?&])path:([^&#?]+)/i.exec(tail) || /(?:^|\/)tree\/[^/]+\/(.+)$/i.exec(tail.split('#').join('/'))
+  const rawPath = pathMatch ? pathMatch[1].split('#')[0].split('?')[0] : ''
+  const cleanPath = rawPath.replace(/^\/+|\/+$/g, '').toLowerCase()
+  if (cleanPath !== '' && !/\s/.test(cleanPath)) {
+    const outPath = 'git:' + host + '/' + ownerRepo + '#' + cleanPath
+    return outPath.length <= SNOOZE_MAX_IDENTITY ? outPath : null
+  }
+  const out = 'git:' + host + '/' + ownerRepo
+  return out.length <= SNOOZE_MAX_IDENTITY ? out : null
+}
+
 function cleanVersion(value) {
   if (typeof value !== 'string') return null
   const t = value.trim().replace(/^v/i, '')
@@ -31,9 +53,14 @@ export function packageIdentityOf(bundle) {
   }
   // 对 git 来源：优先用目录 join 出的可信 repo 键（catalogId/updateSpec 或 source），没有则退回包名键但绑定 update 类型
   if (bundle.update === 'git') {
-    const src = typeof bundle.source === 'string' ? bundle.source : ''
-    const m = /(?:github\.com|gitlab\.com|bitbucket\.org)[:/]([^/\s]+\/[^/\s#?]+)/i.exec(src)
-    if (m) return 'git:' + m[1].replace(/\.git$/i, '').toLowerCase()
+    // 身份绑定 host + owner/repo + 子目录 path（不含可变 commit）：同仓库不同子插件绝不串用暂缓规则。
+    // 优先用已安装来源（宿主回读 source），其次目录 url/spec。
+    const candidates = [bundle.catalogUrl, bundle.source, bundle.url, bundle.updateSpec, bundle.spec]
+      .filter((v) => typeof v === 'string' && v !== '')
+    for (const candidate of candidates) {
+      const parsed = parseGitIdentity(candidate)
+      if (parsed !== null) return parsed
+    }
     return name ? 'gitpkg:' + name : null
   }
   return name ? 'npm:' + name : null

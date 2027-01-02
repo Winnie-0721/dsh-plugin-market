@@ -116,6 +116,9 @@ const update = { name: 'demo', spec: git, kind: 'update' }
 assert.equal((await request('install', update)).ok, false)
 assert.equal((await request('install', { ...update, gitSpec: git + '#main' })).ok, false)
 assert.equal(actions.length, 0)
+plugins[0].url = commit
+plugins[0].spec = commit
+await request('refresh', {})
 const submitted = await request('install', { ...update, async: true, gitSpec: commit })
 await new Promise(resolve => setImmediate(resolve))
 const jobs = await request('install-jobs')

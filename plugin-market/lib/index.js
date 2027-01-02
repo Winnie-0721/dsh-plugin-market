@@ -1179,8 +1179,8 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
             return { ok: false, skipped: true, payload: { changed: false, application: 'failed', error }, error }
           }
         }
-        if (job.expectedInstalledVersion && installed?.version && normalizeVersion(installed.version) !== normalizeVersion(job.expectedInstalledVersion)) {
-          const error = { code: 'target-changed', message: '执行前发现已装版本已变为 v' + installed.version + '（计划基线 v' + job.expectedInstalledVersion + '），该项已跳过。', hint: '刷新列表查看最新状态。' }
+        if (job.expectedInstalledVersion && (!installed || !installed.version || normalizeVersion(installed.version) !== normalizeVersion(job.expectedInstalledVersion))) {
+          const error = { code: 'target-changed', message: '执行前发现已装版本已变为 ' + (installed && installed.version ? 'v' + installed.version : '未安装') + '（计划基线 v' + job.expectedInstalledVersion + '），该项已跳过。', hint: '刷新列表查看最新状态。' }
           return { ok: false, skipped: true, payload: { changed: false, application: 'failed', error }, error }
         }
         // 身份绑定（MARKET-TRUST-01）：更新目标必须与宿主回读的已装来源一致。
@@ -1430,19 +1430,42 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
         const payload = body.value
         const action = optionalText(payload.action)
         if (action === 'prune') {
-          // 清理已失效规则：默认先预览（dryRun 非 false 时不写盘），确认后才执行，避免清空全部设置。
+          // 清理已失效规则：必须实时成功读取已装列表与目录（离线/读失败时不能用空列表误判全部规则失效），
+          // 且确认删除必须绑定预览返回的 staleKeys（不扩大到预览之后才出现的规则）。
           const manager = managerOf(ctx)
-          let rawBundles = []
-          if (hasMethod(manager, 'listBundles')) {
-            try { rawBundles = (await manager.listBundles()).map((b) => projectBundle(b, manager)) } catch {}
-          }
-          const loaded = await catalog.ensure()
-          const joined = joinBundles(rawBundles, loaded.ok ? loaded.cache.plugins : [])
-          const doc = await snoozeStore.read()
-          const stale = findStaleRules(doc, joined)
-          if (payload.confirm !== true) {
-            sendJson(res, 200, { ok: true, preview: true, staleKeys: stale, count: stale.length })
+          if (!hasMethod(manager, 'listBundles')) {
+            sendError(res, 503, 'manager-unavailable', { message: '宿主暂不支持读取已安装插件列表，未清理任何暂缓规则。' })
             return
+          }
+          let rawBundles = []
+          try {
+            const listed = await manager.listBundles()
+            if (!Array.isArray(listed)) throw new Error('listBundles-non-array')
+            rawBundles = listed.map((b) => projectBundle(b, manager))
+          } catch {
+            sendError(res, 503, 'bundles-unavailable', { message: '读取已安装插件列表失败，未清理任何暂缓规则。' })
+            return
+          }
+          const loaded = await catalog.ensure().catch(() => ({ ok: false }))
+          if (loaded.ok !== true || !loaded.cache || loaded.cache.stale === true || !Array.isArray(loaded.cache.plugins)) {
+            sendError(res, 502, 'catalog-unavailable', { message: '目录暂不可用或已过期，无法核实哪些暂缓规则失效，未清理任何规则。' })
+            return
+          }
+          const joined = joinBundles(rawBundles, loaded.cache.plugins)
+          const doc = await snoozeStore.read()
+          const currentStale = findStaleRules(doc, joined)
+          if (payload.confirm !== true) {
+            sendJson(res, 200, { ok: true, preview: true, staleKeys: currentStale, count: currentStale.length })
+            return
+          }
+          if (!Array.isArray(payload.staleKeys)) {
+            sendError(res, 400, 'bad-request', { message: '确认清理必须携带预览返回的 staleKeys，请先重新检查失效规则。' })
+            return
+          }
+          const allowed = new Set(currentStale)
+          const stale = []
+          for (const k of payload.staleKeys) {
+            if (typeof k === 'string' && allowed.has(k) && !stale.includes(k)) stale.push(k)
           }
           if (stale.length === 0) {
             sendJson(res, 200, { ok: true, removed: 0, staleKeys: [], updateSnooze: doc })
@@ -1997,22 +2020,45 @@ function createHandlers(ctx, catalog, selfUpdate, config = {}) {
         approvedBuilds
       }
 
-      // N6：git 来源更新（bundle.update === 'git'）走官方 updateBundle(name, version, { spec }
-      if (kind === 'update') {
+      // N6 / 发版复查：git 来源更新（bundle.update === 'git'）走官方 updateBundle(name, version, { spec })。
+      // spec 由服务端已核验的目录目标（仓库 + 子目录 + 完整 commit）生成，不沿用客户端旧列表里的 commit。
+      if (kind === 'update' && !jobInput.npm) {
+        const wantedRepo = target.kind === 'git' ? target.repo : parseRepoIdentity(hit.url ?? hit.spec ?? '')
+        const commit = target.commit !== null ? target.commit : (wantedRepo?.commit ?? '')
+        if (!/^[0-9a-f]{40}$/i.test(commit) || wantedRepo === null) {
+          sendError(res, 400, 'invalid-spec', {
+            message: 'Git 更新需要目录中同一仓库的完整提交地址。',
+            hint: '目录条目未给出完整 40 位提交哈希，或来源无法确认。'
+          })
+          return
+        }
+        const pathSuffix = wantedRepo.path !== null ? '&path:' + wantedRepo.path : ''
+        const derivedGitSpec = 'https://' + wantedRepo.host + '/' + wantedRepo.owner + '/' + wantedRepo.repo + '#' + commit.toLowerCase() + pathSuffix
+        if (!pinnedGitSpec(derivedGitSpec)) {
+          sendError(res, 400, 'invalid-spec', { message: '目录 Git 地址无法生成合法的固定提交 spec。' })
+          return
+        }
+        // 客户端若带了 gitSpec，必须与目录已核验目标 commit 完全一致（拒绝旧列表 commit 或异仓库/异子目录）。
         const requestedGitSpec = optionalText(payload.gitSpec)
         if (requestedGitSpec !== null) {
-          const pinned = pinnedGitSpec(requestedGitSpec)
-          const wantedRepo = target.kind === 'git' ? target.repo : parseRepoIdentity(hit.url ?? '')
-          const askedRepo = parseRepoIdentity(requestedGitSpec)
-          if (pinned === null || wantedRepo === null || askedRepo === null || !sameRepoIdentity(wantedRepo, askedRepo) || askedRepo.commit === null) {
+          const askedRepo = pinnedGitSpec(requestedGitSpec) !== null ? parseRepoIdentity(requestedGitSpec) : null
+          if (askedRepo === null || !sameRepoIdentity(wantedRepo, askedRepo)) {
             sendError(res, 400, 'invalid-spec', {
               message: 'Git 更新需要目录中同一仓库的完整提交地址。',
-              hint: '请使用目录里同一个仓库下的 commit 地址。'
+              hint: '请使用目录里同一个仓库与同一子目录下的地址。'
             })
             return
           }
-          jobInput.gitSpec = requestedGitSpec
+          if (askedRepo.commit !== commit.toLowerCase()) {
+            sendError(res, 409, 'target-changed', {
+              message: '请求携带的 Git 提交与当前目录目标提交不一致，已拒绝按旧提交更新。',
+              hint: '刷新可更新列表后重新确认来源预览。'
+            })
+            return
+          }
         }
+        jobInput.gitSpec = derivedGitSpec
+        jobInput.spec = derivedGitSpec
       }
 
       // 兼容路径：不显式要异步就等到底（行为与 v1.3.4 完全一致）。

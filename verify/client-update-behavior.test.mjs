@@ -7,7 +7,7 @@ const funcs = [
   'installedCountOf', 'updateCheck', 'UpdatesPane', 'updateAll', 'updateBundle', 'updateSpecFor',
   'submitInstall', 'awaitJob', 'confirmAfterJobGone', 'fetchInstallJobsShared',
   'handleInstallResult', 'installItem', 'PluginCard', 'goUpdates', 'bumpTick',
-  'openTrustPreview', 'confirmTrustPreview', 'runBatchUpdate'
+  'openTrustPreview', 'closeTrustPreview', 'startRequest', 'isCurrent', 'abortKey', 'confirmTrustPreview', 'runBatchUpdate'
 ]
 const body = funcs.map(name => {
   const start = source.indexOf('function ' + name + '(')
@@ -27,7 +27,7 @@ function client(extra = {}) {
     t: (key, data) => data ? key + JSON.stringify(data) : key, el: render,
     IconDownload: noop, IconSpinner: noop, IconCheck: noop, IconAlert: noop, IconLayers: noop, IconInfo: noop, Badge: noop,
     PluginMark: noop, compareSection: () => null, copyJobDiagnostics: noop, errorCopy: () => ({ message: '' }), formatDate: String, EmptyState: noop,
-    mountedRef: { current: true }, installingJobsRef: { current: {} }, installStartedAtRef: { current: 0 },
+    mountedRef: { current: true }, registryRef: { current: {} }, tokenRef: { current: 0 }, staleSnooze: { count: 0, preview: false, keys: [] }, installingJobsRef: { current: {} }, installStartedAtRef: { current: 0 },
     tabRefForCb: { current: 'updates' }, bumpInstalledTick: noop, descriptionText: noop, formatCount: noop,
     setBatch: noop, setNotice: noop, setUpdateResults: noop, setInstallJobs: noop,
     setPending: noop, noteRestartFrom: noop, maybeAskRestart: noop, batch: null,

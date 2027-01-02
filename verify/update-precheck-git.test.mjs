@@ -104,7 +104,7 @@ await check('合法同源 gitSpec ⇒ updateBundle(name, version, { spec })，�
     async installBundle(...args) { calls.install.push(args); return { application: 'applied' } }
   }
   const gitUrl = 'https://github.com/o/demo'
-  const s = await serve(manager, { npm: null, version: '2.0.0' })
+  const s = await serve(manager, { npm: null, url: gitUrl + '#' + sha, spec: gitUrl + '#' + sha, version: '2.0.0' })
   try {
     const gitSpec = gitUrl + '#' + sha
     const res = await request(s.port, 'POST', '/plugin-market/install', { name: 'demo-plugin', spec: gitUrl, kind: 'update', gitSpec })
@@ -122,7 +122,7 @@ await check('异源 gitSpec（别的仓库）⇒ 400 拒绝，不调用 updateBu
     async updateBundle() { calls.update += 1; return { application: 'applied' } },
     async installBundle() { calls.install += 1; return { application: 'applied' } }
   }
-  const s = await serve(manager)
+  const s = await serve(manager, { npm: null, url: 'https://github.com/o/demo#' + 'a'.repeat(40) })
   try {
     const res = await request(s.port, 'POST', '/plugin-market/install', {
       name: 'demo-plugin', spec: 'https://github.com/o/demo', kind: 'update',

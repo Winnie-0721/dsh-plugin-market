@@ -1510,6 +1510,7 @@ export function joinBundles(bundles, plugins) {
       latest,
       ...updateInfo(bundle, target),
       updateSpec: optionalText(target?.spec),
+      catalogUrl: optionalText(target?.url),
       catalogId: optionalText(target?.id),
       catalogCategory: target ? optionalText(target.category) : null,
       riskState: target ? risk.state : null,

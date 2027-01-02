@@ -145,7 +145,7 @@ await check('profile A 暂缓 2.1.0 → 不进 bundles 的可执行更新、重�
       const preview = await pa2.post('update-snooze', { action: 'prune', confirm: false })
       assert.equal(preview.json.count, 1)
       assert.equal((await pa2.get('update-snooze')).json.updateSnooze.items.length, 1, '预览绝不写盘')
-      const confirm = await pa2.post('update-snooze', { action: 'prune', confirm: true })
+      const confirm = await pa2.post('update-snooze', { action: 'prune', confirm: true, staleKeys: preview.json.staleKeys })
       assert.equal(confirm.json.removed, 1)
       assert.equal((await pa2.get('update-snooze')).json.updateSnooze.items.length, 0)
     } finally { await pa2.close() }
